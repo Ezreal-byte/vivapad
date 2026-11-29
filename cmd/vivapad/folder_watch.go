@@ -79,7 +79,7 @@ func (state *model) stopFolderWatching() {
 	clear(state.folderWatching)
 	clear(state.folderCache)
 	if watcher != nil {
-		go watcher.Close()
+		closeFileWatcher(func() { _ = watcher.Close() })
 	}
 }
 

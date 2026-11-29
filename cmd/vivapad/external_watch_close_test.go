@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -52,6 +53,9 @@ func TestExternalWatchReleaseKeepsReusableWatcherOffClosePath(t *testing.T) {
 }
 
 func TestExternalWatchTeardownDoesNotWaitForBackendClose(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows watcher teardown must not block the UI")
+	}
 	state := newModel()
 	watcher, backendDone := blockedExternalWatcher(t)
 	state.externalWatcher = watcher
@@ -71,6 +75,44 @@ func TestExternalWatchTeardownDoesNotWaitForBackendClose(t *testing.T) {
 		t.Fatal("closed model kept a watcher reference")
 	}
 	close(backendDone)
+}
+
+func TestUnixExternalWatchTeardownFinishesBeforeWindowClose(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows watcher teardown is asynchronous")
+	}
+	state := newModel()
+	watcher, backendDone := blockedExternalWatcher(t)
+	state.externalWatcher = watcher
+	finished := make(chan struct{})
+	go func() {
+		newConfig(state).OnClosed()
+		close(finished)
+	}()
+	select {
+	case _, ok := <-watcher.source.Events:
+		if ok {
+			close(backendDone)
+			<-finished
+			t.Fatal("unexpected filesystem event")
+		}
+	case <-time.After(time.Second):
+		close(backendDone)
+		<-finished
+		t.Fatal("watcher shutdown did not start")
+	}
+	select {
+	case <-finished:
+		close(backendDone)
+		t.Fatal("window closed before its external watcher stopped")
+	default:
+	}
+	close(backendDone)
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("window did not close after the watcher stopped")
+	}
 }
 
 func TestExternalWatchReusesIdleWatcherForNewFile(t *testing.T) {

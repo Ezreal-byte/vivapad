@@ -56,6 +56,9 @@ func awaitMonitorCloseStart(t *testing.T, monitor *fileMonitor) {
 }
 
 func TestMonitoringCommandDoesNotWaitForMonitorClose(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows monitor teardown must not block the UI")
+	}
 	state := newModel()
 	doc := state.space.Current()
 	monitor, release := blockedMonitorClose(t)
@@ -73,6 +76,9 @@ func TestMonitoringCommandDoesNotWaitForMonitorClose(t *testing.T) {
 }
 
 func TestWindowCloseDoesNotWaitForAllMonitorCloses(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows monitor teardown must not block the UI")
+	}
 	state := newModel()
 	first, second := state.space.Current(), state.space.NewDocument()
 	firstMonitor, releaseFirst := blockedMonitorClose(t)
@@ -95,9 +101,37 @@ func TestWindowCloseDoesNotWaitForAllMonitorCloses(t *testing.T) {
 	}
 }
 
-func TestFolderDockCloseDoesNotWaitForWatcherClose(t *testing.T) {
+func TestUnixMonitoringStopWaitsForMonitorClose(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("the native Windows watcher Close can block indefinitely")
+		t.Skip("Windows monitor teardown is asynchronous")
+	}
+	state := newModel()
+	doc := state.space.Current()
+	monitor, release := blockedMonitorClose(t)
+	state.monitors = map[*document.Document]*fileMonitor{doc: monitor}
+	finished := make(chan struct{})
+	go func() {
+		state.stopMonitor(doc)
+		close(finished)
+	}()
+	awaitMonitorCloseStart(t, monitor)
+	select {
+	case <-finished:
+		release()
+		t.Fatal("monitor stop returned before its watcher closed")
+	default:
+	}
+	release()
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("monitor stop did not finish after watcher closed")
+	}
+}
+
+func TestUnixFolderDockCloseWaitsForWatcherClose(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows folder watcher teardown is asynchronous")
 	}
 	root := t.TempDir()
 	entered := make(chan struct{}, 1)
@@ -138,7 +172,32 @@ func TestFolderDockCloseDoesNotWaitForWatcherClose(t *testing.T) {
 		t.Fatal("folder watcher did not receive the filesystem event")
 	}
 
-	assertUIStopReturns(t, func() { state.command("Folder as Workspace") }, release)
+	finished := make(chan struct{})
+	go func() {
+		state.command("Folder as Workspace")
+		close(finished)
+	}()
+	deadline := time.Now().Add(time.Second)
+	for len(watcher.WatchList()) != 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if len(watcher.WatchList()) != 0 {
+		release()
+		<-finished
+		t.Fatal("folder watcher shutdown did not start")
+	}
+	select {
+	case <-finished:
+		release()
+		t.Fatal("folder dock closed before its watcher stopped")
+	default:
+	}
+	release()
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("folder dock did not close after its watcher stopped")
+	}
 	if state.folderVisible || state.folderWatcher != nil || len(state.folderWatching) != 0 {
 		t.Fatal("hiding the dock retained the old folder watch")
 	}

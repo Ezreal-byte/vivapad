@@ -54,7 +54,7 @@ func (state *model) toggleMonitoring() {
 func (state *model) stopMonitor(doc *document.Document) {
 	if watcher := state.monitors[doc]; watcher != nil {
 		delete(state.monitors, doc)
-		go watcher.Close()
+		closeFileWatcher(func() { _ = watcher.Close() })
 	}
 }
 
