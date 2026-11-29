@@ -65,6 +65,9 @@ func resultPaneHeight(windowHeight float32) float32 {
 func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 	palette := state.palette()
 	state.consumeSystemDocuments()
+	if job := state.largeEnd; job != nil && (state.space.Current() != job.doc || state.activePane != job.pane) {
+		state.cancelLargeEnd()
+	}
 	state.syncExternalWatches()
 	window := gfx.Rect{Width: size.Width, Height: size.Height}
 	canvas.Fill(window, palette.editorBackground)
@@ -75,6 +78,11 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 	}
 	if !state.distractionFree && !postIt {
 		state.paintTabs(canvas, size.Width)
+	}
+	if state.incrementOpen && state.space.Current().LargeFile() != nil {
+		state.closeIncrementalSearch()
+		state.incrementReturnFocusRequested, state.incrementReturnFocusArmed = true, false
+		state.notice = "Incremental search is unavailable for large files; use Find"
 	}
 	if postIt {
 		canvas.Fill(gfx.Rect{Width: size.Width, Height: tabHeight}, palette.tabs)
@@ -202,6 +210,9 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 	}
 	if state.replaceConfirmOpen {
 		state.paintReplaceConfirm(canvas, size)
+	}
+	if state.largeReplaceConfirmOpen {
+		state.paintLargeReplaceConfirm(canvas, size)
 	}
 	if state.pendingClose >= 0 {
 		state.paintCloseDialog(canvas, size)
@@ -673,6 +684,43 @@ func (state *model) paintEditor(canvas *gfx.Canvas, bounds gfx.Rect) {
 	state.syncScrollAfterPaint()
 }
 
+func singleEditPlainASCII(editor *text.Editor, cursor, revision uint64, value string) (bool, bool) {
+	edits, next, complete := editor.EditsSince(cursor, nil)
+	if !complete || next != revision || len(edits) != 1 {
+		return false, false
+	}
+	edit := edits[0]
+	if edit.Start < 0 || edit.Inserted < 0 || edit.Start > len(value) || edit.Inserted > len(value)-edit.Start {
+		return false, false
+	}
+	return lightweightPlainASCII(value[edit.Start : edit.Start+edit.Inserted]), true
+}
+
+func (state *model) cachedLightweightPlainASCII(doc *document.Document, value string) bool {
+	revision := doc.Editor.TrackEdits()
+	_, composing := doc.Editor.Composition()
+	if composing || state.provisional.doc == doc {
+		delete(state.lightweightPlainCache, doc)
+		return lightweightPlainASCII(value)
+	}
+	cached, ok := state.lightweightPlainCache[doc]
+	if ok && cached.editor == doc.Editor && cached.revision == revision {
+		return cached.plain
+	}
+	plain, usable := false, false
+	if ok && cached.editor == doc.Editor && cached.plain {
+		plain, usable = singleEditPlainASCII(doc.Editor, cached.revision, revision, value)
+	}
+	if !usable {
+		plain = lightweightPlainASCII(value)
+	}
+	if state.lightweightPlainCache == nil {
+		state.lightweightPlainCache = make(map[*document.Document]lightweightPlainCacheEntry)
+	}
+	state.lightweightPlainCache[doc] = lightweightPlainCacheEntry{editor: doc.Editor, revision: revision, plain: plain}
+	return plain
+}
+
 func (state *model) paintPane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc *document.Document) {
 	if doc.LargeFile() != nil {
 		state.paintLargePane(canvas, bounds, pane, doc)
@@ -706,6 +754,10 @@ func (state *model) paintPane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc
 	if pane == 1 {
 		id, barID, horizontalID = rightEditorID, rightScrollbarID, rightHorizontalID
 	}
+	representations := state.codeRepresentations()
+	if doc.Lightweight() && state.cachedLightweightPlainASCII(doc, value) {
+		representations = nil
+	}
 	snapshot := components.CodeEditorSnapshot{
 		ID: id, Label: "Text editor", Value: value,
 		ShapedBidi: true, Direction: editorDirection(doc),
@@ -717,7 +769,7 @@ func (state *model) paintPane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc
 		FontSize: float32(fontSize), TabWidth: state.tabWidth, Wrap: state.wrap && !doc.Lightweight(), LineNumbers: state.showLineNumbers,
 		CurrentLine: true, MatchBrackets: true,
 		ShowWhitespace: state.showWhitespace, ShowEOL: state.showEOL, ShowIndentGuides: state.showIndentGuides, ShowWrapSymbol: state.showWrapSymbol, InvisibleColor: palette.invisible,
-		Representations: state.codeRepresentations(),
+		Representations: representations,
 		ScrollbarID:     barID, HorizontalScrollbarID: horizontalID,
 		Language: state.languageFor(doc), Highlight: state.syntax.Highlight,
 	}
@@ -1110,7 +1162,8 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 	fieldTheme.Border, fieldTheme.Ring = palette.border, palette.accent
 	fieldTheme.Background, fieldTheme.Foreground = palette.inputBackground, palette.text
 	paintField := func(id gfx.ID, editorValue string, row float32, label string) {
-		smallLabel(canvas, label, gfx.Rect{X: 12, Y: y + row, Width: 58, Height: 26}, palette.text, 12)
+		label = state.preferenceText(label)
+		state.interfaceLabel(canvas, label, gfx.Rect{X: 12, Y: y + row, Width: 58, Height: 26}, palette.text, 12)
 		components.PaintInput(canvas, fieldTheme, gfx.Rect{X: 68, Y: y + row, Width: fieldWidth, Height: 25}, components.InputSnapshot{
 			ID: id, Label: label, Value: editorValue, PlatformEditing: canvas.Focused() == id,
 		})
@@ -1119,13 +1172,14 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 	paintField(replacementID, state.replacement.String(), 37, "Replace:")
 	x := 76 + fieldWidth
 	searchAction := func(id gfx.ID, label string, top float32, buttonWidth float32) bool {
+		label = state.preferenceText(label)
 		bounds := gfx.Rect{X: x, Y: y + top, Width: buttonWidth, Height: 25}
 		background := palette.toolbar
 		if canvas.Hovered() == id {
 			background = palette.hover
 		}
 		canvas.Border(bounds, 1, palette.border, background)
-		canvas.LabelCenter(label, bounds, gfx.TextStyle{Size: 11, Color: palette.text})
+		canvas.LabelCenter(canvas.FitLine(label, 11, gfx.WeightRegular, bounds.Width-8), bounds, gfx.TextStyle{Size: 11, Color: palette.text})
 		x += buttonWidth + 5
 		return hitButton(canvas, id, bounds, label)
 	}
@@ -1141,7 +1195,9 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 	x = 76 + fieldWidth
 	if searchAction(replaceID, "Replace", 37, 70) {
 		doc := state.space.Current()
-		if state.isReadOnly(doc) {
+		if doc.LargeFile() != nil {
+			state.prepareLargeReplace(true)
+		} else if state.isReadOnly(doc) {
 			state.notice = "Read-only document"
 		} else {
 			state.bookmarkLines(doc)
@@ -1156,7 +1212,9 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 	}
 	if searchAction(replaceAllID, "Replace All", 37, 87) {
 		doc := state.space.Current()
-		if state.isReadOnly(doc) {
+		if doc.LargeFile() != nil {
+			state.prepareLargeReplace(false)
+		} else if state.isReadOnly(doc) {
 			state.notice = "Read-only document"
 		} else {
 			state.bookmarkLines(doc)
@@ -1183,24 +1241,26 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 		{regexID, "Regular expression", 262, 138, &state.searchOptions.Regex},
 	}
 	for _, option := range options {
+		label := state.preferenceText(option.label)
 		box := gfx.Rect{X: option.x, Y: y + 72, Width: 14, Height: 14}
 		canvas.Border(box, 1, palette.border, palette.popup)
 		if *option.checked {
 			canvas.Fill(box.Inset(gfx.All(3)), palette.accent)
 		}
-		smallLabel(canvas, option.label, gfx.Rect{X: option.x + 20, Y: y + 66, Width: 118, Height: 25}, palette.text, 11)
-		canvas.HitWithOptions(option.id, gfx.Rect{X: option.x, Y: y + 66, Width: option.span, Height: 25}, option.label, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: *option.checked})
+		state.interfaceLabel(canvas, label, gfx.Rect{X: option.x + 20, Y: y + 66, Width: 118, Height: 25}, palette.text, 11)
+		canvas.HitWithOptions(option.id, gfx.Rect{X: option.x, Y: y + 66, Width: option.span, Height: 25}, label, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: *option.checked})
 		if canvas.Clicked(option.id) {
 			*option.checked = !*option.checked
 		}
 	}
 	closeBounds := gfx.Rect{X: width - 29, Y: y + 6, Width: 22, Height: 22}
 	canvas.DrawIcon(closeIcon, controlIconBounds(closeBounds), palette.muted)
-	if hitButton(canvas, searchCloseID, closeBounds, "Close search") {
+	if hitButton(canvas, searchCloseID, closeBounds, state.preferenceText("Close search")) {
 		state.searchOpen = false
 		if state.largeSearch != nil {
+			doc := state.largeSearch.doc
 			state.cancelLargeSearch()
-			state.notice = "Search canceled"
+			state.setLargeSearchNotice(doc, "Search canceled")
 		}
 	}
 }
@@ -1209,21 +1269,21 @@ func (state *model) paintGoTo(canvas *gfx.Canvas, width, y float32) {
 	palette := state.palette()
 	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: goToHeight}, palette.menuBar)
 	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: 1}, palette.border)
-	smallLabel(canvas, "Go to line:", gfx.Rect{X: 12, Y: y + 8, Width: 76, Height: 26}, palette.text, 12)
+	state.interfaceLabel(canvas, state.preferenceText("Go to line:"), gfx.Rect{X: 12, Y: y + 8, Width: 76, Height: 26}, palette.text, 12)
 	theme := state.uiTheme()
 	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 26, 12, 2
 	components.PaintInput(canvas, theme, gfx.Rect{X: 90, Y: y + 8, Width: 160, Height: 26}, components.InputSnapshot{
-		ID: goToFieldID, Label: "Line number", Value: state.goToField.String(), PlatformEditing: canvas.Focused() == goToFieldID,
+		ID: goToFieldID, Label: state.preferenceText("Line number"), Value: state.goToField.String(), PlatformEditing: canvas.Focused() == goToFieldID,
 	})
 	button := gfx.Rect{X: 259, Y: y + 8, Width: 48, Height: 26}
 	canvas.Border(button, 1, palette.border, palette.toolbar)
-	canvas.LabelCenter("Go", button, gfx.TextStyle{Size: 12, Color: palette.text})
-	if hitButton(canvas, goToButtonID, button, "Go to line") {
+	canvas.LabelCenter(state.preferenceText("Go"), button, gfx.TextStyle{Size: 12, Color: palette.text})
+	if hitButton(canvas, goToButtonID, button, state.preferenceText("Go to line")) {
 		state.goToLine()
 	}
 	closeBounds := gfx.Rect{X: width - 29, Y: y + 9, Width: 22, Height: 22}
 	canvas.DrawIcon(closeIcon, controlIconBounds(closeBounds), palette.muted)
-	if hitButton(canvas, goToCloseID, closeBounds, "Close go to line") {
+	if hitButton(canvas, goToCloseID, closeBounds, state.preferenceText("Close go to line")) {
 		state.goToOpen = false
 	}
 }
@@ -1233,7 +1293,7 @@ func (state *model) paintFilesDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.SetEscapeTarget(filesCancelID)
 	canvas.PushLayer(5)
 	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(0, 0, 0, 0.20))
-	canvas.HitWithOptions(filesBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, "Find in Files dialog", gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+	canvas.HitWithOptions(filesBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, state.preferenceText("Find in Files dialog"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 	canvas.PushLayer(6)
 	width, height, shift := min(560, size.Width-32), float32(304), float32(0)
 	title := "Find in Files"
@@ -1242,13 +1302,14 @@ func (state *model) paintFilesDialog(canvas *gfx.Canvas, size gfx.Size) {
 	}
 	x, y := (size.Width-width)/2, (size.Height-height)/2
 	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 4, 1, palette.border, palette.popup)
-	smallLabel(canvas, title, gfx.Rect{X: x + 18, Y: y + 12, Width: width - 36, Height: 26}, palette.text, 15)
+	state.interfaceLabel(canvas, state.preferenceText(title), gfx.Rect{X: x + 18, Y: y + 12, Width: width - 36, Height: 26}, palette.text, 15)
 	fieldTheme := state.uiTheme()
 	fieldTheme.Metrics.ControlHeight, fieldTheme.Metrics.FontSizeM, fieldTheme.Metrics.RadiusControl = 26, 12, 2
 	fieldTheme.Border, fieldTheme.Ring = palette.border, palette.accent
 	fieldTheme.Background, fieldTheme.Foreground = palette.inputBackground, palette.text
 	field := func(id gfx.ID, label, value string, offset, fieldWidth float32) {
-		smallLabel(canvas, label, gfx.Rect{X: x + 18, Y: y + offset, Width: 76, Height: 26}, palette.text, 12)
+		label = state.preferenceText(label)
+		state.interfaceLabel(canvas, label, gfx.Rect{X: x + 18, Y: y + offset, Width: 76, Height: 26}, palette.text, 12)
 		components.PaintInput(canvas, fieldTheme, gfx.Rect{X: x + 94, Y: y + offset, Width: fieldWidth, Height: 26}, components.InputSnapshot{
 			ID: id, Label: label, Value: value, PlatformEditing: canvas.Focused() == id,
 		})
@@ -1260,30 +1321,32 @@ func (state *model) paintFilesDialog(canvas *gfx.Canvas, size gfx.Size) {
 	field(filesRootID, "Directory:", state.filesRoot.String(), 81+shift, width-201)
 	field(filesPatternID, "Filter:", state.filesPattern.String(), 117+shift, min(220, width-116))
 	button := func(id gfx.ID, label string, bounds gfx.Rect) bool {
+		label = state.preferenceText(label)
 		background := palette.toolbar
 		if canvas.Hovered() == id {
 			background = palette.hover
 		}
 		canvas.Border(bounds, 1, palette.border, background)
-		canvas.LabelCenter(label, bounds, gfx.TextStyle{Size: 12, Color: palette.text})
+		canvas.LabelCenter(canvas.FitLine(label, 12, gfx.WeightRegular, bounds.Width-8), bounds, gfx.TextStyle{Size: 12, Color: palette.text})
 		return hitButton(canvas, id, bounds, label)
 	}
 	if button(filesBrowseID, "Browse...", gfx.Rect{X: x + width - 96, Y: y + 81 + shift, Width: 78, Height: 26}) {
 		state.browseFilesDirectory()
 	}
 	checkbox := func(id gfx.ID, label string, checked *bool, left, top, span float32) {
+		label = state.preferenceText(label)
 		box := gfx.Rect{X: left, Y: top + 6, Width: 14, Height: 14}
 		canvas.Border(box, 1, palette.border, palette.popup)
 		if *checked {
 			canvas.Fill(box.Inset(gfx.All(3)), palette.accent)
 		}
-		smallLabel(canvas, label, gfx.Rect{X: left + 20, Y: top, Width: span - 20, Height: 26}, palette.text, 11)
+		state.interfaceLabel(canvas, label, gfx.Rect{X: left + 20, Y: top, Width: span - 20, Height: 26}, palette.text, 11)
 		canvas.HitWithOptions(id, gfx.Rect{X: left, Y: top, Width: span, Height: 26}, label, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: *checked})
 		if canvas.Clicked(id) {
 			*checked = !*checked
 		}
 	}
-	smallLabel(canvas, "Encoding:", gfx.Rect{X: x + 18, Y: y + 151 + shift, Width: 76, Height: 26}, palette.text, 12)
+	state.interfaceLabel(canvas, state.preferenceText("Encoding:"), gfx.Rect{X: x + 18, Y: y + 151 + shift, Width: 76, Height: 26}, palette.text, 12)
 	segmentX := x + float32(94)
 	for _, mode := range []struct {
 		id       gfx.ID
@@ -1295,6 +1358,7 @@ func (state *model) paintFilesDialog(canvas *gfx.Canvas, size gfx.Size) {
 		{filesGB18030ID, "GB18030", document.GB18030, 92},
 		{filesWindowsID, "Windows-1252", document.Windows1252, 119},
 	} {
+		label := state.preferenceText(mode.label)
 		bounds := gfx.Rect{X: segmentX, Y: y + 151 + shift, Width: mode.width, Height: 26}
 		selected := state.filesEncoding == mode.encoding
 		background, foreground := palette.toolbar, palette.text
@@ -1305,8 +1369,8 @@ func (state *model) paintFilesDialog(canvas *gfx.Canvas, size gfx.Size) {
 			foreground = palette.accent
 		}
 		canvas.Border(bounds, 1, palette.border, background)
-		canvas.LabelCenter(mode.label, bounds, gfx.TextStyle{Size: 11, Color: foreground})
-		canvas.HitWithOptions(mode.id, bounds, mode.label, gfx.HitOptions{Role: gfx.RoleRadio, Checked: selected})
+		canvas.LabelCenter(canvas.FitLine(label, 11, gfx.WeightRegular, bounds.Width-8), bounds, gfx.TextStyle{Size: 11, Color: foreground})
+		canvas.HitWithOptions(mode.id, bounds, label, gfx.HitOptions{Role: gfx.RoleRadio, Checked: selected})
 		if canvas.Clicked(mode.id) {
 			state.filesEncoding = mode.encoding
 		}
@@ -1317,7 +1381,7 @@ func (state *model) paintFilesDialog(canvas *gfx.Canvas, size gfx.Size) {
 	checkbox(wholeWordID, "Whole word", &state.searchOptions.WholeWord, x+136, y+215+shift, 116)
 	checkbox(regexID, "Regular expression", &state.searchOptions.Regex, x+260, y+215+shift, 157)
 	if state.filesSearching {
-		smallLabel(canvas, "Working...", gfx.Rect{X: x + 18, Y: y + 262 + shift, Width: 160, Height: 26}, palette.muted, 12)
+		state.interfaceLabel(canvas, state.preferenceText("Working..."), gfx.Rect{X: x + 18, Y: y + 262 + shift, Width: 160, Height: 26}, palette.muted, 12)
 	} else if state.filesReplaceMode {
 		if button(replacePreviewID, "Preview", gfx.Rect{X: x + width - 190, Y: y + 259 + shift, Width: 82, Height: 29}) {
 			state.startReplacePreview()
@@ -1326,7 +1390,7 @@ func (state *model) paintFilesDialog(canvas *gfx.Canvas, size gfx.Size) {
 		state.startFileSearch()
 	}
 	if state.filesMessage != "" {
-		message := canvas.FitLine(state.filesMessage, 11, gfx.WeightRegular, width-230)
+		message := canvas.FitLine(state.statusMessage(state.filesMessage), 11, gfx.WeightRegular, width-230)
 		smallLabel(canvas, message, gfx.Rect{X: x + 18, Y: y + 262 + shift, Width: width - 230, Height: 26}, palette.accent, 11)
 	}
 	if button(filesCancelID, "Cancel", gfx.Rect{X: x + width - 98, Y: y + 259 + shift, Width: 80, Height: 29}) {
@@ -1348,14 +1412,17 @@ func (state *model) paintReplaceConfirm(canvas *gfx.Canvas, size gfx.Size) {
 	}
 	canvas.PushLayer(7)
 	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(0, 0, 0, 0.25))
-	canvas.HitWithOptions(replaceBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, "Replace in Files preview", gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+	canvas.HitWithOptions(replaceBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, state.preferenceText("Replace in Files preview"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 	canvas.PushLayer(8)
 	width, height := min(560, size.Width-32), min(320, size.Height-32)
 	x, y := (size.Width-width)/2, (size.Height-height)/2
 	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 4, 1, palette.border, palette.popup)
 	title := fmt.Sprintf("Replace %d matches in %d files?", plan.Replacements, len(plan.Changes))
+	if state.chineseUI {
+		title = fmt.Sprintf("替换 %d 个文件中的 %d 处匹配？", len(plan.Changes), plan.Replacements)
+	}
 	smallLabel(canvas, title, gfx.Rect{X: x + 20, Y: y + 14, Width: width - 40, Height: 30}, palette.text, 15)
-	warning := fmt.Sprintf("%d files skipped. Files are saved one by one; batch undo is unavailable.", plan.FilesSkipped)
+	warning := fmt.Sprintf(state.tr("%d files skipped. Files are saved one by one; batch undo is unavailable.", "跳过 %d 个文件。文件逐个保存，无法整批撤销。"), plan.FilesSkipped)
 	warning = canvas.FitLine(warning, 11, gfx.WeightRegular, width-40)
 	smallLabel(canvas, warning, gfx.Rect{X: x + 20, Y: y + 47, Width: width - 40, Height: 24}, palette.muted, 11)
 	for index, change := range plan.Changes {
@@ -1363,23 +1430,24 @@ func (state *model) paintReplaceConfirm(canvas *gfx.Canvas, size gfx.Size) {
 			break
 		}
 		row := gfx.Rect{X: x + 20, Y: y + 78 + float32(index)*25, Width: width - 40, Height: 24}
-		label := fmt.Sprintf("%s  (%d replacements)", filepath.Base(change.Path), change.Count)
+		label := fmt.Sprintf(state.tr("%s  (%d replacements)", "%s（替换 %d 处）"), filepath.Base(change.Path), change.Count)
 		label = canvas.FitLine(label, 12, gfx.WeightRegular, row.Width)
 		smallLabel(canvas, label, row, palette.text, 12)
 	}
 	if len(plan.Changes) > 6 {
-		smallLabel(canvas, fmt.Sprintf("and %d more files", len(plan.Changes)-6), gfx.Rect{X: x + 20, Y: y + 228, Width: width - 40, Height: 22}, palette.muted, 11)
+		smallLabel(canvas, fmt.Sprintf(state.tr("and %d more files", "另有 %d 个文件"), len(plan.Changes)-6), gfx.Rect{X: x + 20, Y: y + 228, Width: width - 40, Height: 22}, palette.muted, 11)
 	}
 	if state.filesApplying {
-		smallLabel(canvas, "Applying changes...", gfx.Rect{X: x + 20, Y: y + height - 43, Width: 190, Height: 28}, palette.muted, 12)
+		smallLabel(canvas, state.preferenceText("Applying changes..."), gfx.Rect{X: x + 20, Y: y + height - 43, Width: 190, Height: 28}, palette.muted, 12)
 	} else if state.notice == "Save or close modified tabs before replacing files" ||
 		state.notice == "Close tabs opened with another encoding before replacing files" {
-		message := canvas.FitLine(state.notice, 11, gfx.WeightRegular, width-40)
+		message := canvas.FitLine(state.statusMessage(state.notice), 11, gfx.WeightRegular, width-40)
 		smallLabel(canvas, message, gfx.Rect{X: x + 20, Y: y + height - 70, Width: width - 40, Height: 24}, palette.accent, 11)
 	}
 	button := func(id gfx.ID, label string, bounds gfx.Rect) bool {
+		label = state.preferenceText(label)
 		canvas.Border(bounds, 1, palette.border, palette.toolbar)
-		canvas.LabelCenter(label, bounds, gfx.TextStyle{Size: 12, Color: palette.text})
+		canvas.LabelCenter(canvas.FitLine(label, 12, gfx.WeightRegular, bounds.Width-8), bounds, gfx.TextStyle{Size: 12, Color: palette.text})
 		return hitButton(canvas, id, bounds, label)
 	}
 	if !state.filesApplying {
@@ -1406,23 +1474,32 @@ func (state *model) paintFileResults(canvas *gfx.Canvas, width, y, height float3
 	if query == "" {
 		query = state.query.String()
 	}
-	heading := fmt.Sprintf("Find result: %s  (%d matches, %d files, %d skipped)", query, len(state.fileResults.Matches), state.fileResults.FilesSearched, state.fileResults.FilesSkipped)
+	count := fmt.Sprintf(state.tr("%d matches", "%d 条匹配"), len(state.fileResults.Matches))
+	if state.fileResults.Truncated {
+		count = fmt.Sprintf(state.tr("first %d matches shown", "仅显示前 %d 条"), len(state.fileResults.Matches))
+		query = canvas.FitLine(query, 12, gfx.WeightRegular, max(36, min(160, width*0.23)))
+	}
+	heading := fmt.Sprintf(state.tr("Find result: %s  (%s, %d files, %d skipped)", "查找结果：%s（%s，已搜索 %d 个文件，跳过 %d 个）"), query, count, state.fileResults.FilesSearched, state.fileResults.FilesSkipped)
 	if state.resultDocument != nil {
-		heading = fmt.Sprintf("Find result: %s  (%d matches in %s)", query, len(state.fileResults.Matches), state.resultDocument.Name)
+		heading = fmt.Sprintf(state.tr("Find result: %s  (%s in %s)", "查找结果：%s（%s，%s）"), query, count, state.resultDocument.Name)
 	} else if state.resultOpenDocuments {
-		heading = fmt.Sprintf("Find result: %s  (%d matches in open documents)", query, len(state.fileResults.Matches))
+		heading = fmt.Sprintf(state.tr("Find result: %s  (%s in open documents)", "查找结果：%s（%s，已打开文档）"), query, count)
+		if state.fileResults.FilesSkipped != 0 {
+			query = canvas.FitLine(query, 12, gfx.WeightRegular, max(36, min(160, width*0.23)))
+			heading = fmt.Sprintf(state.tr("Find result: %s  (%s in open documents, %d large files skipped)", "查找结果：%s（%s，已打开文档，跳过 %d 个大文件）"), query, count, state.fileResults.FilesSkipped)
+		}
 	}
 	heading = canvas.FitLine(heading, 12, gfx.WeightRegular, width-48)
 	smallLabel(canvas, heading, gfx.Rect{X: 10, Y: y + 1, Width: width - 48, Height: 27}, palette.text, 12)
 	closeBounds := gfx.Rect{X: width - 29, Y: y + 4, Width: 22, Height: 22}
 	canvas.DrawIcon(closeIcon, controlIconBounds(closeBounds), palette.muted)
-	if hitButton(canvas, resultsCloseID, closeBounds, "Close find results") {
+	if hitButton(canvas, resultsCloseID, closeBounds, state.preferenceText("Close find results")) {
 		if focus := state.dismissFileResults(canvas.Focused()); focus != (gfx.ID{}) {
 			canvas.RequestFocusOnce(focus)
 		}
 		return
 	}
-	canvas.HitWithOptions(resultsPaneID, gfx.Rect{Y: y + 29, Width: width, Height: height - 29}, "Find results", gfx.HitOptions{Role: gfx.RoleGroup})
+	canvas.HitWithOptions(resultsPaneID, gfx.Rect{Y: y + 29, Width: width, Height: height - 29}, state.preferenceText("Find results"), gfx.HitOptions{Role: gfx.RoleGroup})
 	visible := max(1, int((height-30)/22))
 	viewportMoved := visible != state.resultVisible || state.resultScrolled
 	state.resultScrolled = false
@@ -1491,6 +1568,12 @@ func (state *model) paintStatus(canvas *gfx.Canvas, width, y float32) {
 		line, column = doc.Position()
 	}
 	message := state.notice
+	if state.largeNoticeDoc != nil && message == state.largeNoticeText && state.largeNoticeDoc != doc {
+		message = ""
+	}
+	if message == "Searching large file..." && (state.largeSearch == nil || state.largeSearch.doc != doc) {
+		message = ""
+	}
 	if large {
 		status := state.largeStatus(doc)
 		if state.largeView(doc, state.activePane).clipped {

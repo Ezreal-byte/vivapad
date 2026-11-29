@@ -9,6 +9,11 @@ import (
 )
 
 func (state *model) openIncrementalSearch(repeat bool) {
+	if state.space.Current().LargeFile() != nil {
+		state.closeIncrementalSearch()
+		state.notice = "Incremental search is unavailable for large files; use Find"
+		return
+	}
 	if state.incrementOpen {
 		if repeat {
 			state.findIncremental(false, true)
@@ -52,6 +57,12 @@ func (state *model) incrementalTextInput() *app.TextInput {
 
 func (state *model) findIncremental(backward, advance bool) {
 	doc := state.space.Current()
+	if doc.LargeFile() != nil {
+		state.incrementStatus = ""
+		state.incrementMatches = nil
+		state.notice = "Incremental search is unavailable for large files; use Find"
+		return
+	}
 	state.incrementDocument, state.incrementValue = doc, doc.Editor.String()
 	query := state.incrementQuery.String()
 	if query == "" {

@@ -78,7 +78,7 @@ func (state *model) startAllButPinned() {
 }
 
 func (state *model) startBatchTargets(targets []closeTarget, keep *document.Document) {
-	if state.pendingClose >= 0 || state.pendingReload >= 0 || state.replaceConfirmOpen || state.filesDialogOpen || state.windowsDialogOpen || state.renameDoc != nil || state.renamePlan != nil {
+	if state.pendingClose >= 0 || state.pendingReload >= 0 || state.replaceConfirmOpen || state.largeReplaceConfirmOpen || state.filesDialogOpen || state.windowsDialogOpen || state.renameDoc != nil || state.renamePlan != nil {
 		state.notice = "Finish the open dialog before closing tabs"
 		return
 	}

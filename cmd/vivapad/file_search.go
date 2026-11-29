@@ -31,6 +31,11 @@ func (state *model) filesDialogField(id gfx.ID) bool {
 }
 
 func (state *model) openFilesDialog() {
+	state.cancelLargeSearch()
+	if state.largeNoticeDoc != nil && state.notice == state.largeNoticeText {
+		state.notice = ""
+	}
+	state.clearLargeSearchNotice()
 	state.closeIncrementalSearch()
 	state.markDialogOpen = false
 	state.filesDialogOpen, state.searchOpen, state.goToOpen = true, false, false
@@ -521,6 +526,7 @@ func (state *model) findAllCurrent() {
 		state.startLargeSearch(doc, true, false)
 		return
 	}
+	state.clearLargeSearchNotice()
 	state.cancelLargeSearch()
 	state.cancelFileSearch()
 	state.clearResultFocus()
@@ -544,16 +550,21 @@ func (state *model) findAllCurrent() {
 }
 
 func (state *model) findAllOpenDocuments() {
+	state.cancelLargeSearch()
+	state.clearLargeSearchNotice()
 	state.cancelFileSearch()
 	state.clearResultFocus()
 	state.resultSelected = -1
 	query := state.query.String()
 	result := searchfiles.Result{}
 	var sources []*document.Document
-	skippedLarge := false
 	for _, doc := range state.space.Documents {
 		if doc.LargeFile() != nil {
-			skippedLarge = true
+			result.FilesSkipped++
+		}
+	}
+	for _, doc := range state.space.Documents {
+		if doc.LargeFile() != nil {
 			continue
 		}
 		remaining := 2000 - len(result.Matches)
@@ -591,14 +602,22 @@ func (state *model) findAllOpenDocuments() {
 	if result.Truncated {
 		state.notice = "Showing first 2000 matches in open documents"
 	}
-	if skippedLarge {
-		state.notice += "; use Find All in Current Document for large files"
+	if result.FilesSkipped != 0 {
+		state.notice += fmt.Sprintf("; %d large files skipped; use Find All in Current Document", result.FilesSkipped)
 	}
 }
 
 func (state *model) replaceAllOpenDocuments() {
 	state.cancelMacroForCommand()
+	state.cancelLargeSearch()
+	state.clearLargeSearchNotice()
 	state.cancelFileSearch()
+	for _, doc := range state.space.Documents {
+		if doc.LargeFile() != nil {
+			state.notice = "Replace Open includes a large file; use Replace All in that tab"
+			return
+		}
+	}
 	plan, err := searchfiles.PreviewOpenReplace(state.space.Documents, state.query.CommittedString(), state.replacement.CommittedString(), state.searchOptions)
 	if err != nil {
 		state.notice = err.Error()

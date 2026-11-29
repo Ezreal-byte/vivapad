@@ -99,3 +99,13 @@ func (state *model) codeRepresentations() []components.CodeRepresentation {
 	state.representationsReady = true
 	return state.representations
 }
+
+func lightweightPlainASCII(value string) bool {
+	for index := 0; index < len(value); index++ {
+		character := value[index]
+		if character >= 0x7f || character < ' ' && character != '\n' && character != '\r' && character != '\t' {
+			return false
+		}
+	}
+	return true
+}

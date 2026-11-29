@@ -100,6 +100,10 @@ func (state *model) markCurrentDocument() {
 		return
 	}
 	doc := state.space.Current()
+	if doc.LargeFile() != nil {
+		state.notice = "Mark is unavailable for large files; use Find All"
+		return
+	}
 	if state.markDialogOpen && state.markBookmarkLine {
 		state.bookmarkLines(doc)
 		if !state.bookmarksReady(doc) {

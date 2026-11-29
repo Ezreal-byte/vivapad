@@ -15,7 +15,7 @@ func (state *model) editorDialogOpen() bool {
 		state.preferencesOpen || state.runDialogOpen || state.summaryOpen || state.helpMode != noHelp || state.webSearchOpen || state.windowsDialogOpen ||
 		state.macroSaveOpen || state.macroRunOpen || state.hashDialogOpen || state.dateTimeDialogOpen ||
 		state.renameDoc != nil || state.renamePlan != nil || state.pendingTrash != nil ||
-		state.pendingClose >= 0 || state.pendingReload >= 0 || state.filesDialogOpen || state.replaceConfirmOpen
+		state.pendingClose >= 0 || state.pendingReload >= 0 || state.filesDialogOpen || state.replaceConfirmOpen || state.largeReplaceConfirmOpen
 }
 
 func (state *model) restoreEditorCommandFocus(command string) {

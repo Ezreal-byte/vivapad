@@ -362,6 +362,12 @@ var (
 	hashCloseID          = tree.ID(page, "hash-close")
 )
 
+type lightweightPlainCacheEntry struct {
+	editor   *text.Editor
+	revision uint64
+	plain    bool
+}
+
 type model struct {
 	m5                            *m5Dialog
 	batchConvert                  *batchConvertDialog
@@ -388,6 +394,11 @@ type model struct {
 	largeDragDoc                  *document.Document
 	largeDrag, largeDragPane      int
 	largeSearch                   *largeSearchJob
+	largeEnd                      *largeEndJob
+	largeNoticeDoc                *document.Document
+	largeNoticeText               string
+	largeReplace                  *largeReplaceRequest
+	largeReplaceConfirmOpen       bool
 	largeResultRevision           uint64
 	space                         *workspace.Workspace
 	editors                       map[*document.Document]*components.CodeEditor
@@ -723,6 +734,7 @@ type model struct {
 	npcIncludeControls            bool
 	representations               []components.CodeRepresentation
 	representationsReady          bool
+	lightweightPlainCache         map[*document.Document]lightweightPlainCacheEntry
 	fontSize                      int
 	subFontSize                   int
 	zoomSync                      bool
@@ -1567,7 +1579,7 @@ func newConfig(state *model) app.Config {
 		if state.mapper != nil || state.m5 != nil || state.batchConvert != nil || state.commandPalette != nil {
 			return gfx.EventResult{}
 		}
-		if state.saveSessionOptionsOpen || state.columnDialogOpen || state.preferencesOpen || state.runDialogOpen || state.summaryOpen || state.helpMode != noHelp || state.webSearchOpen || state.pendingClose >= 0 || state.pendingReload >= 0 || state.filesDialogOpen || state.replaceConfirmOpen || state.renameDoc != nil || state.renamePlan != nil || state.pendingTrash != nil || state.dateTimeDialogOpen || state.hashDialogOpen || state.windowsDialogOpen {
+		if state.saveSessionOptionsOpen || state.columnDialogOpen || state.preferencesOpen || state.runDialogOpen || state.summaryOpen || state.helpMode != noHelp || state.webSearchOpen || state.pendingClose >= 0 || state.pendingReload >= 0 || state.filesDialogOpen || state.replaceConfirmOpen || state.largeReplaceConfirmOpen || state.renameDoc != nil || state.renamePlan != nil || state.pendingTrash != nil || state.dateTimeDialogOpen || state.hashDialogOpen || state.windowsDialogOpen {
 			return gfx.EventResult{}
 		}
 		if event.Phase == gfx.FileDropDrop {
@@ -1688,7 +1700,7 @@ func newConfig(state *model) app.Config {
 			}
 			return gfx.EventResult{Handled: true}
 		}
-		if state.pendingClose >= 0 || state.pendingReload >= 0 || state.replaceConfirmOpen {
+		if state.pendingClose >= 0 || state.pendingReload >= 0 || state.replaceConfirmOpen || state.largeReplaceConfirmOpen {
 			return gfx.EventResult{Handled: true}
 		}
 		return state.dispatchShortcut(event)
@@ -1727,8 +1739,9 @@ func newConfig(state *model) app.Config {
 			return gfx.EventResult{}
 		}
 		if event.Key == gfx.KeyEscape && state.largeSearch != nil {
+			doc := state.largeSearch.doc
 			state.cancelLargeSearch()
-			state.notice = "Search canceled"
+			state.setLargeSearchNotice(doc, "Search canceled")
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 		if state.markDialogOpen {
@@ -1915,6 +1928,10 @@ func newConfig(state *model) app.Config {
 			}
 			if state.replaceConfirmOpen {
 				state.cancelReplacePreview()
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
+			if state.largeReplaceConfirmOpen {
+				state.cancelLargeReplace()
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
 			if state.filesDialogOpen {
@@ -2125,7 +2142,7 @@ func newConfig(state *model) app.Config {
 			}
 			return gfx.EventResult{}
 		}
-		if state.pendingClose >= 0 || state.pendingReload >= 0 || state.replaceConfirmOpen {
+		if state.pendingClose >= 0 || state.pendingReload >= 0 || state.replaceConfirmOpen || state.largeReplaceConfirmOpen {
 			return gfx.EventResult{Handled: true}
 		}
 		if isComparePreview(event.Target) {
@@ -2324,6 +2341,11 @@ func newConfig(state *model) app.Config {
 			state.invalidator.Invalidate()
 			return
 		}
+		if state.largeReplaceConfirmOpen {
+			state.notice = "Finish or cancel large file replacement before closing"
+			state.invalidator.Invalidate()
+			return
+		}
 		state.closingDocs = append(state.closingDocs[:0], state.space.Documents...)
 		state.closingTabSettings = nil
 		state.closingActive = state.space.Current()
@@ -2340,6 +2362,8 @@ func newConfig(state *model) app.Config {
 		state.consumeBatchJob()
 		state.consumeFileSearch()
 		state.consumeLargeSearch()
+		state.consumeLargeEnd()
+		state.consumeLargeReplace()
 		state.consumeFolderChanges()
 		state.consumeMonitorChanges()
 		state.consumeExternalChanges()
@@ -2356,6 +2380,10 @@ func newConfig(state *model) app.Config {
 		state.nativeThemeChoice = ""
 		state.cancelFileSearch()
 		state.cancelLargeSearch()
+		state.cancelLargeEnd()
+		if state.largeReplace != nil && state.largeReplace.cancel != nil {
+			state.largeReplace.cancel()
+		}
 		state.stopFolderWatching()
 		state.stopAllMonitors()
 		if state.externalWatcher != nil {
@@ -2605,6 +2633,15 @@ func (state *model) releaseDocument(doc *document.Document) {
 	if state.largeSearch != nil && state.largeSearch.doc == doc {
 		state.cancelLargeSearch()
 	}
+	if state.largeEnd != nil && state.largeEnd.doc == doc {
+		state.cancelLargeEnd()
+	}
+	if state.largeNoticeDoc == doc {
+		if state.notice == state.largeNoticeText {
+			state.notice = ""
+		}
+		state.largeNoticeDoc, state.largeNoticeText = nil, ""
+	}
 	if state.largeDragDoc == doc {
 		state.largeDrag, state.largeDragDoc = 0, nil
 	}
@@ -2655,6 +2692,7 @@ func (state *model) releaseDocument(doc *document.Document) {
 	}
 	delete(state.folded, doc)
 	delete(state.foldCache, doc)
+	delete(state.lightweightPlainCache, doc)
 	delete(state.hiddenLines, doc)
 	delete(state.hiddenValue, doc)
 	delete(state.functionSymbols, doc)
@@ -2971,6 +3009,7 @@ func (state *model) find(backward bool) {
 		state.startLargeSearch(doc, false, backward)
 		return
 	}
+	state.clearLargeSearchNotice()
 	if state.query.String() == "" {
 		state.notice = "Enter text to find"
 		return
@@ -3144,6 +3183,9 @@ func (state *model) command(command string) {
 		case "Select All":
 			view := state.largeView(doc, state.activePane)
 			view.anchor, view.caret = 0, len(view.value)
+			if view.value != "" {
+				state.notice = "Selected loaded large-file window only"
+			}
 			return
 		case "Read-Only on Current Document", "Toggle File Read-Only Attribute", "Read-Only Attribute in Windows", "File Read-Only Attribute":
 			state.notice = document.ErrLargeFileReadOnly.Error()

@@ -163,6 +163,9 @@ func (state *model) activatePane(pane int) {
 	if !state.splitEnabled || pane < 0 || pane > 1 {
 		return
 	}
+	if state.largeEnd != nil && state.largeEnd.pane != pane {
+		state.cancelLargeEnd()
+	}
 	state.activePane = pane
 	doc := state.paneDocument(pane)
 	if selected := state.multiSelections[pane]; selected.active && selected.doc == doc && selected.value == doc.Editor.String() && len(selected.ranges) != 0 {
@@ -188,6 +191,9 @@ func (state *model) showInActivePane(doc *document.Document) {
 
 // activateOpenedDocument follows an existing tab without changing its owner.
 func (state *model) activateOpenedDocument(doc *document.Document) {
+	if state.largeEnd != nil && state.largeEnd.doc != doc {
+		state.cancelLargeEnd()
+	}
 	if state.splitEnabled {
 		pane := state.activePane
 		if state.paneDocs[pane] == doc {

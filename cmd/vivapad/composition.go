@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"vivapad/internal/document"
+	"vivapad/internal/largefile"
 	"vivapad/internal/macro"
 	"vivapad/internal/recovery"
 )
@@ -204,7 +205,7 @@ func (state *model) resolveTextInput(context app.TextInputContext) *app.TextInpu
 	if state.renamePlan != nil || state.pendingTrash != nil {
 		return nil
 	}
-	if state.pendingClose >= 0 || state.pendingReload >= 0 || state.replaceConfirmOpen {
+	if state.pendingClose >= 0 || state.pendingReload >= 0 || state.replaceConfirmOpen || state.largeReplaceConfirmOpen {
 		return nil
 	}
 	if state.filesDialogOpen && !state.filesDialogField(context.ID) {
@@ -219,7 +220,25 @@ func (state *model) resolveTextInput(context app.TextInputContext) *app.TextInpu
 	case rightEditorID:
 		return state.documentTextInput(1)
 	case queryID:
-		return &app.TextInput{Editor: state.query}
+		return &app.TextInput{State: app.TextStateOf(state.query), OnEvent: func(event app.TextEvent) (app.TextState, error) {
+			previous := state.query.String()
+			event.Apply(state.query)
+			if state.query.String() != previous {
+				state.cancelLargeSearch()
+				if doc := state.space.Current(); doc.LargeFile() != nil {
+					view := state.largeView(doc, state.activePane)
+					view.hit = largefile.Match{}
+					view.selectHit = false
+				}
+				if state.largeNoticeDoc != nil {
+					if state.notice == state.largeNoticeText {
+						state.notice = ""
+					}
+					state.clearLargeSearchNotice()
+				}
+			}
+			return app.TextStateOf(state.query), nil
+		}}
 	case incrementQueryID:
 		return state.incrementalTextInput()
 	case replacementID:

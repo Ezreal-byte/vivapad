@@ -93,7 +93,7 @@ func TestStreamingFindAndCancellation(t *testing.T) {
 	if err != nil || len(result.Matches) != 3 || result.Matches[0].Column != 6 || result.Matches[1].Offset != int64(len("café ERROR and terror\r\n")) || result.Matches[2].Line != 3 || result.Matches[2].Column != (2<<20)+2 {
 		t.Fatalf("literal = %+v, %v", result, err)
 	}
-	result, err = file.Search(context.Background(), `ERROR \d+$`, SearchOptions{Regex: true}, 1)
+	result, err = file.Search(context.Background(), `(?m:ERROR \d+$)`, SearchOptions{Regex: true}, 1)
 	if err != nil || len(result.Matches) != 1 || result.Matches[0].Line != 2 || !result.Truncated {
 		t.Fatalf("regex = %+v, %v", result, err)
 	}

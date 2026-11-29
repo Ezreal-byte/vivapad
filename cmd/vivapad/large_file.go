@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"strconv"
@@ -29,9 +30,73 @@ type largeView struct {
 	clipped                                       bool
 	targetLine                                    int
 	jump                                          bool
+	preserveTop                                   bool
 	end                                           bool
 	hit                                           largefile.Match
+	windowFocus                                   largefile.Match
 	selectHit                                     bool
+}
+
+type largeEndJob struct {
+	doc                *document.Document
+	view               *largeView
+	pane, line, column int
+	caret, anchor, top int
+	start, end         int64
+	cancel             context.CancelFunc
+	reply              chan largeEndReply
+}
+
+type largeEndReply struct {
+	count int
+	err   error
+}
+
+func (state *model) cancelLargeEnd() {
+	if job := state.largeEnd; job != nil {
+		state.largeEnd = nil
+		job.cancel()
+		if state.notice == "Calculating large-file line end..." {
+			state.notice = ""
+		}
+	}
+}
+
+func (state *model) startLargeEnd(doc *document.Document, view *largeView, pane, line, column int, start, end int64) {
+	ctx, cancel := context.WithCancel(context.Background())
+	job := &largeEndJob{doc: doc, view: view, pane: pane, line: line, column: column,
+		caret: view.caret, anchor: view.anchor, top: view.top, start: start, end: end,
+		cancel: cancel, reply: make(chan largeEndReply, 1)}
+	state.largeEnd = job
+	state.notice = "Calculating large-file line end..."
+	wake := state.invalidator.Invalidate
+	go func() {
+		count, err := doc.LargeFile().CountRunesContext(ctx, start, end)
+		job.reply <- largeEndReply{count: count, err: err}
+		wake()
+	}()
+}
+
+func (state *model) consumeLargeEnd() {
+	job := state.largeEnd
+	if job == nil {
+		return
+	}
+	select {
+	case reply := <-job.reply:
+		state.cancelLargeEnd()
+		if state.space.Current() != job.doc || state.paneDocument(job.pane) != job.doc ||
+			state.activePane != job.pane || state.largeView(job.doc, job.pane) != job.view ||
+			job.view.caret != job.caret || job.view.anchor != job.anchor || job.view.top != job.top || job.view.jump {
+			return
+		}
+		if reply.err != nil {
+			state.notice = reply.err.Error()
+			return
+		}
+		state.focusLargePosition(job.doc, job.pane, job.line, job.end, job.column+reply.count)
+	default:
+	}
 }
 
 func (state *model) largeView(doc *document.Document, pane int) *largeView {
@@ -58,7 +123,7 @@ func (view *largeView) position() (int, int, int64) {
 	index := strings.Count(view.value[:view.caret], "\n")
 	start := view.starts[index]
 	column := utf8.RuneCountInString(view.value[start:view.caret]) + 1
-	if view.lines[index].DisplayOffset > view.lines[index].Offset && view.hit.Line == view.lines[index].Number {
+	if view.lines[index].DisplayOffset > view.lines[index].Offset && view.windowFocus.Line == view.lines[index].Number {
 		column += view.columnBase - 1
 	}
 	return view.lines[index].Number, column, view.lines[index].DisplayOffset + int64(view.caret-start)
@@ -67,15 +132,29 @@ func (view *largeView) position() (int, int, int64) {
 func (view *largeView) bottom(lines int) int { return max(1, lines-view.rows+1) }
 
 func (view *largeView) move(top int) {
-	view.top, view.fraction, view.jump, view.end = top, 0, false, false
+	view.top, view.fraction, view.jump, view.end, view.preserveTop = top, 0, false, false, false
 	view.selectHit = false
 	view.hit = largefile.Match{}
+	view.windowFocus = largefile.Match{}
 }
 
 func (state *model) jumpLarge(doc *document.Document, line int, hit largefile.Match) {
+	state.cancelLargeEnd()
 	view := state.largeView(doc, state.activePane)
 	view.targetLine, view.jump, view.end = line, true, false
+	view.preserveTop = false
 	view.hit, view.selectHit = hit, hit.Line != 0
+	view.windowFocus = hit
+	state.invalidator.Invalidate()
+}
+
+func (state *model) focusLargePosition(doc *document.Document, pane, line int, offset int64, column int) {
+	state.cancelLargeEnd()
+	view := state.largeView(doc, pane)
+	view.targetLine, view.jump, view.end = line, true, false
+	view.preserveTop = true
+	view.hit, view.selectHit = largefile.Match{}, false
+	view.windowFocus = largefile.Match{Line: line, Offset: offset, End: offset, Column: column}
 	state.invalidator.Invalidate()
 }
 
@@ -101,8 +180,10 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 			state.notice = ""
 		}
 		view.targetLine = min(view.targetLine, progress.Lines)
-		view.top = min(lastTop, max(1, view.targetLine-view.rows/3))
-		view.fraction = 0
+		if !view.preserveTop || view.targetLine < view.top || view.targetLine >= view.top+view.rows {
+			view.top = min(lastTop, max(1, view.targetLine-view.rows/3))
+			view.fraction = 0
+		}
 	}
 	view.top = min(max(1, view.top), lastTop)
 	rows := view.rows + 3
@@ -111,7 +192,7 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 	updatedTail := view.loadedRevision != progress.Revision || view.loadedLines+view.loadedTop-1 >= progress.Lines && view.loadedBytes != progress.IndexedBytes
 	jumpReady := view.jump && view.targetLine <= progress.Lines
 	if firstLoaded || updatedTail || jumpReady {
-		lines, err := file.Window(view.top, rows, view.hit.Line, view.hit.Offset)
+		lines, err := file.Window(view.top, rows, view.windowFocus.Line, view.windowFocus.Offset, view.windowFocus.End)
 		if err != nil {
 			state.notice = "Large file read failed: " + err.Error()
 		} else {
@@ -145,17 +226,20 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 		if index >= 0 && index < len(view.lines) {
 			view.anchor, view.caret = view.starts[index], view.starts[index]
 			view.columnBase = 1
-			if view.selectHit {
+			if view.windowFocus.Line != 0 {
 				line := view.lines[index]
-				offset := min(len(line.Text), int(max(0, view.hit.Offset-line.DisplayOffset)))
-				end := min(len(line.Text), int(max(0, view.hit.End-line.DisplayOffset)))
+				offset := min(len(line.Text), int(max(0, view.windowFocus.Offset-line.DisplayOffset)))
+				end := offset
+				if view.selectHit {
+					end = min(len(line.Text), int(max(0, view.windowFocus.End-line.DisplayOffset)))
+				}
 				view.anchor, view.caret = view.starts[index]+offset, view.starts[index]+end
-				view.columnBase = view.hit.Column - utf8.RuneCountInString(line.Text[:offset])
-				code.Reveal(view.anchor)
+				view.columnBase = view.windowFocus.Column - utf8.RuneCountInString(line.Text[:offset])
+				code.Reveal(view.caret)
 			} else {
 				code.SetScrollX(0)
 			}
-			view.jump, view.selectHit = false, false
+			view.jump, view.selectHit, view.preserveTop = false, false, false
 		}
 	}
 	if view.jump && (progress.Done || progress.Err != nil) && view.targetLine > progress.Lines {
@@ -169,13 +253,9 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 	}
 	body := gfx.Rect{X: bounds.X + numberWidth, Y: bounds.Y, Width: max(1, bounds.Width-numberWidth-scrollbarWidth), Height: bounds.Height}
 	code.SetScrollY(view.fraction)
-	caret := view.caret
-	if view.anchor != view.caret && view.hit.Line != 0 && view.caret >= view.anchor {
-		caret = view.anchor
-	}
 	code.Paint(canvas, theme, body, components.CodeEditorSnapshot{
 		ID: id, Label: "Large File (Read-Only)", Value: view.value, ReadOnly: true,
-		ShowCaret: true, Caret: caret, SelectionStart: min(view.anchor, view.caret), SelectionEnd: max(view.anchor, view.caret),
+		ShowCaret: true, Caret: view.caret, SelectionStart: min(view.anchor, view.caret), SelectionEnd: max(view.anchor, view.caret),
 		FontSize: font, TabWidth: state.tabWidth, HorizontalScrollbarID: horizontalID,
 	})
 	view.fraction = code.ScrollY()
@@ -219,6 +299,9 @@ func (state *model) largePointer(event gfx.PointerEvent) (gfx.EventResult, bool)
 		return gfx.EventResult{}, false
 	}
 	view := state.largeView(doc, pane)
+	if event.Kind == gfx.PointerDown || state.largeDrag != 0 && (event.Kind == gfx.PointerMove || event.Kind == gfx.PointerUp) {
+		state.cancelLargeEnd()
+	}
 	code := state.codeEditorForPane(pane)
 	if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary {
 		switch event.Target {
@@ -262,10 +345,19 @@ func (state *model) largePointer(event gfx.PointerEvent) (gfx.EventResult, bool)
 }
 
 func (state *model) scrollLarge(pane int, doc *document.Document, event gfx.ScrollEvent) gfx.EventResult {
+	state.cancelLargeEnd()
 	view := state.largeView(doc, pane)
 	code := state.codeEditorForPane(pane)
 	if event.Modifiers&gfx.ModifierShift != 0 {
-		return code.Scroll(event)
+		result := code.Scroll(event)
+		direction := event.StepX(8)
+		if direction == 0 {
+			direction = event.StepY(max(1, view.rowHeight))
+		}
+		if state.advanceLargeSegment(doc, pane, direction) {
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		return result
 	}
 	step := event.StepY(max(1, view.rowHeight))
 	if step != 0 {
@@ -276,15 +368,53 @@ func (state *model) scrollLarge(pane int, doc *document.Document, event gfx.Scro
 		}
 		view.fraction = float32(position-float64(view.top-1)) * view.rowHeight
 	}
-	code.ScrollBy(event.StepX(8), 0)
+	direction := event.StepX(8)
+	code.ScrollBy(direction, 0)
+	state.advanceLargeSegment(doc, pane, direction)
 	return gfx.EventResult{Handled: true, Repaint: true}
 }
 
+func (state *model) advanceLargeSegment(doc *document.Document, pane int, direction float32) bool {
+	view := state.largeView(doc, pane)
+	code := state.codeEditorForPane(pane)
+	if direction == 0 || len(view.lines) == 0 {
+		return false
+	}
+	index := strings.Count(view.value[:view.caret], "\n")
+	if index >= len(view.lines) {
+		return false
+	}
+	line := view.lines[index]
+	column := 1
+	if line.DisplayOffset > line.Offset && view.windowFocus.Line == line.Number {
+		column = view.columnBase
+	}
+	if direction > 0 && code.ScrollX() >= code.MaxScrollX() && line.DisplayOffset+int64(len(line.Text)) < line.EndOffset {
+		state.focusLargePosition(doc, pane, line.Number, line.DisplayOffset+int64(len(line.Text)), column+utf8.RuneCountInString(line.Text))
+		return true
+	}
+	if direction < 0 && code.ScrollX() <= 0 && line.DisplayOffset > line.Offset {
+		target := max(line.Offset, line.DisplayOffset-largefile.MaxLineBytes/2)
+		count, err := doc.LargeFile().CountRunes(target, line.DisplayOffset)
+		if err != nil {
+			state.notice = err.Error()
+			return false
+		}
+		state.focusLargePosition(doc, pane, line.Number, target, column-count)
+		return true
+	}
+	return false
+}
+
 func (state *model) largeKey(doc *document.Document, event gfx.KeyEvent) gfx.EventResult {
+	if event.Release {
+		return gfx.EventResult{}
+	}
 	view := state.largeView(doc, state.activePane)
 	result := gfx.EventResult{Handled: true, Repaint: true}
 	switch event.Key {
 	case gfx.KeyPageUp, gfx.KeyPageDown:
+		state.cancelLargeEnd()
 		step := max(1, view.rows-1)
 		if event.Key == gfx.KeyPageUp {
 			step = -step
@@ -292,6 +422,7 @@ func (state *model) largeKey(doc *document.Document, event gfx.KeyEvent) gfx.Eve
 		view.move(min(view.bottom(doc.LineCount()), max(1, view.top+step)))
 	case gfx.KeyHome, gfx.KeyEnd:
 		if event.Modifiers&primary() != 0 {
+			state.cancelLargeEnd()
 			if event.Key == gfx.KeyHome {
 				view.move(1)
 				view.anchor, view.caret = 0, 0
@@ -304,10 +435,21 @@ func (state *model) largeKey(doc *document.Document, event gfx.KeyEvent) gfx.Eve
 		fallthrough
 	case gfx.KeyLeft, gfx.KeyRight, gfx.KeyUp, gfx.KeyDown:
 		movement, extend := components.TextareaMovementForKey(event.Key, event.Modifiers)
-		if movement == components.TextareaMoveNone {
+		horizontal := event.Key == gfx.KeyLeft || event.Key == gfx.KeyRight
+		if movement == components.TextareaMoveNone && (!horizontal || event.Modifiers&^gfx.ModifierShift != 0) {
 			return gfx.EventResult{}
 		}
-		line, _, _ := view.position()
+		state.cancelLargeEnd()
+		if horizontal && !extend && view.anchor != view.caret {
+			if event.Key == gfx.KeyLeft {
+				view.caret = min(view.anchor, view.caret)
+			} else {
+				view.caret = max(view.anchor, view.caret)
+			}
+			view.anchor = view.caret
+			return result
+		}
+		line, column, absolute := view.position()
 		if !extend && event.Key == gfx.KeyUp && line == view.top && view.top > 1 {
 			state.jumpLarge(doc, line-1, largefile.Match{})
 			return result
@@ -316,7 +458,56 @@ func (state *model) largeKey(doc *document.Document, event gfx.KeyEvent) gfx.Eve
 			state.jumpLarge(doc, line+1, largefile.Match{})
 			return result
 		}
-		view.caret = state.codeEditor().Move(view.value, view.caret, movement)
+		if index := line - view.loadedTop; index >= 0 && index < len(view.lines) {
+			current := view.lines[index]
+			first, last := view.starts[index], view.starts[index]+len(current.Text)
+			var target int64
+			var nextColumn int
+			var reposition bool
+			var err error
+			switch {
+			case event.Key == gfx.KeyHome && current.DisplayOffset > current.Offset:
+				if extend {
+					view.caret = first
+					state.notice = "Selection stopped at loaded large-file segment"
+					return result
+				}
+				target, nextColumn, reposition = current.Offset, 1, true
+			case event.Key == gfx.KeyEnd && current.DisplayOffset+int64(len(current.Text)) < current.EndOffset:
+				if extend {
+					view.caret = last
+					state.notice = "Selection stopped at loaded large-file segment"
+					return result
+				}
+				state.startLargeEnd(doc, view, state.activePane, line, column, absolute, current.EndOffset)
+				return result
+			case event.Key == gfx.KeyRight && view.caret == last && absolute < current.EndOffset:
+				target, err = doc.LargeFile().StepRune(absolute, current.Offset, current.EndOffset, false)
+				nextColumn, reposition = column+1, true
+			case event.Key == gfx.KeyLeft && view.caret == first && absolute > current.Offset:
+				target, err = doc.LargeFile().StepRune(absolute, current.Offset, current.EndOffset, true)
+				nextColumn, reposition = column-1, true
+			}
+			if err != nil {
+				state.notice = err.Error()
+				return result
+			}
+			if reposition {
+				state.focusLargePosition(doc, state.activePane, line, target, nextColumn)
+				return result
+			}
+		}
+		if horizontal && movement == components.TextareaMoveNone {
+			if event.Key == gfx.KeyLeft && view.caret > 0 {
+				_, width := utf8.DecodeLastRuneInString(view.value[:view.caret])
+				view.caret -= width
+			} else if event.Key == gfx.KeyRight && view.caret < len(view.value) {
+				_, width := utf8.DecodeRuneInString(view.value[view.caret:])
+				view.caret += width
+			}
+		} else {
+			view.caret = state.codeEditor().Move(view.value, view.caret, movement)
+		}
 		if !extend {
 			view.anchor = view.caret
 		}
@@ -324,15 +515,19 @@ func (state *model) largeKey(doc *document.Document, event gfx.KeyEvent) gfx.Eve
 		if event.Key != gfx.KeyBackspace && event.Key != gfx.KeyDelete && event.Key != gfx.KeyEnter && event.Key != gfx.KeyTab && event.Text == "" {
 			return gfx.EventResult{}
 		}
+		state.cancelLargeEnd()
 		state.notice = document.ErrLargeFileReadOnly.Error()
 	}
 	return result
 }
 
 func (state *model) copyLarge(doc *document.Document) {
-	if selected := state.largeView(doc, state.activePane).selectedText(); selected != "" {
+	view := state.largeView(doc, state.activePane)
+	if selected := view.selectedText(); selected != "" {
 		if err := app.SetClipboardText(strings.ToValidUTF8(selected, "\uFFFD")); err != nil {
 			state.notice = err.Error()
+		} else if selected == view.value {
+			state.notice = "Copied loaded large-file window only"
 		}
 	}
 }

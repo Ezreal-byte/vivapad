@@ -35,6 +35,7 @@ type Progress struct {
 type Line struct {
 	Number        int
 	Offset        int64
+	EndOffset     int64
 	DisplayOffset int64
 	Text          string
 	Clipped       bool
@@ -50,6 +51,10 @@ type cachedPage struct {
 	data   []byte
 }
 
+type changeStamp struct {
+	seconds, nanoseconds int64
+}
+
 type File struct {
 	handle *os.File
 	path   string
@@ -62,15 +67,19 @@ type File struct {
 
 	mu          sync.RWMutex
 	info        os.FileInfo
+	openedStamp changeStamp
+	stampErr    error
 	progress    Progress
 	checkpoints []checkpoint
 	lineStart   int64
 	trailingCR  bool
 	wake        func()
 
-	cacheMu sync.Mutex
-	pages   map[int64]*list.Element
-	lru     list.List
+	cacheMu                                  sync.Mutex
+	pages                                    map[int64]*list.Element
+	lru                                      list.List
+	longLineStart, longLineEnd, longLineNext int64
+	longLineCached                           bool
 }
 
 func Open(path string) (*File, error) {
@@ -92,6 +101,7 @@ func Open(path string) (*File, error) {
 		progress: Progress{Size: info.Size(), Lines: 1}, checkpoints: []checkpoint{{line: 1}},
 		resume: make(chan struct{}, 1), pages: make(map[int64]*list.Element),
 	}
+	file.openedStamp, file.stampErr = readChangeStamp(handle, info)
 	buffer := make([]byte, pageSize+1)
 	if _, err := file.indexPage(buffer); err != nil {
 		_ = file.Close()
@@ -122,6 +132,7 @@ func (file *File) Close() error {
 		file.cacheMu.Lock()
 		file.pages = nil
 		file.lru.Init()
+		file.longLineCached = false
 		file.cacheMu.Unlock()
 		file.mu.Lock()
 		file.checkpoints = nil
@@ -246,6 +257,7 @@ func (file *File) Refresh() (bool, error) {
 	}
 	file.cacheMu.Lock()
 	defer file.cacheMu.Unlock()
+	file.longLineCached = false
 	file.mu.Lock()
 	defer file.mu.Unlock()
 	if !os.SameFile(file.info, info) || info.Size() < file.info.Size() || file.progress.Err != nil {
@@ -306,7 +318,7 @@ func (file *File) page(offset int64) ([]byte, error) {
 	return data[int(offset-base):], nil
 }
 
-func (file *File) Window(first, count, focusLine int, focusOffset int64) ([]Line, error) {
+func (file *File) Window(first, count, focusLine int, focusOffset int64, focusEnd ...int64) ([]Line, error) {
 	if !file.begin() {
 		return nil, os.ErrClosed
 	}
@@ -353,15 +365,28 @@ func (file *File) Window(first, count, focusLine int, focusOffset int64) ([]Line
 			}
 			index++
 		default:
-			end, next, err = lineBounds(file.page, offset, progress.IndexedBytes)
-			if err != nil {
-				return nil, err
+			if file.longLineCached && file.longLineStart == offset && file.longLineNext <= progress.IndexedBytes {
+				end, next = file.longLineEnd, file.longLineNext
+			} else {
+				end, next, err = lineBounds(file.page, offset, progress.IndexedBytes)
+				if err != nil {
+					return nil, err
+				}
+				if end-offset > pageSize {
+					file.longLineStart, file.longLineEnd, file.longLineNext = offset, end, next
+					file.longLineCached = true
+				}
 			}
 		}
 		if line >= first {
 			shown := offset
-			if line == focusLine && focusOffset-offset >= MaxLineBytes/2 {
-				shown = min(max(offset, focusOffset-MaxLineBytes/4), max(offset, end-MaxLineBytes))
+			endOfHit := focusOffset
+			if len(focusEnd) != 0 {
+				endOfHit = min(end, max(focusOffset, focusEnd[0]))
+			}
+			if line == focusLine && (focusOffset-offset >= MaxLineBytes/2 || endOfHit-offset > MaxLineBytes) {
+				context := min(int64(MaxLineBytes/4), max(0, int64(MaxLineBytes)-(endOfHit-focusOffset)))
+				shown = min(max(offset, focusOffset-context), end)
 			}
 			length := min(int64(MaxLineBytes), end-shown)
 			var value []byte
@@ -385,11 +410,88 @@ func (file *File) Window(first, count, focusLine int, focusOffset int64) ([]Line
 					tail += width
 				}
 			}
-			lines = append(lines, Line{line, offset, shown, string(value), shown != offset || shown+int64(len(value)) < end})
+			lines = append(lines, Line{Number: line, Offset: offset, EndOffset: end, DisplayOffset: shown,
+				Text: string(value), Clipped: shown != offset || shown+int64(len(value)) < end})
 		}
 		offset = next
 	}
 	return lines, nil
+}
+
+func (file *File) CountRunes(start, end int64) (int, error) {
+	return file.CountRunesContext(context.Background(), start, end)
+}
+
+func (file *File) CountRunesContext(ctx context.Context, start, end int64) (int, error) {
+	if !file.begin() {
+		return 0, os.ErrClosed
+	}
+	defer file.work.Done()
+	if start < 0 || end < start || end > file.Progress().Size {
+		return 0, io.ErrUnexpectedEOF
+	}
+	var buffer [pageSize + utf8.UTFMax]byte
+	count, carry := 0, 0
+	for offset := start; offset < end; {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		if err := file.ctx.Err(); err != nil {
+			return 0, err
+		}
+		length := int(min(int64(pageSize), end-offset))
+		read, err := file.handle.ReadAt(buffer[carry:carry+length], offset)
+		if err != nil || read != length {
+			if err == nil {
+				err = io.ErrUnexpectedEOF
+			}
+			return 0, err
+		}
+		offset += int64(read)
+		usable := carry + read
+		if offset < end {
+			for tail := max(0, usable-utf8.UTFMax+1); tail < usable; tail++ {
+				if utf8.RuneStart(buffer[tail]) && !utf8.FullRune(buffer[tail:usable]) {
+					usable = tail
+					break
+				}
+			}
+		}
+		count += utf8.RuneCount(buffer[:usable])
+		carry = copy(buffer[:], buffer[usable:carry+read])
+	}
+	return count + utf8.RuneCount(buffer[:carry]), nil
+}
+
+func (file *File) StepRune(offset, start, end int64, backward bool) (int64, error) {
+	if !file.begin() {
+		return 0, os.ErrClosed
+	}
+	defer file.work.Done()
+	if start < 0 || end < start || end > file.Progress().Size || offset < start || offset > end {
+		return 0, io.ErrUnexpectedEOF
+	}
+	var buffer [utf8.UTFMax]byte
+	if backward {
+		if offset == start {
+			return offset, nil
+		}
+		length := int(min(int64(utf8.UTFMax), offset-start))
+		if _, err := file.handle.ReadAt(buffer[:length], offset-int64(length)); err != nil {
+			return 0, err
+		}
+		_, width := utf8.DecodeLastRune(buffer[:length])
+		return offset - int64(width), nil
+	}
+	if offset == end {
+		return offset, nil
+	}
+	length := int(min(int64(utf8.UTFMax), end-offset))
+	if _, err := file.handle.ReadAt(buffer[:length], offset); err != nil {
+		return 0, err
+	}
+	_, width := utf8.DecodeRune(buffer[:length])
+	return offset + int64(width), nil
 }
 
 func (file *File) readCached(value []byte, offset int64) error {

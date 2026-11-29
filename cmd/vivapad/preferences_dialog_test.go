@@ -191,11 +191,24 @@ func checkPreferencesLayout(t *testing.T, driver *app.Driver, pageIndex int) {
 	if problems := headless.CheckLayout(snapshot); len(problems) != 0 {
 		t.Errorf("page %d at %dx%d: %+v", pageIndex, snapshot.Width, snapshot.Height, problems)
 	}
+	if pageIndex == preferencesAboutPage {
+		platform := strings.TrimPrefix(diagnosticRows()[1], "Platform: ")
+		found := false
+		for _, hit := range snapshot.Hits {
+			if hit.ID == updateBuildScope.At(1) {
+				found = strings.Contains(hit.Label, platform)
+				break
+			}
+		}
+		if !found {
+			t.Errorf("page %d at %dx%d: full platform diagnostics are unavailable", pageIndex, snapshot.Width, snapshot.Height)
+		}
+	}
 	for _, text := range snapshot.Texts {
 		if text.Layer < 4 || !strings.HasSuffix(text.Value, "…") {
 			continue
 		}
-		if pageIndex == preferencesAboutPage && (strings.HasPrefix(text.Value, "Build Commit:") || strings.HasPrefix(text.Value, "构建提交：") || strings.HasPrefix(text.Value, "Viva:")) {
+		if pageIndex == preferencesAboutPage && (strings.HasPrefix(text.Value, "Build Commit:") || strings.HasPrefix(text.Value, "构建提交：") || strings.HasPrefix(text.Value, "Platform:") || strings.HasPrefix(text.Value, "平台：") || strings.HasPrefix(text.Value, "Viva:")) {
 			continue
 		}
 		t.Errorf("page %d at %dx%d: truncated label %q", pageIndex, snapshot.Width, snapshot.Height, text.Value)

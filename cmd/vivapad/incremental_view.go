@@ -19,12 +19,12 @@ func (state *model) paintIncrementalSearch(canvas *gfx.Canvas, width, y float32)
 	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: 1}, palette.border)
 	closeBounds := gfx.Rect{X: 8, Y: y + 7, Width: 22, Height: 22}
 	canvas.DrawIcon(closeIcon, closeBounds.Inset(gfx.All(4)), palette.muted)
-	if hitButton(canvas, incrementCloseID, closeBounds, "Close incremental search") {
+	if hitButton(canvas, incrementCloseID, closeBounds, state.preferenceText("Close incremental search")) {
 		state.closeIncrementalSearch()
 		state.incrementReturnFocusRequested = true
 		state.incrementReturnFocusArmed = false
 	}
-	smallLabel(canvas, "Find:", gfx.Rect{X: 35, Y: y + 5, Width: 30, Height: 26}, palette.text, 11)
+	state.interfaceLabel(canvas, state.preferenceText("Find:"), gfx.Rect{X: 35, Y: y + 5, Width: 30, Height: 26}, palette.text, 11)
 	fieldWidth := min(float32(330), max(160, width*0.26))
 	if width < 900 {
 		fieldWidth = min(280, max(120, width-230))
@@ -37,7 +37,7 @@ func (state *model) paintIncrementalSearch(canvas *gfx.Canvas, width, y float32)
 		theme.Background = palette.invalidInput
 	}
 	components.PaintInput(canvas, theme, gfx.Rect{X: 66, Y: y + 5, Width: fieldWidth, Height: 25}, components.InputSnapshot{
-		ID: incrementQueryID, Label: "Incremental find", Value: state.incrementQuery.String(), PlatformEditing: canvas.Focused() == incrementQueryID,
+		ID: incrementQueryID, Label: state.preferenceText("Incremental find"), Value: state.incrementQuery.String(), PlatformEditing: canvas.Focused() == incrementQueryID,
 	})
 	previous := gfx.Rect{X: 72 + fieldWidth, Y: y + 6, Width: 23, Height: 23}
 	next := gfx.Rect{X: 99 + fieldWidth, Y: y + 6, Width: 23, Height: 23}
@@ -50,13 +50,14 @@ func (state *model) paintIncrementalSearch(canvas *gfx.Canvas, width, y float32)
 		{incrementPreviousID, previous, leftIcon, "Previous incremental match"},
 		{incrementNextID, next, rightIcon, "Next incremental match"},
 	} {
+		label := state.preferenceText(button.label)
 		background := palette.toolbar
 		if canvas.Hovered() == button.id {
 			background = palette.hover
 		}
 		canvas.Border(button.bounds, 1, palette.border, background)
 		canvas.DrawIcon(button.icon, button.bounds.Inset(gfx.All(4)), palette.text)
-		if hitButton(canvas, button.id, button.bounds, button.label) {
+		if hitButton(canvas, button.id, button.bounds, label) {
 			state.findIncremental(button.id == incrementPreviousID, true)
 		}
 	}
@@ -75,14 +76,15 @@ func (state *model) paintIncrementalSearch(canvas *gfx.Canvas, width, y float32)
 		{incrementCountID, "Count", &state.incrementCount, 70},
 	}
 	for _, option := range toggles {
+		label := state.preferenceText(option.label)
 		bounds := gfx.Rect{X: toggleX, Y: toggleY, Width: option.width, Height: 22}
 		box := gfx.Rect{X: toggleX, Y: toggleY + 4, Width: 14, Height: 14}
 		canvas.Border(box, 1, palette.border, palette.popup)
 		if *option.checked {
 			canvas.Fill(box.Inset(gfx.All(3)), palette.accent)
 		}
-		smallLabel(canvas, option.label, gfx.Rect{X: toggleX + 19, Y: toggleY, Width: option.width - 20, Height: 22}, palette.text, 11)
-		canvas.HitWithOptions(option.id, bounds, option.label, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: *option.checked})
+		state.interfaceLabel(canvas, label, gfx.Rect{X: toggleX + 19, Y: toggleY, Width: option.width - 20, Height: 22}, palette.text, 11)
+		canvas.HitWithOptions(option.id, bounds, label, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: *option.checked})
 		if canvas.Clicked(option.id) {
 			*option.checked = !*option.checked
 			switch option.id {
@@ -108,7 +110,7 @@ func (state *model) paintIncrementalSearch(canvas *gfx.Canvas, width, y float32)
 	if state.incrementStatus == "Phrase not found" {
 		color = palette.accent
 	}
-	smallLabel(canvas, canvas.FitLine(state.incrementStatus, 11, gfx.WeightRegular, status.Width), status, color, 11)
+	smallLabel(canvas, canvas.FitLine(state.statusMessage(state.incrementStatus), 11, gfx.WeightRegular, status.Width), status, color, 11)
 	if state.incrementOpen && state.incrementFocusPending {
 		canvas.RequestFocus(incrementQueryID)
 		state.incrementFocusPending = false

@@ -122,6 +122,22 @@ var preferenceChinese = map[string]string{
 	"Find All in Open Documents": "在所有打开文档中查找", "Replace All in Open Documents": "在所有打开文档中替换",
 	"Clear Marks": "清除标记", "Next Change": "下一处修改", "Previous Change": "上一处修改",
 	"Clear Change History": "清除修改历史",
+	"Find:":                "查找：", "Replace:": "替换为：", "Next": "下一个", "Previous": "上一个",
+	"Find All": "查找全部", "Replace": "替换", "Replace All": "全部替换",
+	"Replace Open": "替换已打开文档", "Match case": "区分大小写", "Whole word": "全词匹配",
+	"Regular expression": "正则表达式", "Close search": "关闭查找",
+	"Find in Files": "在文件中查找", "Replace in Files": "在文件中替换",
+	"Find in Files dialog": "在文件中查找", "Directory:": "目录：", "Filter:": "筛选：",
+	"Browse...": "浏览…", "Encoding:": "编码：", "In all sub-folders": "包含子文件夹",
+	"Unicode (auto)": "Unicode（自动）", "Working...": "处理中…", "Preview": "预览",
+	"Cancel": "取消", "Close find results": "关闭查找结果", "Find results": "查找结果",
+	"Go to line:": "跳转到行：", "Line number": "行号", "Go": "跳转",
+	"Go to line": "跳转到行", "Close go to line": "关闭行号跳转",
+	"Incremental find": "增量查找", "Close incremental search": "关闭增量查找",
+	"Previous incremental match": "上一个增量匹配", "Next incremental match": "下一个增量匹配",
+	"Highlight all": "高亮全部", "Count": "计数",
+	"Replace in Files preview": "在文件中替换预览", "Replace Files": "替换文件",
+	"Applying changes...": "正在应用修改…",
 
 	// View menu
 	"Show Line Numbers": "显示行号", "Word Wrap": "自动换行", "Zoom In": "放大", "Zoom Out": "缩小",
@@ -174,6 +190,42 @@ var preferenceChinese = map[string]string{
 	"Full file path": "完整文件路径", "File name": "文件名", "File directory": "文件所在目录", "Page": "页码", "Short date": "短日期", "Long date": "长日期", "Time": "时间",
 	"Documents": "文档", "Files": "文件", "Workspace": "工作区", "Folder": "文件夹", "Functions": "函数", "Funcs": "函数", "Characters": "字符", "Chars": "字符", "No projects": "没有项目",
 	"No search results": "没有搜索结果", "Search canceled": "搜索已取消", "Read-only document": "只读文档", "READ ONLY": "只读", "Lightweight Edit": "轻量编辑", "Lightweight · Read-Only": "轻量编辑 · 只读", "Large File (Read-Only)": "大文件（只读）",
+	"Selected loaded large-file window only": "仅选中大文件当前加载窗口（并非整个文件）", "Copied loaded large-file window only": "仅复制大文件当前加载窗口（并非整个文件）",
+	"Calculating large-file line end...":                          "正在计算大文件行尾…",
+	"Incremental search is unavailable for large files; use Find": "大文件暂不支持增量查找，请使用普通查找",
+	"Mark is unavailable for large files; use Find All":           "大文件暂不支持标记，请使用查找全部",
+	"Select text in the loaded large-file window first":           "请先在大文件当前加载窗口内选择文本",
+	"Selected search cannot span lines in large files":            "大文件选中文本搜索不能跨行",
+	"Selection exceeds 1024 characters":                           "选中文本超过 1024 个字符",
+	"Mark":                                                        "标记", "Find what": "查找内容", "Bookmark line": "标记所在行", "Purge": "清除旧标记",
+	"In selection": "仅在选区", "Wrap around": "循环查找", ". matches newline": "点号匹配换行",
+	"Search mode": "搜索模式", "Normal": "普通", "Extended": "扩展", "Mark All": "标记全部",
+	"Clear all marks": "清除全部标记", "Copy Marked Text": "复制标记文本",
+	"Enter text to mark": "请输入要标记的内容", "Marks cleared": "已清除标记",
+	"No marks to copy": "没有可复制的标记", "Marked text copied": "已复制标记文本",
+	"Choose one ordinary selection to mark": "请选择单个普通选区进行标记",
+	"incomplete extended escape":            "扩展转义不完整", "incomplete hex escape": "十六进制转义不完整",
+	"marks are no longer valid": "标记已失效",
+	"Searching large file...":   "正在搜索大文件…", "Searching files...": "正在搜索文件…",
+	"Preparing replacement preview...": "正在准备替换预览…", "Enter text to find": "请输入查找内容",
+	"Text not found": "未找到匹配内容", "Phrase not found": "未找到匹配内容",
+	"Showing first 2000 matches in current document":                                     "仅显示当前文档前 2000 条匹配",
+	"Showing first 2000 matches in open documents":                                       "仅显示已打开文档前 2000 条匹配",
+	"Save or close modified tabs before replacing files":                                 "替换文件前请保存或关闭已修改的标签页",
+	"Close tabs opened with another encoding before replacing files":                     "替换文件前请关闭以其他编码打开的标签页",
+	"Turn off read-only or monitoring before replacing this file":                        "替换此文件前请关闭只读或实时监控",
+	"Save modified tabs and turn off read-only or monitoring before replacing this file": "替换此文件前请保存已修改的标签页，并关闭只读或实时监控",
+	"Replacing large file...":                                                            "正在替换大文件…", "Canceling large file replacement...": "正在取消大文件替换…",
+	"No changes to replace": "没有需要替换的内容", "File state changed; cancel and try again.": "文件已发生变化，请取消后重试",
+	"Replace Open includes a large file; use Replace All in that tab":                "已打开标签中有大文件，请切到该标签使用“全部替换”",
+	"Close other paths to this file before replacing it":                             "替换前请关闭通过其他路径打开的同一文件",
+	"Finish or cancel large file replacement before closing":                         "请先完成或取消大文件替换，再关闭窗口",
+	"File state changed; cancel and try again":                                       "文件已发生变化，请取消后重试",
+	"Match extends beyond the visible segment; use Replace All or narrow the search": "匹配内容超出可见区段，请使用“全部替换”或缩小查找范围",
+	"Large file changed on disk; reload from disk and try again":                     "大文件已变化，请从磁盘重新加载后再试",
+	"Selection stopped at loaded large-file segment":                                 "选区停在大文件当前加载区段边界，未覆盖整行",
+	"search pattern is too long":                                                     "查找内容过长",
+	"enter text to find":                                                             "请输入查找内容",
 }
 
 func (state *model) preferenceText(label string) string {
@@ -194,6 +246,40 @@ func (state *model) preferenceLabel(canvas *gfx.Canvas, label string, bounds gfx
 
 func (state *model) statusMessage(message string) string {
 	if state.chineseUI {
+		if notice, status, ok := strings.Cut(message, "   |   "); ok {
+			return state.statusMessage(notice) + "   |   " + state.statusMessage(status)
+		}
+		if rest, ok := strings.CutPrefix(message, "Showing first 2000 matches in open documents; "); ok {
+			if skipped, ok := strings.CutSuffix(rest, " large files skipped; use Find All in Current Document"); ok {
+				return "仅显示已打开文档前 2000 条匹配；跳过 " + skipped + " 个大文件，请在对应标签使用查找全部"
+			}
+		}
+		if matches, rest, ok := strings.Cut(message, " matches in open documents; "); ok {
+			if skipped, ok := strings.CutSuffix(rest, " large files skipped; use Find All in Current Document"); ok {
+				return "已打开文档找到 " + matches + " 条匹配；跳过 " + skipped + " 个大文件，请在对应标签使用查找全部"
+			}
+		}
+		if count, ok := strings.CutSuffix(message, " occurrence(s) marked"); ok {
+			return "已标记 " + count + " 处"
+		}
+		if escape, ok := strings.CutPrefix(message, "unsupported extended escape "); ok {
+			return "不支持的扩展转义 " + escape
+		}
+		if escape, ok := strings.CutPrefix(message, "unsupported hex escape "); ok {
+			return "不支持的十六进制转义 " + escape
+		}
+		if translated := preferenceChinese[message]; translated != "" {
+			return translated
+		}
+		if strings.HasPrefix(message, "large file was replaced, truncated, or rewritten") {
+			if strings.Contains(message, "source change tracking unavailable") {
+				return "无法核实大文件源文件状态，已拒绝替换"
+			}
+			return "大文件源文件已变化，请从磁盘重新加载后再试"
+		}
+		if detail, ok := strings.CutPrefix(message, "File replaced on disk, but a tab failed to reload: "); ok {
+			return "已写入磁盘，但标签页重新加载失败：" + state.statusMessage(detail)
+		}
 		if path, ok := strings.CutPrefix(message, "Saved "); ok {
 			return "已保存 " + path
 		}
@@ -201,6 +287,46 @@ func (state *model) statusMessage(message string) string {
 			if count, ok := strings.CutSuffix(rest, " unsaved document(s)"); ok {
 				return "已恢复 " + count + " 个未保存文档"
 			}
+		}
+		if strings.HasPrefix(message, "error parsing regexp:") {
+			switch {
+			case strings.Contains(message, "missing closing )"):
+				return "正则表达式无效：缺少右括号 )"
+			case strings.Contains(message, "missing closing ]"):
+				return "正则表达式无效：缺少右方括号 ]"
+			default:
+				return "正则表达式无效，请检查表达式"
+			}
+		}
+		if rest, ok := strings.CutPrefix(message, "Replaced "); ok {
+			if count, ok := strings.CutSuffix(rest, " occurrence(s) on disk"); ok {
+				return "已在磁盘替换 " + count + " 处"
+			}
+		}
+		if rest, ok := strings.CutPrefix(message, "Replaced "); ok {
+			if count, ok := strings.CutSuffix(rest, " occurrence(s)"); ok {
+				return "已替换 " + count + " 处"
+			}
+		}
+		if count, ok := strings.CutSuffix(message, " matches in current document"); ok {
+			return "当前文档找到 " + count + " 条匹配"
+		}
+		if count, ok := strings.CutSuffix(message, " matches in open documents"); ok {
+			return "已打开文档找到 " + count + " 条匹配"
+		}
+		if prefix, ok := strings.CutSuffix(message, " Reached top, continued"); ok {
+			return prefix + " 已到文首，从文末继续"
+		}
+		if prefix, ok := strings.CutSuffix(message, " Reached end, continued"); ok {
+			return prefix + " 已到文末，从文首继续"
+		}
+		if strings.HasPrefix(message, "Large File (Read-Only)") {
+			message = strings.Replace(message, "Large File (Read-Only)", "大文件（只读）", 1)
+			message = strings.Replace(message, "Lines indexed:", "已索引行数：", 1)
+			message = strings.Replace(message, "Ln:", "行：", 1)
+			message = strings.Replace(message, "Col:", "列：", 1)
+			message = strings.Replace(message, "Long line clipped", "长行显示已截断", 1)
+			return message
 		}
 	}
 	return state.preferenceText(message)

@@ -10,13 +10,15 @@ import (
 )
 
 type largeSearchJob struct {
-	doc      *document.Document
-	query    string
-	options  document.SearchOptions
-	revision uint64
-	all      bool
-	cancel   context.CancelFunc
-	reply    chan largeSearchReply
+	doc           *document.Document
+	query         string
+	options       document.SearchOptions
+	sourceQuery   string
+	sourceOptions document.SearchOptions
+	revision      uint64
+	all           bool
+	cancel        context.CancelFunc
+	reply         chan largeSearchReply
 }
 
 type largeSearchReply struct {
@@ -26,11 +28,22 @@ type largeSearchReply struct {
 	err    error
 }
 
+func (state *model) setLargeSearchNotice(doc *document.Document, message string) {
+	state.notice = message
+	state.largeNoticeDoc, state.largeNoticeText = doc, message
+}
+
+func (state *model) clearLargeSearchNotice() {
+	state.largeNoticeDoc, state.largeNoticeText = nil, ""
+}
+
 func (state *model) cancelLargeSearch() {
 	if job := state.largeSearch; job != nil {
-		job.cancel()
-		<-job.reply
 		state.largeSearch = nil
+		job.cancel()
+		if state.notice == "Searching large file..." {
+			state.notice = ""
+		}
 	}
 }
 
@@ -40,11 +53,16 @@ func (state *model) startLargeSearch(doc *document.Document, all, backward bool)
 		state.notice = "Enter text to find"
 		return
 	}
+	state.startLargeSearchWith(doc, query, state.searchOptions, all, backward)
+}
+
+func (state *model) startLargeSearchWith(doc *document.Document, query string, options document.SearchOptions, all, backward bool) {
 	state.cancelLargeSearch()
 	state.cancelFileSearch()
 	file := doc.LargeFile()
 	ctx, cancel := context.WithCancel(context.Background())
-	job := &largeSearchJob{doc: doc, query: query, options: state.searchOptions, all: all, cancel: cancel,
+	job := &largeSearchJob{doc: doc, query: query, options: options,
+		sourceQuery: state.query.String(), sourceOptions: state.searchOptions, all: all, cancel: cancel,
 		revision: file.Progress().Revision, reply: make(chan largeSearchReply, 1)}
 	state.largeSearch = job
 	view := state.largeView(doc, state.activePane)
@@ -84,23 +102,26 @@ func (state *model) consumeLargeSearch() {
 	case reply := <-job.reply:
 		state.largeSearch = nil
 		job.cancel()
-		if state.space.Current() != job.doc || state.query.String() != job.query || state.searchOptions != job.options {
+		if state.space.Current() != job.doc || state.query.String() != job.sourceQuery || state.searchOptions != job.sourceOptions {
+			if state.notice == "Searching large file..." {
+				state.notice = ""
+			}
 			return
 		}
 		if reply.err != nil {
-			state.notice = reply.err.Error()
+			state.setLargeSearchNotice(job.doc, reply.err.Error())
 			return
 		}
 		if job.doc.LargeFile().Progress().Revision != job.revision {
-			state.notice = staleSearchResultNotice
+			state.setLargeSearchNotice(job.doc, staleSearchResultNotice)
 			return
 		}
 		if !job.all {
 			if reply.found {
 				state.jumpLarge(job.doc, reply.hit.Line, reply.hit)
-				state.notice = ""
+				state.setLargeSearchNotice(job.doc, "")
 			} else {
-				state.notice = "Text not found"
+				state.setLargeSearchNotice(job.doc, "Text not found")
 			}
 			return
 		}
@@ -113,9 +134,9 @@ func (state *model) consumeLargeSearch() {
 		state.resultDocument, state.resultQuery, state.largeResultRevision = job.doc, job.query, job.revision
 		state.resultOffset, state.resultSelected = 0, -1
 		state.resultsOpen, state.searchOpen, state.goToOpen = true, false, false
-		state.notice = fmt.Sprintf("%d matches in current document", len(result.Matches))
+		state.setLargeSearchNotice(job.doc, fmt.Sprintf("%d matches in current document", len(result.Matches)))
 		if result.Truncated {
-			state.notice = "Showing first 2000 matches in current document"
+			state.setLargeSearchNotice(job.doc, "Showing first 2000 matches in current document")
 		}
 	default:
 	}
