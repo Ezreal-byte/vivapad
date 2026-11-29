@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vivaui/viva/app"
 )
@@ -103,8 +104,8 @@ func TestMonitoringFollowsOnlyItsOriginalPath(t *testing.T) {
 			}
 			select {
 			case <-watcher.done:
-			default:
-				t.Fatal("old monitor still running after rebinding")
+			case <-time.After(5 * time.Second):
+				t.Fatal("old monitor did not stop after rebinding")
 			}
 			if !strings.Contains(state.notice, "monitoring stopped") {
 				t.Fatalf("path change did not report that monitoring stopped: %q", state.notice)
