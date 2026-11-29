@@ -151,7 +151,7 @@ func (file *File) replace(ctx context.Context, query, replacement string, option
 	if bytes.Equal(originalDigest, outputDigest.Sum(nil)) {
 		return 0, nil
 	}
-	if err := os.Rename(temp.Name(), file.path); err != nil {
+	if err := commitReplacement(temp.Name(), file.path); err != nil {
 		return 0, err
 	}
 	return count, nil

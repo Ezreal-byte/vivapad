@@ -2,23 +2,15 @@ package largefile
 
 import (
 	"os"
-
 	"strings"
 
 	"golang.org/x/sys/windows"
 )
 
 func openShared(path string) (*os.File, error) {
-	full, err := windows.FullPath(path)
+	full, err := windowsSharedPath(path)
 	if err != nil {
 		return nil, &os.PathError{Op: "open", Path: path, Err: err}
-	}
-	if len(full) >= 248 && !strings.HasPrefix(full, `\\?\`) && !strings.HasPrefix(full, `\\.\`) {
-		if strings.HasPrefix(full, `\\`) {
-			full = `\\?\UNC\` + full[2:]
-		} else {
-			full = `\\?\` + full
-		}
 	}
 	name, err := windows.UTF16PtrFromString(full)
 	if err != nil {
@@ -31,4 +23,19 @@ func openShared(path string) (*os.File, error) {
 		return nil, &os.PathError{Op: "open", Path: path, Err: err}
 	}
 	return os.NewFile(uintptr(handle), path), nil
+}
+
+func windowsSharedPath(path string) (string, error) {
+	full, err := windows.FullPath(path)
+	if err != nil {
+		return "", err
+	}
+	if len(full) >= 248 && !strings.HasPrefix(full, `\\?\`) && !strings.HasPrefix(full, `\\.\`) {
+		if strings.HasPrefix(full, `\\`) {
+			full = `\\?\UNC\` + full[2:]
+		} else {
+			full = `\\?\` + full
+		}
+	}
+	return full, nil
 }
