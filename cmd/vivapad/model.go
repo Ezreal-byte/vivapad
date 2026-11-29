@@ -372,6 +372,7 @@ type model struct {
 	m5                            *m5Dialog
 	batchConvert                  *batchConvertDialog
 	commandPalette                *commandPalette
+	editorContext                 editorContextMenu
 	toast                         toastState
 	styles                        preferences.Styles
 	editorStyle                   *editorStyleCache
@@ -572,6 +573,7 @@ type model struct {
 	rectangleHistoryIndex         [2]int
 	altEditorGesture              altEditorGesture
 	searchOpen                    bool
+	searchFocusPending            bool
 	goToOpen                      bool
 	filesDialogOpen               bool
 	filesReplaceMode              bool
@@ -1212,6 +1214,11 @@ func newConfig(state *model) app.Config {
 		if event.Kind == gfx.PointerDown {
 			state.pointerCompositionAway(event.Target)
 		}
+		if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonSecondary &&
+			(event.Target == editorID || event.Target == rightEditorID) &&
+			!state.editorCommandFocusBlocked() && state.statusPopup.kind.IsZero() {
+			return state.openEditorContextMenu(event)
+		}
 		if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary && event.ClickCount == 2 &&
 			!state.editorCommandFocusBlocked() && !state.menuOverflowOpen && state.statusPopup.kind.IsZero() {
 			switch event.Target {
@@ -1244,7 +1251,7 @@ func newConfig(state *model) app.Config {
 		if result := state.altEditorPointer(event); result.Handled {
 			return result
 		}
-		if event.Kind == gfx.PointerDown && (event.Target == editorID || event.Target == rightEditorID) {
+		if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary && (event.Target == editorID || event.Target == rightEditorID) {
 			pane := paneForTarget(event.Target)
 			state.multiSelections[pane] = multiSelectionState{}
 			state.rectangles[pane] = rectangleSelection{}
@@ -1291,7 +1298,7 @@ func newConfig(state *model) app.Config {
 			}
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
-		if event.Kind == gfx.PointerDown && (event.Target == editorID || event.Target == rightEditorID) {
+		if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary && (event.Target == editorID || event.Target == rightEditorID) {
 			pane := paneForTarget(event.Target)
 			doc := state.paneDocument(pane)
 			if state.isReadOnly(doc) {
@@ -1597,6 +1604,9 @@ func newConfig(state *model) app.Config {
 		return gfx.EventResult{Handled: true, Repaint: event.Phase == gfx.FileDropDrop}
 	}
 	config.OnShortcut = func(event gfx.KeyEvent) gfx.EventResult {
+		if state.editorContext.state.IsOpen() {
+			return gfx.EventResult{Handled: true}
+		}
 		if result := state.dispatchPaletteShortcut(event); result.Handled {
 			return result
 		}
@@ -1706,6 +1716,13 @@ func newConfig(state *model) app.Config {
 		return state.dispatchShortcut(event)
 	}
 	config.OnKey = func(event gfx.KeyEvent) gfx.EventResult {
+		if state.editorContext.state.IsOpen() {
+			if event.Key == gfx.KeyEscape && !event.Release {
+				state.editorContext.state = state.editorContext.state.Escape()
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: state.commandEditorFocusID()}
+			}
+			return gfx.EventResult{Handled: true}
+		}
 		if result := state.dispatchPaletteShortcut(event); result.Handled {
 			return result
 		}
@@ -3534,6 +3551,7 @@ func (state *model) command(command string) {
 		}
 	case "Select All":
 		state.multiSelections[state.activePane] = multiSelectionState{}
+		state.rectangles[state.activePane] = rectangleSelection{}
 		doc.Editor.SetSelection(text.Range{Start: 0, End: doc.Editor.RuneCount()})
 		state.recordMacro(doc, macro.Step{Kind: macro.TextStep, TextKind: app.TextCommandEvent, Command: app.TextSelectAll})
 	case "Begin/End Select":

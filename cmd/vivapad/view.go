@@ -273,6 +273,7 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 	}
 	state.paintCommandPalette(canvas, size)
 	state.paintToast(canvas, size, status)
+	state.paintEditorContextMenu(canvas, size)
 	if state.resultFocusRequested {
 		if state.resultFocusArmed {
 			focus := resultsPaneID
@@ -1170,6 +1171,10 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 	}
 	paintField(queryID, state.query.String(), 6, "Find:")
 	paintField(replacementID, state.replacement.String(), 37, "Replace:")
+	if state.searchFocusPending {
+		canvas.RequestFocus(queryID)
+		state.searchFocusPending = false
+	}
 	x := 76 + fieldWidth
 	searchAction := func(id gfx.ID, label string, top float32, buttonWidth float32) bool {
 		label = state.preferenceText(label)

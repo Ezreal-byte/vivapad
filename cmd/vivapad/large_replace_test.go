@@ -93,6 +93,23 @@ func TestLargeReplaceCancelAndExplicitReadOnlyLeaveFileIntact(t *testing.T) {
 	}
 }
 
+func TestLargeReplaceFilesystemReadOnlyDoesNotOpenConfirmation(t *testing.T) {
+	state, path := largeReplaceFixture(t)
+	if err := os.Chmod(path, 0400); err != nil {
+		t.Fatal(err)
+	}
+	state.query.Insert("alpha")
+	state.replacement.Insert("omega")
+	state.prepareLargeReplace(false)
+	if state.largeReplaceConfirmOpen || !strings.Contains(state.notice, "read-only") {
+		t.Fatalf("read-only source opened replacement confirmation: open=%v notice=%q", state.largeReplaceConfirmOpen, state.notice)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != strings.Repeat("alpha beta\r\n", 24) {
+		t.Fatalf("read-only source changed: %q, %v", data, err)
+	}
+}
+
 func TestLargeReplaceOneCommitsOnlyCurrentMatch(t *testing.T) {
 	state, path := largeReplaceFixture(t)
 	driver, err := app.NewDriver(newConfig(state), nil)

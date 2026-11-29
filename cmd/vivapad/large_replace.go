@@ -36,6 +36,14 @@ type largeReplaceReply struct {
 	err   error
 }
 
+func (state *model) largeReplaceWritable(doc *document.Document) (bool, error) {
+	if state.readOnly[doc] || state.monitors[doc] != nil {
+		return false, nil
+	}
+	readonly, err := document.FileReadOnly(doc.Path)
+	return !readonly && err == nil, err
+}
+
 func (state *model) prepareLargeReplace(one bool) {
 	if state.largeReplace != nil {
 		return
@@ -49,7 +57,12 @@ func (state *model) prepareLargeReplace(one bool) {
 		state.notice = "Enter text to find"
 		return
 	}
-	if state.readOnly[doc] || state.monitors[doc] != nil {
+	writable, err := state.largeReplaceWritable(doc)
+	if err != nil {
+		state.notice = "File state changed; reload from disk and try again"
+		return
+	}
+	if !writable {
 		state.notice = "Turn off read-only or monitoring before replacing this file"
 		return
 	}
