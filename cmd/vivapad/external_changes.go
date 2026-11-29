@@ -159,10 +159,6 @@ func (state *model) releaseExternalWatch(doc *document.Document) {
 		delete(state.externalBindings, doc)
 		if watcher := state.externalWatcher; watcher != nil {
 			watcher.remove(binding.path)
-			if len(watcher.dirs) == 0 {
-				watcher.close()
-				state.externalWatcher = nil
-			}
 		}
 	}
 	delete(state.externalChanges, doc)
@@ -199,10 +195,6 @@ func (state *model) syncExternalWatches() {
 		}
 		if err := state.externalWatcher.add(doc.Path); err != nil {
 			state.notice, state.externalWatchFailed = "File watching unavailable: "+err.Error(), true
-			if len(state.externalWatcher.dirs) == 0 {
-				state.externalWatcher.close()
-				state.externalWatcher = nil
-			}
 			return
 		}
 		state.externalBindings[doc] = externalBinding{path: doc.Path, baseline: doc.DiskDigest()}

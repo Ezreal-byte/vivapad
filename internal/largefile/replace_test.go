@@ -20,6 +20,10 @@ func TestReplaceAllBeyondResultLimitPreservesUnmatchedBytes(t *testing.T) {
 	if err := os.WriteFile(path, source, 0600); err != nil {
 		t.Fatal(err)
 	}
+	originalInfo, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	file, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +42,7 @@ func TestReplaceAllBeyondResultLimitPreservesUnmatchedBytes(t *testing.T) {
 	if !bytes.Equal(got, want) {
 		t.Fatalf("output differs: got %q... (%d bytes), want %q... (%d bytes)", got[:20], len(got), want[:20], len(want))
 	}
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0600 {
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != originalInfo.Mode().Perm() {
 		t.Fatalf("source permissions changed: %v, %v", info, err)
 	}
 	assertNoReplaceTemp(t, root)
@@ -311,6 +315,9 @@ func TestReplaceAllRejectsReadOnlyFile(t *testing.T) {
 	defer file.Close()
 	if _, err := file.ReplaceAll(context.Background(), "word", "other", SearchOptions{}); !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("read-only source should be refused: %v", err)
+	}
+	if contents, err := os.ReadFile(path); err != nil || string(contents) != "word\n" {
+		t.Fatalf("read-only source changed: %q, %v", contents, err)
 	}
 	assertNoReplaceTemp(t, filepath.Dir(path))
 }

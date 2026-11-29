@@ -140,13 +140,13 @@ func TestM5ExternalIgnoreAndWatchCleanup(t *testing.T) {
 	waitM5ExternalChange(t, state, driver)
 	watcher := state.externalWatcher
 	state.command("Close")
-	if state.externalWatcher != nil || len(state.externalBindings) != 0 {
+	if state.externalWatcher != watcher || len(state.externalBindings) != 0 || len(watcher.dirs) != 0 {
 		t.Fatal("closing the last watched tab leaked its directory watch")
 	}
 	select {
 	case <-watcher.done:
+		t.Fatal("idle watcher closed before the window")
 	default:
-		t.Fatal("watch worker is still alive")
 	}
 }
 

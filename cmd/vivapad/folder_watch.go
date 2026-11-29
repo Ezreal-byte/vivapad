@@ -74,12 +74,13 @@ func (state *model) stopFolderBranch(path string) {
 
 func (state *model) stopFolderWatching() {
 	state.folderRowsSnapshot = nil
-	if state.folderWatcher != nil {
-		_ = state.folderWatcher.Close()
-		state.folderWatcher = nil
-	}
+	watcher := state.folderWatcher
+	state.folderWatcher = nil
 	clear(state.folderWatching)
 	clear(state.folderCache)
+	if watcher != nil {
+		go watcher.Close()
+	}
 }
 
 func (state *model) consumeFolderChanges() {

@@ -2386,9 +2386,9 @@ func newConfig(state *model) app.Config {
 		}
 		state.stopFolderWatching()
 		state.stopAllMonitors()
-		if state.externalWatcher != nil {
-			state.externalWatcher.close()
+		if watcher := state.externalWatcher; watcher != nil {
 			state.externalWatcher = nil
+			go watcher.close()
 		}
 		clear(state.externalBindings)
 		clear(state.externalChanges)
