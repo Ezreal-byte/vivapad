@@ -51,7 +51,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
+        os: [ubuntu-24.04, windows-latest, macos-15, macos-15-intel]
     defaults:
       run:
         shell: bash
@@ -209,7 +209,7 @@ jobs:
               usage=$("$bundle/Contents/MacOS/$program" --help)
               [[ "$usage" == "Usage: vivapad "* ]]
               mkdir -p build/packages
-              ditto -c -k --keepParent "$bundle" build/packages/VivaPad-macOS.zip
+              ditto -c -k --keepParent "$bundle" "build/packages/VivaPad-macOS-$arch.zip"
               ;;
             Windows)
               go tool viva package --target windows --arch amd64 --format nsis,zip --no-sign -o build/packages
