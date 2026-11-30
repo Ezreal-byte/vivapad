@@ -11,6 +11,7 @@ on:
         type: string
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -22,8 +23,28 @@ env:
   RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
 
 jobs:
+  verify:
+    name: Require successful main CI at this commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify source and CI before packaging
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main ]]
+          fi
+          run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&head_sha=$GITHUB_SHA&per_page=20" \
+            --jq '.workflow_runs[] | select(.conclusion == "success") | .id' | head -n1)
+          [[ "$run_id" =~ ^[0-9]+$ ]]
+          [[ $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq .head_sha) == "$GITHUB_SHA" ]]
+          [[ $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq .head_branch) == main ]]
+
   packages:
     name: Package ${{ matrix.target }}/${{ matrix.arch }}
+    needs: [verify]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -45,7 +66,6 @@ jobs:
         with:
           go-version-file: go.mod
       - run: node tools/github/check-public-files.cjs
-      - run: go test ./... -count=1 -timeout=15m
       - name: Locate or install NSIS
         if: runner.os == 'Windows'
         shell: pwsh
