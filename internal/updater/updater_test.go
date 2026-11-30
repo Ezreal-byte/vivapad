@@ -74,6 +74,32 @@ func TestSignedUpdatePrefersPatchAndFallsBack(t *testing.T) {
 	}
 }
 
+func TestBetaUpdatePrefersPatchAndRejectsStableChannel(t *testing.T) {
+	for _, feedChannel := range []string{"beta", "stable"} {
+		t.Run(feedChannel, func(t *testing.T) {
+			fixture := newFixtureFor(t, "delta", "0.1.0-beta.1", "0.1.0-beta.2", "beta", feedChannel)
+			candidate, err := fixture.engine.Check(t.Context())
+			if feedChannel == "stable" {
+				if !errors.Is(err, update.ErrManifest) || candidate != nil {
+					t.Fatalf("accepted stable feed on beta channel: %v %v", candidate, err)
+				}
+				return
+			}
+			if err != nil || candidate == nil || candidate.PatchFrom() != "0.1.0-beta.1" {
+				t.Fatalf("beta check: %v %v", candidate, err)
+			}
+			prepared, err := fixture.engine.Prepare(t.Context(), candidate, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer prepared.Close()
+			if !prepared.IsDelta() || fixture.downloads.Load() != 0 || fixture.deltaRequests.Load() != 1 {
+				t.Fatalf("beta update did not use delta: %+v, full=%d delta=%d", prepared, fixture.downloads.Load(), fixture.deltaRequests.Load())
+			}
+		})
+	}
+}
+
 func TestCancelUpdateResumesAndNeverFallsBackOnCancel(t *testing.T) {
 	for _, mode := range []string{"cancel full", "cancel delta"} {
 		t.Run(mode, func(t *testing.T) {
@@ -157,6 +183,10 @@ type updateFixture struct {
 }
 
 func newFixture(t *testing.T, mode string) *updateFixture {
+	return newFixtureFor(t, mode, "1.0.0", "1.1.0", "stable", "stable")
+}
+
+func newFixtureFor(t *testing.T, mode, current, next, channel, feedChannel string) *updateFixture {
 	t.Helper()
 	publicKey, privateKey, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -166,7 +196,7 @@ func newFixture(t *testing.T, mode string) *updateFixture {
 	if runtime.GOOS == "windows" {
 		fixture.full = portableZIP(t, "vivapad.exe", fixture.full)
 	}
-	fixture.patch = patchFixture(t)
+	fixture.patch = patchFixture(t, current, next)
 	var body, sig []byte
 	server := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
@@ -205,7 +235,7 @@ func newFixture(t *testing.T, mode string) *updateFixture {
 	}
 	asset := update.Asset{OS: runtime.GOOS, Arch: runtime.GOARCH, Format: format, URL: server.URL + "/full", Size: int64(len(fixture.full)), SHA256: digest(fixture.full)}
 	if mode != "no patch" && mode != "cancel full" && mode != "corrupt full" {
-		asset.Patches = []update.Patch{{FromVersion: "1.0.0", URL: server.URL + "/delta", Size: int64(len(fixture.patch)), SHA256: digest(fixture.patch)}}
+		asset.Patches = []update.Patch{{FromVersion: current, URL: server.URL + "/delta", Size: int64(len(fixture.patch)), SHA256: digest(fixture.patch)}}
 	}
 	assets := []update.Asset{asset}
 	if runtime.GOOS == "windows" {
@@ -213,7 +243,7 @@ func newFixture(t *testing.T, mode string) *updateFixture {
 		installer.Format, installer.Patches = update.FormatNSIS, nil
 		assets = append([]update.Asset{installer}, assets...)
 	}
-	body, err = json.Marshal(update.Feed{Schema: update.SchemaVersion, App: AppID, Channel: "stable", Latest: update.Release{Version: "1.1.0", Assets: assets}})
+	body, err = json.Marshal(update.Feed{Schema: update.SchemaVersion, App: AppID, Channel: feedChannel, Latest: update.Release{Version: next, Assets: assets}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +251,7 @@ func newFixture(t *testing.T, mode string) *updateFixture {
 	if mode == "tampered signature" {
 		sig[0] ^= 1
 	}
-	fixture.engine, err = New(t.TempDir(), "1.0.0", "stable", server.URL+"/latest.json", base64.StdEncoding.EncodeToString(publicKey), server.Client())
+	fixture.engine, err = New(t.TempDir(), current, channel, server.URL+"/latest.json", base64.StdEncoding.EncodeToString(publicKey), server.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,9 +265,9 @@ func newFixture(t *testing.T, mode string) *updateFixture {
 	return fixture
 }
 
-func patchFixture(t *testing.T) []byte {
+func patchFixture(t *testing.T, current, next string) []byte {
 	t.Helper()
-	manifest := update.PatchManifest{Schema: update.PatchSchema, App: AppID, FromVersion: "1.0.0", ToVersion: "1.1.0", OS: runtime.GOOS, Arch: runtime.GOARCH, Payload: payloadKind(), Files: []update.PatchFile{{Path: "fixture", Op: "same", Mode: 0755, Size: 12, SHA256: digest([]byte("base payload"))}}}
+	manifest := update.PatchManifest{Schema: update.PatchSchema, App: AppID, FromVersion: current, ToVersion: next, OS: runtime.GOOS, Arch: runtime.GOARCH, Payload: payloadKind(), Files: []update.PatchFile{{Path: "fixture", Op: "same", Mode: 0755, Size: 12, SHA256: digest([]byte("base payload"))}}}
 	data, err := json.Marshal(manifest)
 	if err != nil {
 		t.Fatal(err)

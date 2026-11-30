@@ -22,6 +22,7 @@ type Engine struct {
 	client    *update.Client
 	dir       string
 	current   string
+	channel   string
 	installed func() (string, string, error)
 	install   func(update.InstallOptions, func()) error
 }
@@ -74,7 +75,7 @@ func New(configDir, current, channel, feedURL, publicKey string, httpClient *htt
 	if err != nil {
 		return nil, err
 	}
-	return &Engine{client: client, current: current, dir: filepath.Join(configDir, "updates"), installed: installedPayload, install: update.Install}, nil
+	return &Engine{client: client, current: current, channel: channel, dir: filepath.Join(configDir, "updates"), installed: installedPayload, install: update.Install}, nil
 }
 
 func (engine *Engine) Check(ctx context.Context) (*Candidate, error) {
@@ -181,11 +182,24 @@ func (engine *Engine) Install(prepared *Prepared, quit func()) error {
 	if prepared == nil || prepared.engine != engine || quit == nil || (prepared.options.Payload == "" && prepared.options.Artifact == "") {
 		return errors.New("prepare a signed update and approve closing before installing")
 	}
-	err := engine.install(prepared.options, quit)
+	options := prepared.options
+	if runtime.GOOS == "darwin" {
+		options.Version = installVersion(engine.channel, options.Version)
+	}
+	err := engine.install(options, quit)
 	if errors.Is(err, update.ErrManagedExternally) {
 		return fmt.Errorf("Use your system package manager to update VivaPad: %w", err)
 	}
 	return err
+}
+
+func installVersion(channel, version string) string {
+	if channel == "beta" {
+		if numeric, suffix, ok := strings.Cut(version, "-"); ok && strings.HasPrefix(suffix, "beta.") {
+			return numeric
+		}
+	}
+	return version
 }
 
 func payloadKind() string {

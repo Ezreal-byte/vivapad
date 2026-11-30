@@ -1,0 +1,173 @@
+name: Beta Preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      ci_run_id:
+        description: Successful main CI run containing the native beta packages
+        required: true
+        type: string
+      tag:
+        description: Pre-pushed preview tag at the CI commit
+        required: true
+        type: string
+      previous_tag:
+        description: Existing prerelease to replace after validation
+        required: true
+        type: string
+      previous_version:
+        description: Semantic beta version of the previous packages
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: vivapad-beta-preview
+  cancel-in-progress: false
+
+env:
+  GOWORK: 'off'
+
+jobs:
+  publish:
+    name: Publish signed beta feed and packages
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - run: node tools/github/check-public-files.cjs
+      - name: Verify source, tag and successful native CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN_ID: ${{ inputs.ci_run_id }}
+          TAG: ${{ inputs.tag }}
+          PREVIOUS_TAG: ${{ inputs.previous_tag }}
+          PREVIOUS_VERSION: ${{ inputs.previous_version }}
+        run: |
+          [[ "$CI_RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$TAG" =~ ^preview-[0-9]{8}-[0-9a-f]{7}$ ]]
+          [[ "$PREVIOUS_TAG" =~ ^preview-[0-9]{8}-[0-9a-f]{7}$ ]]
+          [[ "$PREVIOUS_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*$ ]]
+          [[ "$TAG" != "$PREVIOUS_TAG" ]]
+          head=$(git rev-parse HEAD)
+          [[ $(git rev-parse "$TAG^{commit}") == "$head" ]]
+          [[ ${head:0:7} == "${TAG##*-}" ]]
+          [[ $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID" --jq .head_sha) == "$head" ]]
+          [[ $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID" --jq .head_branch) == main ]]
+          [[ $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID" --jq .conclusion) == success ]]
+          workflow=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml" --jq .id)
+          [[ $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID" --jq .workflow_id) == "$workflow" ]]
+          ! gh release view "$TAG" >/dev/null 2>&1
+          gh release view "$PREVIOUS_TAG" --json isPrerelease --jq .isPrerelease | grep -qx true
+      - name: Verify preview signing identity
+        env:
+          VIVAPAD_BETA_UPDATE_PUBLIC_KEY: ${{ vars.VIVAPAD_BETA_UPDATE_PUBLIC_KEY }}
+          VIVA_BETA_UPDATE_KEY: ${{ secrets.VIVA_BETA_UPDATE_KEY }}
+        run: |
+          : "${VIVAPAD_BETA_UPDATE_PUBLIC_KEY:?Beta public key is required}"
+          : "${VIVA_BETA_UPDATE_KEY:?Beta private key is required}"
+          go test -tags vivapad_preview ./internal/buildinfo -run '^TestPreviewIdentity$' -count=1
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          run-id: ${{ inputs.ci_run_id }}
+          github-token: ${{ github.token }}
+          pattern: vivapad-packages-*
+          path: build/beta/current
+          merge-multiple: true
+      - name: Fetch previous beta archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_TAG: ${{ inputs.previous_tag }}
+        run: |
+          mkdir -p build/beta/previous
+          gh release download "$PREVIOUS_TAG" --dir build/beta/previous \
+            --pattern '*.zip' --pattern '*.tar.gz'
+      - name: Sign beta feed and require four real patches
+        env:
+          VIVA_UPDATE_KEY: ${{ secrets.VIVA_BETA_UPDATE_KEY }}
+          VIVAPAD_UPDATE_PUBLIC_KEY: ${{ vars.VIVAPAD_BETA_UPDATE_PUBLIC_KEY }}
+          VIVAPAD_UPDATE_CHANNEL: beta
+          PREVIOUS_VERSION: ${{ inputs.previous_version }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          current=build/beta/current
+          previous=build/beta/previous
+          version=0.1.0-beta.2
+          test "$(find "$current" -maxdepth 1 -type f | wc -l | tr -d ' ')" -eq 6
+          for arch in arm64 amd64; do
+            test -s "$current/vivapad-$version-darwin-$arch.zip"
+          done
+          test -s "$current/vivapad-$version-windows-amd64.zip"
+          test -s "$current/vivapad-$version-windows-amd64-setup.exe"
+          test -s "$current/vivapad-$version-linux-amd64.tar.gz"
+          test -s "$current/vivapad-$version-linux-amd64.deb"
+          previous_archive() {
+            local -a matches=()
+            mapfile -t matches < <(find "$previous" -maxdepth 1 -type f \( -name "*-$1-$2.zip" -o -name "*-$3-$2.zip" -o -name "*-$1-$2.tar.gz" \) -print)
+            [[ ${#matches[@]} == 1 ]]
+            printf '%s' "${matches[0]}"
+          }
+          old_arm=$(previous_archive darwin arm64 macOS)
+          old_intel=$(previous_archive darwin amd64 macOS)
+          old_windows=$(previous_archive windows amd64 windows)
+          old_linux=$(previous_archive linux amd64 linux)
+          bash scripts/build-update-feed.sh "$current" "$version" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG" \
+            "darwin/arm64=$PREVIOUS_VERSION=$old_arm" \
+            "darwin/amd64=$PREVIOUS_VERSION=$old_intel" \
+            "windows/amd64=$PREVIOUS_VERSION=$old_windows" \
+            "linux/amd64=$PREVIOUS_VERSION=$old_linux"
+          node - "$current/latest.json" "$version" "$PREVIOUS_VERSION" <<'NODE'
+          const fs = require('node:fs');
+          const [path, version, previous] = process.argv.slice(2);
+          const feed = JSON.parse(fs.readFileSync(path, 'utf8'));
+          const targets = ['darwin/arm64', 'darwin/amd64', 'windows/amd64', 'linux/amd64'];
+          if (feed.channel !== 'beta' || feed.latest.version !== version) throw Error('Wrong beta feed identity');
+          for (const target of targets) {
+            const [os, arch] = target.split('/');
+            const asset = feed.latest.assets.find(entry => entry.os === os && entry.arch === arch && entry.format !== 'nsis');
+            if (!asset || !asset.patches?.some(patch => patch.from_version === previous)) throw Error(`Missing real beta delta for ${target}`);
+          }
+          NODE
+          (cd "$current" && sha256sum --check SHA256SUMS)
+      - name: Publish versioned beta prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release create "$TAG" build/beta/current/* --verify-tag --prerelease --latest=false \
+            --title 'VivaPad 0.1.0-beta.2 Preview' \
+            --notes 'Beta channel bootstrap: install this version manually once; following beta versions can use signed incremental updates. Linux .deb remains managed by the system package manager. macOS packages are ad-hoc signed and may need manual security approval. This is not a stable release.'
+      - name: Update the separate fixed beta channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current=build/beta/current
+          if gh release view beta-channel >/dev/null 2>&1; then
+            gh release upload beta-channel "$current/latest.json" "$current/latest.json.sig" --clobber
+          else
+            gh release create beta-channel "$current/latest.json" "$current/latest.json.sig" \
+              --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title 'VivaPad beta update channel' \
+              --notes 'Fixed signed feed for preview builds. Download application packages from the newest versioned preview.'
+          fi
+          mkdir -p build/beta/verify
+          gh release download beta-channel --dir build/beta/verify \
+            --pattern latest.json --pattern latest.json.sig
+          cmp "$current/latest.json" build/beta/verify/latest.json
+          cmp "$current/latest.json.sig" build/beta/verify/latest.json.sig
+      - name: Retire the superseded preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_TAG: ${{ inputs.previous_tag }}
+        run: gh release delete "$PREVIOUS_TAG" --yes --cleanup-tag

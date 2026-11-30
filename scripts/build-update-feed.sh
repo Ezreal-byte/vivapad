@@ -13,10 +13,14 @@ fi
 release_dir=$1
 version=$2
 base_url=$3
+channel=${VIVAPAD_UPDATE_CHANNEL:-stable}
 shift 3
 
-if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || $base_url != https://* ]]; then
-  printf 'Expected a stable version without the v prefix and an HTTPS base URL.\n' >&2
+if [[ $base_url != https://* ]] ||
+   { [[ $channel == stable ]] && [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; } ||
+   { [[ $channel == beta ]] && [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*$ ]]; } ||
+   [[ $channel != stable && $channel != beta ]]; then
+  printf 'Expected a valid %s version and an HTTPS base URL.\n' "$channel" >&2
   exit 2
 fi
 if [[ ! -d $release_dir ]]; then
@@ -37,7 +41,7 @@ export GOWORK=off
 stage=$(mktemp -d "$release_dir/.feed.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 go tool viva feed --dir "$release_dir" --out "$stage/latest.json" --app dev.vivapad.app \
-  --version "$version" --channel stable --base-url "$base_url" --patch-max-ratio 0.6 ${patch_args[@]+"${patch_args[@]}"}
+  --version "$version" --channel "$channel" --base-url "$base_url" --patch-max-ratio 0.6 ${patch_args[@]+"${patch_args[@]}"}
 
 node - "$release_dir" "$stage" <<'NODE'
 const { createHash, createPublicKey, verify } = require('node:crypto');

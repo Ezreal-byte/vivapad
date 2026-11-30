@@ -2,13 +2,24 @@
 
 package buildinfo
 
-import "testing"
+import (
+	"encoding/base64"
+	"os"
+	"testing"
+)
 
 func TestPreviewIdentity(t *testing.T) {
-	if Version != "0.1.0-beta.1" || Channel != "beta" {
-		t.Fatalf("preview identity = %q (%q), want 0.1.0-beta.1 (beta)", Version, Channel)
+	if Version != "0.1.0-beta.2" || Channel != "beta" {
+		t.Fatalf("preview identity = %q (%q), want 0.1.0-beta.2 (beta)", Version, Channel)
 	}
-	if FeedURL != "" || PublicKey != "" {
-		t.Fatal("preview build must not use the stable update feed")
+	if FeedURL != "https://github.com/caichangqing1120/vivapad/releases/download/beta-channel/latest.json" {
+		t.Fatalf("preview feed = %q", FeedURL)
+	}
+	key, err := base64.StdEncoding.DecodeString(PublicKey)
+	if err != nil || len(key) != 32 {
+		t.Fatalf("preview public key is not Ed25519: %v, %d bytes", err, len(key))
+	}
+	if configured := os.Getenv("VIVAPAD_BETA_UPDATE_PUBLIC_KEY"); configured != "" && PublicKey != configured {
+		t.Fatal("preview binary public key differs from the beta signing key")
 	}
 }
