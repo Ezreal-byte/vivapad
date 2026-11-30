@@ -1693,7 +1693,7 @@ func (state *model) paintOpenMenu(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.PopLayer()
 	x := float32(8)
 	for index := 0; index < state.menuOpen; index++ {
-		x += canvas.TextWidth(menuLabels[index], 11) + 19
+		x += canvas.TextWidth(state.preferenceText(menuLabels[index]), state.interfaceSize(11)) + 19
 	}
 	if state.menuOpen == 11 {
 		state.paintWindowMenu(canvas, size, x)
