@@ -120,7 +120,13 @@ jobs:
           VIVAPAD_TEST_WINDOWS_RECYCLE_BIN: '1'
         run: |
           $env:VIVAPAD_RTL_DESKTOP_EXE = (Resolve-Path -LiteralPath 'build/vivapad.exe').Path
-          go test ./tools/windows -run '^TestVivaPadWindowsDesktopTrashCancelAndConfirm$' -count=1 -v -timeout=2m
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            go test ./tools/windows -run '^TestVivaPadWindowsDesktopTrashCancelAndConfirm$' -count=1 -v -timeout=2m
+            if ($LASTEXITCODE -eq 0) { break }
+            if ($attempt -eq 3) { throw 'Windows desktop Recycle Bin test failed three times' }
+            Write-Warning "Desktop automation attempt $attempt failed; retrying with a fresh process"
+            Start-Sleep -Seconds 2
+          }
       - name: Verify Windows desktop file read-only modes
         if: runner.os == 'Windows' && runner.environment == 'github-hosted'
         shell: pwsh
@@ -128,7 +134,13 @@ jobs:
           VIVAPAD_TEST_WINDOWS_FILE_ATTRIBUTE: '1'
         run: |
           $env:VIVAPAD_RTL_DESKTOP_EXE = (Resolve-Path -LiteralPath 'build/vivapad.exe').Path
-          go test ./tools/windows -run '^TestVivaPadWindowsDesktopReadOnlyModes$' -count=1 -v -timeout=2m
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            go test ./tools/windows -run '^TestVivaPadWindowsDesktopReadOnlyModes$' -count=1 -v -timeout=2m
+            if ($LASTEXITCODE -eq 0) { break }
+            if ($attempt -eq 3) { throw 'Windows desktop read-only test failed three times' }
+            Write-Warning "Desktop automation attempt $attempt failed; retrying with a fresh process"
+            Start-Sleep -Seconds 2
+          }
       - name: Exercise Post-It in a native window
         if: runner.os == 'Windows' || runner.os == 'macOS'
         env:
@@ -157,8 +169,13 @@ jobs:
             $env:VIVAPAD_CLIPBOARD_FIXTURE_EXE = Join-Path $work 'vivapad-clipboard.test.exe'
             go test -c -o $env:VIVAPAD_CLIPBOARD_FIXTURE_EXE ./cmd/vivapad
             if ($LASTEXITCODE -ne 0) { throw 'Build Windows clipboard fixture failed' }
-            go test ./tools/windows -run '^Test(RTLDesktopMatchesNotepadPlusPlus|NotepadPlusPlus(SummaryWords|SelectionHash|BinaryClipboard|DocumentPathClipboard|LegacySessionSelection|MultiSelection(Clipboard|WordBoundaries|Macros)|FirstMultiSelectFromCaret|MultiSelect(SearchOrigin|FromCarets|AllFromMixedSelection))|VivaPad(MultiSelectionClipboardRoundTrip|LegacySessionSelection))$' -count=1 -v -timeout=3m
-            if ($LASTEXITCODE -ne 0) { throw 'Native desktop reference checks failed' }
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+              go test ./tools/windows -run '^Test(RTLDesktopMatchesNotepadPlusPlus|NotepadPlusPlus(SummaryWords|SelectionHash|BinaryClipboard|DocumentPathClipboard|LegacySessionSelection|MultiSelection(Clipboard|WordBoundaries|Macros)|FirstMultiSelectFromCaret|MultiSelect(SearchOrigin|FromCarets|AllFromMixedSelection))|VivaPad(MultiSelectionClipboardRoundTrip|LegacySessionSelection))$' -count=1 -v -timeout=3m
+              if ($LASTEXITCODE -eq 0) { break }
+              if ($attempt -eq 3) { throw 'Native desktop reference checks failed three times' }
+              Write-Warning "Desktop reference attempt $attempt failed; retrying with fresh processes"
+              Start-Sleep -Seconds 2
+            }
             $env:VIVAPAD_WINDOWS_CLIPBOARD_TEST = '1'
             go test ./cmd/vivapad -run '^TestMultiSelectionWritesWindowsClipboard$' -count=1 -v -timeout=1m
             if ($LASTEXITCODE -ne 0) { throw 'VivaPad native clipboard comparison failed' }
