@@ -26,6 +26,7 @@ import (
 	"vivapad/internal/macro"
 	"vivapad/internal/preferences"
 	"vivapad/internal/printing"
+	"vivapad/internal/privilegedsave"
 	"vivapad/internal/projects"
 	"vivapad/internal/recent"
 	"vivapad/internal/recovery"
@@ -791,6 +792,8 @@ type model struct {
 	saveSessionIncludeWorkspace   bool
 	saveSessionError              string
 	saveSessionPicker             func(app.SaveFileOptions, app.SaveFileCheckbox) (app.SaveFileSelection, error)
+	authorizeSave                 func(string, []byte, []byte) error
+	launchAdministrator           func(string) error
 	tabOffset                     int
 	tabActive                     int
 	tabVisible                    int
@@ -2570,11 +2573,17 @@ func (state *model) save(index int, saveAs bool) bool {
 			return false
 		}
 	}
-	if err := doc.Save(path); err != nil {
-		if errors.Is(err, os.ErrPermission) {
-			state.notice = "Save failed: permission denied"
+	authorize := state.authorizeSave
+	if authorize == nil {
+		authorize = privilegedsave.Save
+	}
+	if err := doc.SaveWithPermission(path, authorize); err != nil {
+		if errors.Is(err, privilegedsave.ErrCanceled) {
+			state.notice = state.tr("Save canceled; changes remain unsaved", "已取消保存；修改仍未保存")
+		} else if errors.Is(err, os.ErrPermission) {
+			state.notice = state.tr("Save failed: permission denied", "保存失败：权限不足")
 		} else {
-			state.notice = err.Error()
+			state.notice = state.tr("Save failed: ", "保存失败：") + err.Error()
 		}
 		return false
 	}
@@ -3431,6 +3440,8 @@ func (state *model) command(command string) {
 		state.save(state.space.Active, true)
 	case "Save a Copy As...":
 		state.saveCopy(state.space.Active)
+	case administratorWindowCommand:
+		state.openAsAdministrator()
 	case "Rename...":
 		state.requestRename()
 	case "Save All":

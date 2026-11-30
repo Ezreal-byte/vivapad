@@ -268,6 +268,16 @@ func (doc *Document) NewlineLabel() string {
 }
 
 func (doc *Document) Save(path string) error {
+	return doc.saveWithPermission(path, writeAtomic, nil)
+}
+
+// SaveWithPermission retries an existing document through the OS authorization
+// flow only when its ordinary atomic write was denied.
+func (doc *Document) SaveWithPermission(path string, authorize func(string, []byte, []byte) error) error {
+	return doc.saveWithPermission(path, writeAtomic, authorize)
+}
+
+func (doc *Document) saveWithPermission(path string, write func(string, []byte) error, authorize func(string, []byte, []byte) error) error {
 	if doc.large != nil {
 		return ErrLargeFileReadOnly
 	}
@@ -305,8 +315,17 @@ func (doc *Document) Save(path string) error {
 	if err != nil {
 		return err
 	}
-	if err := writeAtomic(absolute, data); err != nil {
-		return err
+	if err := write(absolute, data); err != nil {
+		if authorize == nil || !sameSource || !errors.Is(err, os.ErrPermission) {
+			return err
+		}
+		info, statErr := os.Stat(absolute)
+		if statErr != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0222 == 0 {
+			return err
+		}
+		if err := authorize(absolute, doc.savedDisk, data); err != nil {
+			return err
+		}
 	}
 	doc.Path, doc.Name, doc.saved = absolute, filepath.Base(absolute), value
 	doc.savedDisk = data

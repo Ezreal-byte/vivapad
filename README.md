@@ -75,6 +75,8 @@ Pre-built binaries are currently **unsigned** (no Apple Developer notarization o
   sudo apt install ./vivapad_*.deb
   ```
 
+When saving an already-open protected file (for example `/etc/hosts`), VivaPad asks the OS to authorize that one write. Canceling authorization keeps the edited tab unsaved; a file changed externally or explicitly marked read-only is never overwritten by this path. On Windows, **File → Open as Administrator** opens the saved current file in a separate elevated window. Save any unsaved edits first; they are not copied into that window.
+
 ## Build & Package
 
 Requires **Go 1.26+** and the platform prerequisites documented by Viva.

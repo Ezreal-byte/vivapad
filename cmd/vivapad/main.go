@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"vivapad/internal/printing"
+	"vivapad/internal/privilegedsave"
 )
 
 func init() {
@@ -19,6 +20,25 @@ func init() {
 
 func main() {
 	args := os.Args[1:]
+	if len(args) > 0 && args[0] == "--vivapad-elevated-save" {
+		if len(args) != 2 {
+			log.Fatal("invalid authorized save request")
+		}
+		request, err := privilegedsave.Decode(args[1])
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := privilegedsave.Apply(request); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if len(args) > 0 && args[0] == administratorLaunchFlag {
+		if err := launchVivaPadAdminWindow(args[1:]...); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	independent := len(args) >= 2 && args[0] == newWindowFlag && args[1] == "--"
 	if independent {
 		args = args[1:]

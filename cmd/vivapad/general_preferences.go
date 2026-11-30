@@ -93,6 +93,7 @@ var preferenceChinese = map[string]string{
 	"Open in Default Viewer": "在默认查看器中打开", "Open Containing Folder": "打开所在文件夹",
 	"Open as Encoding...": "指定编码打开…", "Move to Recycle Bin": "移至回收站",
 	"Print...": "打印…", "Print Now": "立即打印", newWindowCommand: "在新窗口中打开", "Exit": "退出",
+	administratorWindowCommand: "以管理员身份打开",
 
 	// Edit menu
 	"Undo": "撤销", "Redo": "重做", "Cut": "剪切", "Copy": "复制", "Paste": "粘贴",

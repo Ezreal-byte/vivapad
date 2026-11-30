@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -37,6 +38,13 @@ var menuCommands = [...][]string{
 	{},
 	{"Sort By", "Windows...", "Recent Window"},
 	{aboutHelpCommand, debugHelpCommand, projectPageHelpCommand, userGuideHelpCommand, commandLineHelpCommand, checkUpdatesCommand},
+}
+
+func init() {
+	if runtime.GOOS == "windows" {
+		commands := menuCommands[0]
+		menuCommands[0] = slices.Insert(commands, len(commands)-1, administratorWindowCommand)
+	}
 }
 
 func fileMenuCount() int {
