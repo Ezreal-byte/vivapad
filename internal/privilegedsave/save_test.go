@@ -17,13 +17,17 @@ func TestApplyChecksSnapshotAndPreservesMode(t *testing.T) {
 	if err := os.WriteFile(payload, []byte("updated"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	originalInfo, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
 	request := Request{Target: target, Payload: payload, Before: sha256.Sum256([]byte("original")), After: sha256.Sum256([]byte("updated"))}
 	if err := Apply(request); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(target)
 	info, statErr := os.Stat(target)
-	if err != nil || statErr != nil || string(data) != "updated" || info.Mode().Perm() != 0644 {
+	if err != nil || statErr != nil || string(data) != "updated" || info.Mode().Perm() != originalInfo.Mode().Perm() {
 		t.Fatalf("save = %q, read=%v, stat=%v, mode=%v", data, err, statErr, info.Mode())
 	}
 	if err := Apply(request); !errors.Is(err, ErrChanged) {
