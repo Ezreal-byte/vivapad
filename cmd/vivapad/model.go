@@ -759,6 +759,7 @@ type model struct {
 	uiTextSize                    string
 	showTabNumbers                bool
 	autoCheckUpdates              bool
+	autoUpdate                    bool
 	chineseUI                     bool
 	systemLanguages               func() []string
 	resetPreferencesPending       bool
@@ -1108,7 +1109,7 @@ func defaultSessionPath() (string, error) {
 
 func (state *model) applyPreferences(stored preferences.State) {
 	state.language, state.uiTextSize = stored.Language, stored.UITextSize
-	state.showTabNumbers, state.autoCheckUpdates = stored.ShowTabNumbers, stored.AutoCheckUpdates
+	state.showTabNumbers, state.autoCheckUpdates, state.autoUpdate = stored.ShowTabNumbers, stored.AutoCheckUpdates, stored.AutoUpdate
 	state.resolveInterfaceLanguage()
 	state.themeChoice = stored.Theme.Normalized()
 	state.styles = stored.Styles
@@ -1133,7 +1134,7 @@ func (state *model) savePreferences() error {
 		return errors.New("settings storage unavailable")
 	}
 	stored := preferences.State{
-		Language: state.language, UITextSize: state.uiTextSize, ShowTabNumbers: state.showTabNumbers, AutoCheckUpdates: state.autoCheckUpdates,
+		Language: state.language, UITextSize: state.uiTextSize, ShowTabNumbers: state.showTabNumbers, AutoCheckUpdates: state.autoCheckUpdates, AutoUpdate: state.autoUpdate,
 		Styles:   state.styles,
 		Theme:    state.themeChoice,
 		FontSize: state.fontSize, SubFontSize: state.subFontSize, ZoomSync: state.zoomSync, TabWidth: state.tabWidth,
@@ -2378,6 +2379,7 @@ func newConfig(state *model) app.Config {
 		state.continueWindowClose(allow)
 	}
 	config.OnWake = func() {
+		state.consumeScheduledUpdate()
 		state.consumePaletteIndex()
 		state.consumeBatchJob()
 		state.consumeFileSearch()

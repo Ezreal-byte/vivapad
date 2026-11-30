@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -204,15 +205,204 @@ func TestM6UpdateCheckCanBeCanceledInDarkDriver(t *testing.T) {
 	}
 }
 
+func TestAutomaticUpdateSettingPersistsAndResetStopsSchedule(t *testing.T) {
+	state := newStartupModel(nil, filepath.Join(t.TempDir(), "session.json"))
+	driver, err := app.NewDriver(newConfig(state), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(driver.Close)
+	state.openUpdatePreferences()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, updateAutoID)
+	stored, err := preferences.Load(state.preferencesPath)
+	if err != nil || !stored.AutoUpdate || state.updates.schedule == nil || state.updates.schedule.delay != 5*time.Second {
+		t.Fatalf("automatic update setting = %+v, schedule=%+v, err=%v", stored, state.updates.schedule, err)
+	}
+	state.resetPreferences()
+	if state.autoUpdate || state.updates.schedule != nil {
+		t.Fatal("reset left automatic updates running")
+	}
+}
+
+func TestAutomaticUpdateChecksThenDownloadsHourlyWithoutInstalling(t *testing.T) {
+	state := newModel()
+	checks, downloads, installs := 0, 0, 0
+	state.updates.engine = testM6Updater{
+		check: func(context.Context) (*updater.Candidate, error) {
+			checks++
+			return &updater.Candidate{}, nil
+		},
+		prepare: func(context.Context, *updater.Candidate, func(updater.Progress)) (*updater.Prepared, error) {
+			downloads++
+			return &updater.Prepared{}, nil
+		},
+		install: func(func()) error { installs++; return nil },
+	}
+	state.autoUpdate = true
+	state.startAutomaticUpdates(5 * time.Second)
+	if state.updates.schedule == nil || state.updates.schedule.delay != 5*time.Second {
+		t.Fatal("first check was not scheduled five seconds after launch")
+	}
+	state.updates.schedule.due.Store(true)
+	state.consumeScheduledUpdate()
+	if state.updates.schedule.delay != time.Hour {
+		t.Fatal("subsequent check was not scheduled hourly")
+	}
+	waitUpdateResult(t, state)
+	waitUpdateResult(t, state)
+	if checks != 1 || downloads != 1 || installs != 0 || state.updates.prepared == nil || !state.updates.autoPrompt {
+		t.Fatalf("automatic update: checks=%d downloads=%d installs=%d prompt=%v", checks, downloads, installs, state.updates.autoPrompt)
+	}
+	state.updates.schedule.due.Store(true)
+	state.consumeScheduledUpdate()
+	waitUpdateResult(t, state)
+	if checks != 2 || downloads != 1 || state.updates.prepared == nil || !state.updates.autoPrompt {
+		t.Fatal("hourly check discarded or redownloaded an update awaiting confirmation")
+	}
+	state.closeUpdates()
+}
+
+func TestAutomaticInstallPromptsToSaveDirtyDocument(t *testing.T) {
+	state, driver := startDriver(t)
+	doc := state.space.Current()
+	if err := doc.Save(filepath.Join(t.TempDir(), "draft.txt")); err != nil {
+		t.Fatal(err)
+	}
+	doc.Editor.Insert("unsaved")
+	installs, quits := 0, 0
+	state.updates.engine = testM6Updater{install: func(quit func()) error {
+		installs++
+		quit()
+		return nil
+	}}
+	state.updates.prepared = &updater.Prepared{}
+	state.updates.autoPrompt = true
+	config := newConfig(state)
+	state.closeWindow = func() { config.OnCloseRequest(func() { quits++ }) }
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, autoInstallID)
+	if installs != 0 || quits != 0 || state.pendingClose < 0 || !doc.Dirty() {
+		t.Fatal("automatic installation bypassed the unsaved document prompt")
+	}
+	clickID(t, driver, cancelCloseID)
+	if installs != 0 || quits != 0 || !doc.Dirty() || !state.preferencesOpen {
+		t.Fatal("cancel did not preserve the draft and prepared update")
+	}
+}
+
+func TestAutomaticUpdatePromptFitsAndLaterKeepsDownload(t *testing.T) {
+	state, driver := startDriver(t)
+	state.updates.prepared = &updater.Prepared{}
+	state.updates.autoPrompt = true
+	if err := driver.Resize(640, 400); err != nil {
+		t.Fatal(err)
+	}
+	if problems := headless.CheckLayout(driver.Snapshot()); len(problems) != 0 {
+		t.Fatalf("automatic update prompt layout: %+v", problems)
+	}
+	clickID(t, driver, autoLaterID)
+	if state.updates.autoPrompt || state.updates.prepared == nil {
+		t.Fatal("Later discarded the prepared update")
+	}
+}
+
+func TestAutomaticUpdateDisabledOrIndependentDoesNotCheck(t *testing.T) {
+	state := newModel()
+	state.startAutomaticUpdates(5 * time.Second)
+	if state.updates.schedule != nil {
+		t.Fatal("automatic update started without opting in")
+	}
+	state.autoUpdate, state.independentWindow = true, true
+	state.startAutomaticUpdates(5 * time.Second)
+	if state.updates.schedule != nil {
+		t.Fatal("independent window scheduled a duplicate update")
+	}
+	state.independentWindow = false
+	state.startAutomaticUpdates(5 * time.Second)
+	state.autoUpdate = false
+	state.stopAutomaticUpdates()
+	if state.updates.schedule != nil {
+		t.Fatal("disabling automatic updates left a timer running")
+	}
+}
+
+func TestAutomaticUpdateWithoutCandidateKeepsHourlySchedule(t *testing.T) {
+	state := newModel()
+	checks := 0
+	state.updates.engine = testM6Updater{check: func(context.Context) (*updater.Candidate, error) {
+		checks++
+		return nil, nil
+	}}
+	state.autoUpdate = true
+	state.startAutomaticUpdates(5 * time.Second)
+	state.updates.schedule.due.Store(true)
+	state.consumeScheduledUpdate()
+	waitUpdateResult(t, state)
+	if checks != 1 || state.updates.schedule.delay != time.Hour || state.updates.autoPrompt || state.updates.prepared != nil {
+		t.Fatal("up-to-date check interrupted the hourly schedule")
+	}
+	state.closeUpdates()
+}
+
+func TestAutomaticUpdateTimerWakesNativeDriver(t *testing.T) {
+	state, driver := startDriver(t)
+	var checks atomic.Int32
+	state.updates.engine = testM6Updater{check: func(context.Context) (*updater.Candidate, error) {
+		checks.Add(1)
+		return nil, nil
+	}}
+	state.autoUpdate = true
+	state.startAutomaticUpdates(10 * time.Millisecond)
+	t.Cleanup(state.closeUpdates)
+	deadline := time.Now().Add(2 * time.Second)
+	for !state.updates.checked && time.Now().Before(deadline) {
+		if err := driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if checks.Load() != 1 || !state.updates.checked || state.updates.schedule.delay != time.Hour {
+		t.Fatalf("timer did not wake the automatic update check: checks=%d checked=%v", checks.Load(), state.updates.checked)
+	}
+}
+
+func waitUpdateResult(t *testing.T, state *model) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if job := state.updates.operation; job != nil {
+			job.mutex.Lock()
+			ready := job.result != nil
+			job.mutex.Unlock()
+			if ready {
+				state.consumeUpdate()
+				return
+			}
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("automatic update operation did not finish")
+}
+
 type testM6Updater struct {
 	check   func(context.Context) (*updater.Candidate, error)
+	prepare func(context.Context, *updater.Candidate, func(updater.Progress)) (*updater.Prepared, error)
 	install func(func()) error
 }
 
 func (service testM6Updater) Check(ctx context.Context) (*updater.Candidate, error) {
 	return service.check(ctx)
 }
-func (testM6Updater) Prepare(context.Context, *updater.Candidate, func(updater.Progress)) (*updater.Prepared, error) {
+func (service testM6Updater) Prepare(ctx context.Context, candidate *updater.Candidate, progress func(updater.Progress)) (*updater.Prepared, error) {
+	if service.prepare != nil {
+		return service.prepare(ctx, candidate, progress)
+	}
 	return nil, nil
 }
 func (service testM6Updater) Install(_ *updater.Prepared, quit func()) error {

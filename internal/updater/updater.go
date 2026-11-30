@@ -25,6 +25,7 @@ type Engine struct {
 	channel   string
 	installed func() (string, string, error)
 	install   func(update.InstallOptions, func()) error
+	managed   func() bool
 }
 
 type Candidate struct {
@@ -75,10 +76,13 @@ func New(configDir, current, channel, feedURL, publicKey string, httpClient *htt
 	if err != nil {
 		return nil, err
 	}
-	return &Engine{client: client, current: current, channel: channel, dir: filepath.Join(configDir, "updates"), installed: installedPayload, install: update.Install}, nil
+	return &Engine{client: client, current: current, channel: channel, dir: filepath.Join(configDir, "updates"), installed: installedPayload, install: update.Install, managed: managedByPackageManager}, nil
 }
 
 func (engine *Engine) Check(ctx context.Context) (*Candidate, error) {
+	if engine.managed != nil && engine.managed() {
+		return nil, update.ErrManagedExternally
+	}
 	feed, err := engine.client.Check(ctx)
 	if err != nil || feed == nil {
 		return nil, err

@@ -100,6 +100,23 @@ func TestBetaUpdatePrefersPatchAndRejectsStableChannel(t *testing.T) {
 	}
 }
 
+func TestStableUpdateRejectsBetaChannel(t *testing.T) {
+	fixture := newFixtureFor(t, "delta", "1.0.0", "1.1.0", "stable", "beta")
+	candidate, err := fixture.engine.Check(t.Context())
+	if candidate != nil || !errors.Is(err, update.ErrManifest) {
+		t.Fatalf("stable build accepted beta feed: %v %v", candidate, err)
+	}
+}
+
+func TestPackageManagedInstallSkipsApplicationUpdate(t *testing.T) {
+	fixture := newFixture(t, "delta")
+	fixture.engine.managed = func() bool { return true }
+	candidate, err := fixture.engine.Check(t.Context())
+	if candidate != nil || !errors.Is(err, update.ErrManagedExternally) {
+		t.Fatalf("package-managed update = %v %v", candidate, err)
+	}
+}
+
 func TestCancelUpdateResumesAndNeverFallsBackOnCancel(t *testing.T) {
 	for _, mode := range []string{"cancel full", "cancel delta"} {
 		t.Run(mode, func(t *testing.T) {

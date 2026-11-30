@@ -279,6 +279,7 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 	if state.batchConvert != nil {
 		state.paintBatchConvert(canvas, size)
 	}
+	state.paintAutomaticUpdatePrompt(canvas, size)
 	state.paintCommandPalette(canvas, size)
 	state.paintToast(canvas, size, status)
 	state.paintEditorContextMenu(canvas, size)

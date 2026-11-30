@@ -77,6 +77,8 @@ Pre-built binaries are currently **unsigned** (no Apple Developer notarization o
 
 When saving an already-open protected file (for example `/etc/hosts`), VivaPad asks the OS to authorize that one write. Canceling authorization keeps the edited tab unsaved; a file changed externally or explicitly marked read-only is never overwritten by this path. On Windows, **File → Open as Administrator** opens the saved current file in a separate elevated window. Save any unsaved edits first; they are not copied into that window.
 
+**Automatic updates** are opt-in under **Settings → Preferences → About & Updates**. When enabled, VivaPad checks its own signed beta or stable channel five seconds after launch and every hour thereafter, downloads an available update, then asks before installing and restarting. Unsaved tabs must be saved or explicitly discarded through the existing close confirmation; canceling keeps the current session. Linux `.deb` installations continue to use the system package manager.
+
 ## Build & Package
 
 Requires **Go 1.26+** and the platform prerequisites documented by Viva.

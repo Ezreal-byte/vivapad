@@ -4,6 +4,7 @@ import (
 	"log"
 	"os"
 	"runtime"
+	"time"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -81,8 +82,12 @@ func main() {
 			return printing.Execute(job, float64(state.paneFontSize(state.activePane)), state.tabWidth, variables, state.syntax.Highlight)
 		}
 		application.OnOpenFile(state.queueSystemDocument)
-		if state.autoCheckUpdates && !independent {
-			state.startUpdateAtLaunch()
+		if !independent {
+			if state.autoUpdate {
+				state.startAutomaticUpdates(5 * time.Second)
+			} else if state.autoCheckUpdates {
+				state.startUpdateAtLaunch()
+			}
 		}
 		return nil
 	}); err != nil {

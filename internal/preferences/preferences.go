@@ -42,6 +42,7 @@ type State struct {
 	UITextSize           string `json:"ui_text_size,omitempty"`
 	ShowTabNumbers       bool   `json:"show_tab_numbers,omitempty"`
 	AutoCheckUpdates     bool   `json:"auto_check_updates,omitempty"`
+	AutoUpdate           bool   `json:"auto_update,omitempty"`
 	Styles               Styles `json:"styles,omitzero"`
 	Theme                Theme  `json:"theme,omitempty"`
 	FontSize             int    `json:"font_size"`

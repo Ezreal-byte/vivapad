@@ -9,6 +9,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/vivaui/viva/app"
@@ -31,7 +32,9 @@ var (
 	updateProjectID   = tree.ID(page, "update-project")
 	updateIssuesID    = tree.ID(page, "update-issues")
 	updateStatusID    = tree.ID(page, "update-status")
-	updateAutoCheckID = tree.ID(page, "update-auto-check")
+	updateAutoID      = tree.ID(page, "update-auto")
+	autoInstallID     = tree.ID(page, "auto-update-install")
+	autoLaterID       = tree.ID(page, "auto-update-later")
 	updateBuildScope  = tree.Sub(page, tree.Name("update-build-info"))
 )
 
@@ -52,6 +55,14 @@ type updateUI struct {
 	buildRows   []string
 	restarting  bool
 	approved    map[*document.Document]bool
+	schedule    *updateSchedule
+	autoPrompt  bool
+}
+
+type updateSchedule struct {
+	timer *time.Timer
+	due   atomic.Bool
+	delay time.Duration
 }
 
 type updateResult struct {
@@ -61,13 +72,13 @@ type updateResult struct {
 }
 
 type updateOperation struct {
-	cancel          context.CancelFunc
-	download, quiet bool
-	canceled        bool
-	mutex           sync.Mutex
-	progress        updater.Progress
-	result          *updateResult
-	abandoned       bool
+	cancel                     context.CancelFunc
+	download, quiet, automatic bool
+	canceled                   bool
+	mutex                      sync.Mutex
+	progress                   updater.Progress
+	result                     *updateResult
+	abandoned                  bool
 }
 
 func (state *model) openUpdatePreferences() {
@@ -78,14 +89,54 @@ func (state *model) openUpdatePreferences() {
 }
 
 func (state *model) startUpdateAtLaunch() {
-	state.beginUpdate(false, true)
+	state.beginUpdate(false, true, false)
 }
 
 func (state *model) startUpdate(download bool) {
-	state.beginUpdate(download, false)
+	state.updates.autoPrompt = false
+	state.beginUpdate(download, false, false)
 }
 
-func (state *model) beginUpdate(download, quiet bool) {
+func (state *model) startAutomaticUpdates(delay time.Duration) {
+	if !state.autoUpdate || state.independentWindow || state.closingAccepted {
+		return
+	}
+	if current := state.updates.schedule; current != nil {
+		current.timer.Stop()
+	}
+	schedule := &updateSchedule{delay: delay}
+	schedule.timer = time.AfterFunc(delay, func() {
+		schedule.due.Store(true)
+		state.invalidator.Invalidate()
+	})
+	state.updates.schedule = schedule
+}
+
+func (state *model) stopAutomaticUpdates() {
+	panel := &state.updates
+	if schedule := panel.schedule; schedule != nil {
+		schedule.timer.Stop()
+		panel.schedule = nil
+	}
+	panel.autoPrompt = false
+	if job := panel.operation; job != nil && job.automatic {
+		job.canceled = true
+		job.cancel()
+	}
+}
+
+func (state *model) consumeScheduledUpdate() {
+	schedule := state.updates.schedule
+	if schedule == nil || !schedule.due.Swap(false) || !state.autoUpdate {
+		return
+	}
+	state.startAutomaticUpdates(time.Hour)
+	if state.updates.operation == nil && !state.updates.restarting {
+		state.beginUpdate(false, true, true)
+	}
+}
+
+func (state *model) beginUpdate(download, quiet, automatic bool) {
 	panel := &state.updates
 	if panel.operation != nil || panel.restarting || (download && (panel.candidate == nil || panel.prepared != nil)) {
 		return
@@ -105,12 +156,13 @@ func (state *model) beginUpdate(download, quiet bool) {
 		panel.engine = engine
 	}
 	panel.err = nil
-	if !download {
+	if !download && (!automatic || panel.prepared == nil) {
 		panel.prepared.Close()
 		panel.candidate, panel.prepared, panel.checked = nil, nil, false
+		panel.autoPrompt = false
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	job := &updateOperation{cancel: cancel, download: download, quiet: quiet}
+	job := &updateOperation{cancel: cancel, download: download, quiet: quiet, automatic: automatic}
 	panel.operation = job
 	engine, candidate := panel.engine, panel.candidate
 	go func() {
@@ -159,18 +211,32 @@ func (state *model) consumeUpdate() {
 		panel.err = context.Canceled
 		return
 	}
+	if job.automatic && !job.download && panel.prepared != nil {
+		if result.err != nil || result.candidate == nil || panel.candidate != nil && result.candidate.Version() == panel.candidate.Version() {
+			return
+		}
+		panel.prepared.Close()
+		panel.prepared, panel.autoPrompt = nil, false
+	}
 	panel.err = result.err
 	if job.download {
 		panel.prepared = result.prepared
+		if job.automatic && state.autoUpdate && result.err == nil && result.prepared != nil {
+			panel.autoPrompt = true
+			state.notice = state.tr("Update ready; save your documents before restarting", "更新已准备就绪；重启前请保存文档")
+		}
 		return
 	}
 	panel.candidate, panel.checked = result.candidate, result.err == nil
-	if job.quiet && result.candidate != nil {
+	if job.automatic && state.autoUpdate && result.candidate != nil {
+		state.beginUpdate(true, true, true)
+	} else if job.quiet && result.candidate != nil {
 		state.notice = fmt.Sprintf(state.tr("VivaPad %s is available (Help > Check for Updates)", "VivaPad %s 可用（帮助 > 检查更新）"), result.candidate.Version())
 	}
 }
 
 func (state *model) closeUpdates() {
+	state.stopAutomaticUpdates()
 	panel := &state.updates
 	if job := panel.operation; job != nil {
 		job.cancel()
@@ -191,6 +257,7 @@ func (state *model) requestUpdateInstall() {
 	if panel.prepared == nil || panel.engine == nil || state.closeWindow == nil || state.pendingClose >= 0 || panel.restarting {
 		return
 	}
+	panel.autoPrompt = false
 	panel.restarting = true
 	panel.approved = make(map[*document.Document]bool)
 	state.closePreferences()
@@ -303,16 +370,63 @@ func (state *model) openUpdateLink(target string) {
 	}
 }
 
+func (state *model) paintAutomaticUpdatePrompt(canvas *gfx.Canvas, size gfx.Size) {
+	if !state.updates.autoPrompt || state.otherDialogOpen() || state.menuOpen >= 0 {
+		return
+	}
+	palette := state.palette()
+	canvas.SetEscapeTarget(autoLaterID)
+	canvas.PushLayer(5)
+	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(0, 0, 0, 0.30))
+	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, "Automatic update", gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+	width := min(float32(440), size.Width-32)
+	height := float32(170)
+	x, y := (size.Width-width)/2, (size.Height-height)/2
+	box := gfx.Rect{X: x, Y: y, Width: width, Height: height}
+	canvas.RoundedBorder(box, 6, 1, palette.border, palette.popup)
+	state.interfaceLabel(canvas, state.tr("Update ready", "更新已准备就绪"), gfx.Rect{X: x + 18, Y: y + 16, Width: width - 36, Height: 26}, palette.text, 15)
+	message := state.tr("Save your open documents before installing and restarting.", "安装并重启前请保存打开的文档。")
+	for index, line := range canvas.WrapLines(nil, message, state.interfaceSize(12), gfx.WeightRegular, width-36, 2) {
+		state.interfaceLabel(canvas, line, gfx.Rect{X: x + 18, Y: y + 51 + float32(index)*20, Width: width - 36, Height: 20}, palette.muted, 12)
+	}
+	later := gfx.Rect{X: x + width - 250, Y: y + height - 47, Width: 88, Height: 29}
+	install := gfx.Rect{X: x + width - 154, Y: later.Y, Width: 136, Height: 29}
+	for _, action := range []struct {
+		id     gfx.ID
+		bounds gfx.Rect
+		label  string
+	}{
+		{autoLaterID, later, state.tr("Later", "稍后")},
+		{autoInstallID, install, state.tr("Install & Restart", "安装并重启")},
+	} {
+		canvas.Border(action.bounds, 1, palette.border, palette.toolbar)
+		canvas.LabelCenter(action.label, action.bounds, gfx.TextStyle{Size: state.interfaceSize(12), Color: palette.text})
+		if !hitButton(canvas, action.id, action.bounds, action.label) {
+			continue
+		}
+		state.updates.autoPrompt = false
+		if action.id == autoInstallID {
+			state.requestUpdateInstall()
+		}
+	}
+	canvas.PopLayer()
+}
+
 func (state *model) paintUpdateControls(canvas *gfx.Canvas, card settingsCard, actionsTop float32) {
 	panel, palette := &state.updates, state.palette()
 	row := func(top, height float32) gfx.Rect {
 		return gfx.Rect{X: card.bounds.X + 12, Y: card.bounds.Y + top, Width: card.bounds.Width - 24, Height: height}
 	}
 	state.settingsLabel(canvas, state.tr("Software Update", "软件更新"), row(0, 34), palette.text, 13, gfx.WeightSemibold)
-	if state.paintPreferenceToggle(canvas, updateAutoCheckID, card.row(canvas, 34, 36), state.tr("Check on startup", "启动时检查更新"),
-		state.tr("Check for updates on startup", "启动时检查更新"), state.autoCheckUpdates) {
-		state.autoCheckUpdates = !state.autoCheckUpdates
+	if state.paintPreferenceToggle(canvas, updateAutoID, card.row(canvas, 34, 36), state.tr("Automatic updates", "自动更新"),
+		state.tr("Check after five seconds and hourly; ask before installation", "启动五秒后及每小时检查；安装前确认"), state.autoUpdate) {
+		state.autoUpdate = !state.autoUpdate
 		state.saveGeneralPreferences()
+		if state.autoUpdate {
+			state.startAutomaticUpdates(5 * time.Second)
+		} else {
+			state.stopAutomaticUpdates()
+		}
 	}
 	status := state.updateStatus()
 	statusBounds := row(76, 38)
