@@ -197,32 +197,43 @@ jobs:
           $nsis | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Build and inspect unsigned desktop packages
         run: |
+          preview_version=0.1.0-beta.1
+          go test -tags vivapad_preview ./internal/buildinfo ./cmd/vivapad -run '^Test(PreviewIdentity|PreviewDiagnosticsShowBetaVersion)$' -count=1
           case "$RUNNER_OS" in
             macOS)
               arch=amd64
               if [[ "$RUNNER_ARCH" == ARM64 ]]; then arch=arm64; fi
               bundle=build/VivaPad.app
-              go tool viva package --target darwin --arch "$arch" --format app --no-sign -o "$bundle"
+              go tool viva package --tags vivapad_preview --target darwin --arch "$arch" --format app --no-sign -o "$bundle"
               go run ./tools/icon -app "$bundle"
               plutil -lint "$bundle/Contents/Info.plist"
+              [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$bundle/Contents/Info.plist") == 0.1.0 ]]
               program=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$bundle/Contents/Info.plist")
               usage=$("$bundle/Contents/MacOS/$program" --help)
               [[ "$usage" == "Usage: vivapad "* ]]
               mkdir -p build/packages
-              ditto -c -k --keepParent "$bundle" "build/packages/VivaPad-macOS-$arch.zip"
+              ditto -c -k --keepParent "$bundle" "build/packages/VivaPad-$preview_version-macOS-$arch.zip"
               ;;
             Windows)
-              go tool viva package --target windows --arch amd64 --format nsis,zip --no-sign -o build/packages
-              test -s build/packages/*-setup.exe
+              go tool viva package --tags vivapad_preview --target windows --arch amd64 --format nsis,zip --no-sign -o build/packages
+              mv build/packages/vivapad-0.1.0-windows-amd64-setup.exe "build/packages/vivapad-$preview_version-windows-amd64-setup.exe"
+              mv build/packages/vivapad-0.1.0-windows-amd64.zip "build/packages/vivapad-$preview_version-windows-amd64.zip"
+              test -s "build/packages/vivapad-$preview_version-windows-amd64-setup.exe"
               unzip -t build/packages/*.zip
               ;;
             Linux)
-              go tool viva package --target linux --arch amd64 --format deb,tar.gz --no-sign -o build/packages
+              go tool viva package --tags vivapad_preview --target linux --arch amd64 --format deb,tar.gz --no-sign -o build/packages
+              mv build/packages/vivapad-0.1.0-linux-amd64.tar.gz "build/packages/vivapad-$preview_version-linux-amd64.tar.gz"
+              mv build/packages/vivapad_0.1.0_amd64.deb "build/packages/vivapad_${preview_version}_amd64.deb"
+              [[ $(dpkg-deb --field build/packages/*.deb Version) == 0.1.0 ]]
               dpkg-deb --info build/packages/*.deb
               tar -tzf build/packages/*.tar.gz
               ;;
             *) exit 1 ;;
           esac
+          for package in build/packages/*; do
+            [[ "$(basename "$package")" == *"$preview_version"* ]]
+          done
       - name: Upload unsigned desktop packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
