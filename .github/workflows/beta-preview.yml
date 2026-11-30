@@ -67,7 +67,10 @@ jobs:
           [[ $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID" --jq .conclusion) == success ]]
           workflow=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml" --jq .id)
           [[ $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID" --jq .workflow_id) == "$workflow" ]]
-          ! gh release view "$TAG" >/dev/null 2>&1
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo 'Preview release already exists; refusing to replace assets.' >&2
+            exit 1
+          fi
           gh release view "$PREVIOUS_TAG" --json isPrerelease --jq .isPrerelease | grep -qx true
       - name: Verify preview signing identity
         env:
