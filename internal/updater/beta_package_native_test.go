@@ -71,22 +71,22 @@ func TestNativeBetaPackageDelta(t *testing.T) {
 	}
 	root = filepath.Clean(filepath.Join(root, "../.."))
 	command := exec.Command("go", "tool", "viva", "feed", "--key", keyPath, "--dir", release,
-		"--out", filepath.Join(release, "latest.json"), "--app", AppID, "--version", "0.1.0-beta.2",
+		"--out", filepath.Join(release, "latest.json"), "--app", AppID, "--version", "0.1.0-beta.3",
 		"--channel", "beta", "--base-url", server.URL, "--patch-max-ratio", "0.6",
-		"--patch-from", runtime.GOOS+"/"+runtime.GOARCH+"=0.1.0-beta.1="+oldArchive)
+		"--patch-from", runtime.GOOS+"/"+runtime.GOARCH+"=0.1.0-beta.2="+oldArchive)
 	command.Dir = root
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("generate native beta feed: %v\n%s", err, output)
 	}
 	oldRoot := extractBetaPayload(t, oldArchive, filepath.Join(directory, "old"))
 	newRoot := extractBetaPayload(t, newArchive, filepath.Join(directory, "new"))
-	engine, err := New(directory, "0.1.0-beta.1", "beta", server.URL+"/latest.json", base64.StdEncoding.EncodeToString(publicKey), server.Client())
+	engine, err := New(directory, "0.1.0-beta.2", "beta", server.URL+"/latest.json", base64.StdEncoding.EncodeToString(publicKey), server.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
 	engine.installed = func() (string, string, error) { return oldRoot, payloadKind(), nil }
 	candidate, err := engine.Check(t.Context())
-	if err != nil || candidate == nil || candidate.PatchFrom() != "0.1.0-beta.1" {
+	if err != nil || candidate == nil || candidate.PatchFrom() != "0.1.0-beta.2" {
 		t.Fatalf("native beta feed omitted the real delta: %v %v", candidate, err)
 	}
 	prepared, err := engine.Prepare(t.Context(), candidate, nil)
@@ -113,7 +113,7 @@ func TestNativeBetaPackageDelta(t *testing.T) {
 	}
 	exerciseNativeBetaInstall(t, prepared.options.Payload, newRoot)
 
-	other, err := New(directory, "0.1.0-beta.1", "stable", server.URL+"/latest.json", base64.StdEncoding.EncodeToString(publicKey), server.Client())
+	other, err := New(directory, "0.1.0-beta.2", "stable", server.URL+"/latest.json", base64.StdEncoding.EncodeToString(publicKey), server.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestNativeBetaInstallChild(t *testing.T) {
 		app = ""
 	}
 	prepared := &Prepared{engine: engine, options: update.InstallOptions{
-		Version: "0.1.0-beta.2", App: app, Asset: update.Asset{Format: format},
+		Version: "0.1.0-beta.3", App: app, Asset: update.Asset{Format: format},
 		Payload: payload, Args: []string{"--help"},
 	}}
 	if err := engine.Install(prepared, func() { os.Exit(0) }); err != nil {

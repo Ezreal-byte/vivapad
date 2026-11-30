@@ -105,7 +105,7 @@ jobs:
         run: |
           current=build/beta/current
           previous=build/beta/previous
-          version=0.1.0-beta.2
+          version=0.1.0-beta.3
           test "$(find "$current" -maxdepth 1 -type f | wc -l | tr -d ' ')" -eq 6
           for arch in arm64 amd64; do
             test -s "$current/vivapad-$version-darwin-$arch.zip"
@@ -149,7 +149,7 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           gh release create "$TAG" build/beta/current/* --verify-tag --prerelease --latest=false \
-            --title 'VivaPad 0.1.0-beta.2 Preview' \
+            --title 'VivaPad 0.1.0-beta.3 Preview' \
             --notes 'Beta channel bootstrap: install this version manually once; following beta versions can use signed incremental updates. Linux .deb remains managed by the system package manager. macOS packages are ad-hoc signed and may need manual security approval. This is not a stable release.'
       - name: Update the separate fixed beta channel
         env:
