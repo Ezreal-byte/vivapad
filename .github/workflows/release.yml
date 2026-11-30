@@ -3,6 +3,12 @@ name: Release
 on:
   push:
     tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable version to build without publishing
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -13,6 +19,7 @@ concurrency:
 
 env:
   GOWORK: 'off'
+  RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
 
 jobs:
   packages:
@@ -58,10 +65,10 @@ jobs:
           PUBLIC_KEY: ${{ vars.VIVAPAD_UPDATE_PUBLIC_KEY }}
           BETA_PUBLIC_KEY: ${{ vars.VIVAPAD_BETA_UPDATE_PUBLIC_KEY }}
         run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$PUBLIC_KEY" =~ ^[A-Za-z0-9+/]{43}=?$ || "$PUBLIC_KEY" =~ ^[A-Fa-f0-9]{64}$ ]]
           [[ "$BETA_PUBLIC_KEY" =~ ^[A-Za-z0-9+/]{43}=?$ || "$BETA_PUBLIC_KEY" =~ ^[A-Fa-f0-9]{64}$ ]]
-          release_version=${GITHUB_REF_NAME#v}
+          release_version=${RELEASE_TAG#v}
           feed_url="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/latest.json"
           mkdir -p build/release/config/assets build/release/packages
           cp assets/vivapad-icon.png build/release/config/assets/
@@ -89,28 +96,16 @@ jobs:
         if: runner.os == 'macOS'
         env:
           BUILD_ARCH: ${{ matrix.arch }}
-          APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
-          APPLE_API_KEY_ID: ${{ vars.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER: ${{ vars.APPLE_API_ISSUER }}
         run: |
-          : "${APPLE_SIGNING_IDENTITY:?A Developer ID identity is required}"
-          [[ "$APPLE_SIGNING_IDENTITY" != '-' ]]
-          : "${APPLE_CERTIFICATE:?A Developer ID certificate is required}"
-          : "${APPLE_API_KEY_P8:?Notarization credentials are required}"
-          umask 077
-          APPLE_API_KEY=$(mktemp "$RUNNER_TEMP/vivapad-notary.XXXXXXXX")
-          export APPLE_API_KEY
-          trap 'rm -f -- "$APPLE_API_KEY"' EXIT
-          printf '%s\n' "$APPLE_API_KEY_P8" > "$APPLE_API_KEY"
-          unset APPLE_API_KEY_P8
           bundle=build/release/packages/VivaPad.app
           go tool viva package -C build/release/config --target darwin --arch "$BUILD_ARCH" \
-            --format zip --program build/release/vivapad --notarize -o "$bundle"
+            --format app --program build/release/vivapad --no-sign -o "$bundle"
+          go run ./tools/icon -app "$bundle"
+          plutil -lint "$bundle/Contents/Info.plist"
+          [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$bundle/Contents/Info.plist") == "${RELEASE_TAG#v}" ]]
+          codesign --force --deep --sign - "$bundle"
           codesign --verify --deep --strict "$bundle"
-          xcrun stapler validate "$bundle"
+          ditto -c -k --keepParent "$bundle" "build/release/packages/vivapad-${RELEASE_TAG#v}-darwin-$BUILD_ARCH.zip"
       - name: Package Windows and Linux
         if: runner.os != 'macOS'
         env:
@@ -142,7 +137,57 @@ jobs:
             build/release/packages/*.tar.gz
           if-no-files-found: error
 
+  candidate:
+    name: Verify stable packages and signed feed without publishing
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    needs: [packages]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          pattern: release-*
+          path: build/release/current
+          merge-multiple: true
+      - name: Verify four target packages and stable feed signature
+        env:
+          VIVA_UPDATE_KEY: ${{ secrets.VIVA_UPDATE_KEY }}
+          VIVAPAD_UPDATE_PUBLIC_KEY: ${{ vars.VIVAPAD_UPDATE_PUBLIC_KEY }}
+        run: |
+          current=build/release/current
+          version=${RELEASE_TAG#v}
+          for asset in \
+            "vivapad-$version-darwin-arm64.zip" \
+            "vivapad-$version-darwin-amd64.zip" \
+            "vivapad-$version-windows-amd64.zip" \
+            "vivapad-$version-windows-amd64-setup.exe" \
+            "vivapad-$version-linux-amd64.tar.gz" \
+            "vivapad_${version}_amd64.deb"; do
+            test -s "$current/$asset"
+          done
+          test "$(find "$current" -maxdepth 1 -type f | wc -l | tr -d ' ')" -eq 6
+          bash scripts/build-update-feed.sh "$current" "$version" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG"
+          node - "$current/latest.json" "$version" <<'NODE'
+          const fs = require('node:fs');
+          const feed = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          const targets = ['darwin/arm64', 'darwin/amd64', 'windows/amd64', 'linux/amd64'];
+          if (feed.channel !== 'stable' || feed.latest.version !== process.argv[3]) throw Error('wrong stable feed');
+          for (const target of targets) {
+            const [os, arch] = target.split('/');
+            if (!feed.latest.assets.some(asset => asset.os === os && asset.arch === arch)) throw Error(`missing ${target}`);
+          }
+          NODE
+          (cd "$current" && sha256sum --check SHA256SUMS)
+
   publish:
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     needs: [packages]
     timeout-minutes: 25
@@ -231,4 +276,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" build/release/current/* --verify-tag --latest --generate-notes
+          gh release create "$GITHUB_REF_NAME" build/release/current/* --verify-tag --latest --generate-notes \
+            --notes 'macOS builds are ad-hoc signed, not Apple Developer ID signed or notarized. macOS may require manual approval to open the downloaded app. Updates use a separately signed and verified feed; the first stable release has no prior stable delta.'

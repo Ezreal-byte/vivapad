@@ -60,15 +60,11 @@ VivaPad is a lightweight, local-first desktop text & code editor crafted in **Go
 | Exit Multi-Cursor | `Esc` |
 | Switch Tab 1–9 | `Primary + 1..9` |
 
-## Installation & First Launch (Unsigned Builds)
+## Installation & First Launch (Unnotarized Builds)
 
-Pre-built binaries are currently **unsigned** (no Apple Developer notarization or Windows Authenticode certificate yet):
+macOS bundles are ad-hoc signed so in-app updates can verify and replace them, but they do not have Apple Developer ID signatures or notarization. Windows installers do not yet have an Authenticode certificate. Update feeds are separately signed and verified on every platform.
 
-- **macOS**: After dragging `VivaPad.app` into `/Applications`, if macOS reports *"VivaPad is damaged"* or *"cannot be verified"*, remove the quarantine attribute with one command and launch:
-  ```sh
-  xattr -dr com.apple.quarantine /Applications/VivaPad.app
-  open /Applications/VivaPad.app
-  ```
+- **macOS**: After moving `VivaPad.app` into `/Applications`, macOS may block the first launch. Confirm the downloaded package is from the official GitHub release, then use **System Settings → Privacy & Security → Open Anyway** to approve it. Later in-app updates still verify their signed feed and the replacement bundle's code signature.
 - **Windows**: If SmartScreen displays a warning, click **More info** → **Run anyway** (or unzip and run the portable `.zip` package).
 - **Linux**: Install the `.deb` package with:
   ```sh
