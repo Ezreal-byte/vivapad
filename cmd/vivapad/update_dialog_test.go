@@ -227,6 +227,86 @@ func TestAutomaticUpdateSettingPersistsAndResetStopsSchedule(t *testing.T) {
 	}
 }
 
+func TestUpdateChannelChoicePersistsAndClearsOldDownload(t *testing.T) {
+	state := newStartupModel(nil, filepath.Join(t.TempDir(), "session.json"))
+	driver, err := app.NewDriver(newConfig(state), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(driver.Close)
+	state.openUpdatePreferences()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Resize(640, 400); err != nil {
+		t.Fatal(err)
+	}
+	if problems := headless.CheckLayout(driver.Snapshot()); len(problems) != 0 {
+		t.Fatalf("channel settings layout: %+v", problems)
+	}
+	if state.updateChannel != defaultUpdateChannel() {
+		t.Fatalf("default channel = %q", state.updateChannel)
+	}
+	state.updates.prepared = &updater.Prepared{}
+	state.updates.candidate = &updater.Candidate{}
+	state.autoUpdate = true
+	state.startAutomaticUpdates(time.Hour)
+	t.Cleanup(state.closeUpdates)
+	choice := "beta"
+	index := 1
+	if state.updateChannel == "beta" {
+		choice, index = "stable", 0
+	}
+	clickID(t, driver, updateChannelScope.At(index))
+	stored, err := preferences.Load(state.preferencesPath)
+	if err != nil || stored.UpdateChannel != choice || state.updateChannel != choice || state.updates.prepared != nil || state.updates.candidate != nil || state.updates.schedule == nil || state.updates.schedule.delay != 5*time.Second {
+		t.Fatalf("selected channel = %q, stored=%+v, update=%+v, err=%v", state.updateChannel, stored, state.updates, err)
+	}
+	state.resetPreferences()
+	if state.updateChannel != defaultUpdateChannel() {
+		t.Fatal("reset did not restore the installed build's channel")
+	}
+}
+
+func TestDowngradeRequiresSecondConfirmationBeforeDirtyGate(t *testing.T) {
+	state, driver := startDriver(t)
+	doc := state.space.Current()
+	doc.Editor.Insert("unsaved")
+	installs, quits := 0, 0
+	state.updates.engine = testM6Updater{install: func(quit func()) error { installs++; quit(); return nil }}
+	state.updates.prepared = &updater.Prepared{}
+	state.updates.downgrade = true
+	config := newConfig(state)
+	state.closeWindow = func() { config.OnCloseRequest(func() { quits++ }) }
+	state.openUpdatePreferences()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, installUpdateID)
+	if !state.updates.downgradePrompt || state.pendingClose >= 0 || installs != 0 || quits != 0 {
+		t.Fatal("downgrade bypassed the explicit warning")
+	}
+	if err := driver.Resize(640, 400); err != nil {
+		t.Fatal(err)
+	}
+	if problems := headless.CheckLayout(driver.Snapshot()); len(problems) != 0 {
+		t.Fatalf("downgrade warning layout: %+v", problems)
+	}
+	clickID(t, driver, downgradeCancelID)
+	if state.updates.downgradePrompt || installs != 0 || !doc.Dirty() {
+		t.Fatal("canceling downgrade lost the draft")
+	}
+	clickID(t, driver, installUpdateID)
+	clickID(t, driver, downgradeContinueID)
+	if installs != 0 || quits != 0 || state.pendingClose < 0 || !doc.Dirty() {
+		t.Fatal("downgrade bypassed the unsaved document gate")
+	}
+	clickID(t, driver, cancelCloseID)
+	if installs != 0 || quits != 0 || !doc.Dirty() {
+		t.Fatal("canceling close installed a downgrade")
+	}
+}
+
 func TestAutomaticUpdateChecksThenDownloadsHourlyWithoutInstalling(t *testing.T) {
 	state := newModel()
 	checks, downloads, installs := 0, 0, 0

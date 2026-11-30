@@ -23,19 +23,22 @@ import (
 const checkUpdatesCommand = "Check for Updates..."
 
 var (
-	copyDiagnosticsID = tree.ID(page, "copy-diagnostics")
-	checkUpdateID     = tree.ID(page, "check-update")
-	downloadUpdateID  = tree.ID(page, "download-update")
-	cancelUpdateID    = tree.ID(page, "cancel-update")
-	installUpdateID   = tree.ID(page, "install-update")
-	updateProgressID  = tree.ID(page, "update-progress")
-	updateProjectID   = tree.ID(page, "update-project")
-	updateIssuesID    = tree.ID(page, "update-issues")
-	updateStatusID    = tree.ID(page, "update-status")
-	updateAutoID      = tree.ID(page, "update-auto")
-	autoInstallID     = tree.ID(page, "auto-update-install")
-	autoLaterID       = tree.ID(page, "auto-update-later")
-	updateBuildScope  = tree.Sub(page, tree.Name("update-build-info"))
+	copyDiagnosticsID   = tree.ID(page, "copy-diagnostics")
+	checkUpdateID       = tree.ID(page, "check-update")
+	downloadUpdateID    = tree.ID(page, "download-update")
+	cancelUpdateID      = tree.ID(page, "cancel-update")
+	installUpdateID     = tree.ID(page, "install-update")
+	updateProgressID    = tree.ID(page, "update-progress")
+	updateProjectID     = tree.ID(page, "update-project")
+	updateIssuesID      = tree.ID(page, "update-issues")
+	updateStatusID      = tree.ID(page, "update-status")
+	updateAutoID        = tree.ID(page, "update-auto")
+	updateChannelScope  = tree.Sub(page, tree.Name("update-channel"))
+	downgradeContinueID = tree.ID(page, "update-downgrade-continue")
+	downgradeCancelID   = tree.ID(page, "update-downgrade-cancel")
+	autoInstallID       = tree.ID(page, "auto-update-install")
+	autoLaterID         = tree.ID(page, "auto-update-later")
+	updateBuildScope    = tree.Sub(page, tree.Name("update-build-info"))
 )
 
 type updateService interface {
@@ -45,18 +48,28 @@ type updateService interface {
 }
 
 type updateUI struct {
-	engine      updateService
-	candidate   *updater.Candidate
-	prepared    *updater.Prepared
-	operation   *updateOperation
-	err         error
-	checked     bool
-	copiedUntil time.Time
-	buildRows   []string
-	restarting  bool
-	approved    map[*document.Document]bool
-	schedule    *updateSchedule
-	autoPrompt  bool
+	engine            updateService
+	candidate         *updater.Candidate
+	prepared          *updater.Prepared
+	operation         *updateOperation
+	err               error
+	checked           bool
+	copiedUntil       time.Time
+	buildRows         []string
+	restarting        bool
+	approved          map[*document.Document]bool
+	schedule          *updateSchedule
+	autoPrompt        bool
+	downgrade         bool
+	downgradePrompt   bool
+	downgradeApproved bool
+}
+
+func defaultUpdateChannel() string {
+	if buildinfo.Channel == "beta" {
+		return "beta"
+	}
+	return "stable"
 }
 
 type updateSchedule struct {
@@ -95,6 +108,22 @@ func (state *model) startUpdateAtLaunch() {
 func (state *model) startUpdate(download bool) {
 	state.updates.autoPrompt = false
 	state.beginUpdate(download, false, false)
+}
+
+func (state *model) selectUpdateChannel(channel string) {
+	if channel == state.updateChannel || channel != "stable" && channel != "beta" {
+		return
+	}
+	state.closeUpdates()
+	state.updates.engine, state.updates.candidate = nil, nil
+	state.updates.checked, state.updates.err = false, nil
+	state.updates.downgrade, state.updates.downgradePrompt = false, false
+	state.updateChannel = channel
+	state.saveGeneralPreferences()
+	state.startUpdate(false)
+	if state.autoUpdate {
+		state.startAutomaticUpdates(5 * time.Second)
+	}
 }
 
 func (state *model) startAutomaticUpdates(delay time.Duration) {
@@ -146,7 +175,8 @@ func (state *model) beginUpdate(download, quiet, automatic bool) {
 		if state.preferencesPath != "" {
 			configDir = filepath.Dir(state.preferencesPath)
 		}
-		engine, err := updater.New(configDir, buildinfo.Version, buildinfo.Channel, buildinfo.FeedURL, buildinfo.PublicKey, nil)
+		feedURL, publicKey := buildinfo.UpdateSource(state.updateChannel)
+		engine, err := updater.NewForChannel(configDir, buildinfo.Version, buildinfo.Channel, state.updateChannel, feedURL, publicKey, nil)
 		if err != nil {
 			if !quiet {
 				panel.err = err
@@ -228,6 +258,7 @@ func (state *model) consumeUpdate() {
 		return
 	}
 	panel.candidate, panel.checked = result.candidate, result.err == nil
+	panel.downgrade = result.candidate != nil && result.candidate.IsDowngrade()
 	if job.automatic && state.autoUpdate && result.candidate != nil {
 		state.beginUpdate(true, true, true)
 	} else if job.quiet && result.candidate != nil {
@@ -250,6 +281,7 @@ func (state *model) closeUpdates() {
 	}
 	panel.prepared.Close()
 	panel.prepared = nil
+	panel.downgradePrompt = false
 }
 
 func (state *model) requestUpdateInstall() {
@@ -257,6 +289,12 @@ func (state *model) requestUpdateInstall() {
 	if panel.prepared == nil || panel.engine == nil || state.closeWindow == nil || state.pendingClose >= 0 || panel.restarting {
 		return
 	}
+	if panel.downgrade && !panel.downgradeApproved {
+		panel.downgradePrompt = true
+		state.invalidator.Invalidate()
+		return
+	}
+	panel.downgradeApproved, panel.downgradePrompt = false, false
 	panel.autoPrompt = false
 	panel.restarting = true
 	panel.approved = make(map[*document.Document]bool)
@@ -297,7 +335,7 @@ func (state *model) paintUpdatePreferences(canvas *gfx.Canvas, body gfx.Rect) {
 	if panel.buildRows == nil {
 		panel.buildRows = diagnosticRows()
 	}
-	cardHeight := float32(184)
+	cardHeight := float32(224)
 	build := state.settingsCard(canvas, gfx.Rect{X: body.X, Y: body.Y, Width: (body.Width - settingsCardGap) * .44}, cardHeight)
 	state.settingsLabel(canvas, state.tr("Build Information", "构建信息"), build.row(canvas, 0, 34), palette.text, 13, gfx.WeightSemibold)
 	buildY := build.bounds.Y + 36
@@ -327,7 +365,7 @@ func (state *model) paintUpdatePreferences(canvas *gfx.Canvas, body gfx.Rect) {
 		canvas.HitWithOptions(id, bounds, value, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 		buildY += bounds.Height
 	}
-	const actionsTop = 146
+	const actionsTop = 186
 	copyLabel := state.tr("Copy Diagnostics", "复制诊断信息")
 	if time.Now().Before(panel.copiedUntil) {
 		copyLabel = state.tr("Copied", "已复制")
@@ -371,21 +409,35 @@ func (state *model) openUpdateLink(target string) {
 }
 
 func (state *model) paintAutomaticUpdatePrompt(canvas *gfx.Canvas, size gfx.Size) {
-	if !state.updates.autoPrompt || state.otherDialogOpen() || state.menuOpen >= 0 {
+	panel := &state.updates
+	if !panel.downgradePrompt && (!panel.autoPrompt || state.otherDialogOpen() || state.menuOpen >= 0) {
 		return
 	}
 	palette := state.palette()
-	canvas.SetEscapeTarget(autoLaterID)
+	cancelID, continueID := autoLaterID, autoInstallID
+	title := state.tr("Update ready", "更新已准备就绪")
+	message := state.tr("Save your open documents before installing and restarting.", "安装并重启前请保存打开的文档。")
+	continueLabel := state.tr("Install & Restart", "安装并重启")
+	if panel.downgradePrompt {
+		cancelID, continueID = downgradeCancelID, downgradeContinueID
+		title = state.tr("Confirm downgrade", "确认降级")
+		message = state.tr("This channel has an older version. Installing it may not support newer settings or files.", "此渠道版本较旧，安装后可能不支持较新版本的设置或文件。")
+		continueLabel = state.tr("Downgrade & Restart", "降级并重启")
+	}
+	cancelLabel := state.tr("Later", "稍后")
+	if panel.downgradePrompt {
+		cancelLabel = state.tr("Cancel", "取消")
+	}
+	canvas.SetEscapeTarget(cancelID)
 	canvas.PushLayer(5)
 	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(0, 0, 0, 0.30))
-	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, "Automatic update", gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, title, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 	width := min(float32(440), size.Width-32)
 	height := float32(170)
 	x, y := (size.Width-width)/2, (size.Height-height)/2
 	box := gfx.Rect{X: x, Y: y, Width: width, Height: height}
 	canvas.RoundedBorder(box, 6, 1, palette.border, palette.popup)
-	state.interfaceLabel(canvas, state.tr("Update ready", "更新已准备就绪"), gfx.Rect{X: x + 18, Y: y + 16, Width: width - 36, Height: 26}, palette.text, 15)
-	message := state.tr("Save your open documents before installing and restarting.", "安装并重启前请保存打开的文档。")
+	state.interfaceLabel(canvas, title, gfx.Rect{X: x + 18, Y: y + 16, Width: width - 36, Height: 26}, palette.text, 15)
 	for index, line := range canvas.WrapLines(nil, message, state.interfaceSize(12), gfx.WeightRegular, width-36, 2) {
 		state.interfaceLabel(canvas, line, gfx.Rect{X: x + 18, Y: y + 51 + float32(index)*20, Width: width - 36, Height: 20}, palette.muted, 12)
 	}
@@ -396,16 +448,19 @@ func (state *model) paintAutomaticUpdatePrompt(canvas *gfx.Canvas, size gfx.Size
 		bounds gfx.Rect
 		label  string
 	}{
-		{autoLaterID, later, state.tr("Later", "稍后")},
-		{autoInstallID, install, state.tr("Install & Restart", "安装并重启")},
+		{cancelID, later, cancelLabel},
+		{continueID, install, continueLabel},
 	} {
 		canvas.Border(action.bounds, 1, palette.border, palette.toolbar)
-		canvas.LabelCenter(action.label, action.bounds, gfx.TextStyle{Size: state.interfaceSize(12), Color: palette.text})
+		canvas.LabelCenter(canvas.FitLine(action.label, state.interfaceSize(12), gfx.WeightRegular, action.bounds.Width-8), action.bounds, gfx.TextStyle{Size: state.interfaceSize(12), Color: palette.text})
 		if !hitButton(canvas, action.id, action.bounds, action.label) {
 			continue
 		}
-		state.updates.autoPrompt = false
-		if action.id == autoInstallID {
+		panel.autoPrompt, panel.downgradePrompt = false, false
+		if action.id == downgradeContinueID {
+			panel.downgradeApproved = true
+		}
+		if action.id == continueID {
 			state.requestUpdateInstall()
 		}
 	}
@@ -418,7 +473,16 @@ func (state *model) paintUpdateControls(canvas *gfx.Canvas, card settingsCard, a
 		return gfx.Rect{X: card.bounds.X + 12, Y: card.bounds.Y + top, Width: card.bounds.Width - 24, Height: height}
 	}
 	state.settingsLabel(canvas, state.tr("Software Update", "软件更新"), row(0, 34), palette.text, 13, gfx.WeightSemibold)
-	if state.paintPreferenceToggle(canvas, updateAutoID, card.row(canvas, 34, 36), state.tr("Automatic updates", "自动更新"),
+	channelLabels := []string{state.tr("Stable", "正式版"), "Beta"}
+	selectedChannel := 0
+	if state.updateChannel == "beta" {
+		selectedChannel = 1
+	}
+	if selected := state.settingsSegments(canvas, card.row(canvas, 34, 36), state.tr("Channel", "渠道"), updateChannelScope, channelLabels, channelLabels, selectedChannel); selected >= 0 {
+		state.selectUpdateChannel([]string{"stable", "beta"}[selected])
+		return
+	}
+	if state.paintPreferenceToggle(canvas, updateAutoID, card.row(canvas, 72, 36), state.tr("Automatic updates", "自动更新"),
 		state.tr("Check after five seconds and hourly; ask before installation", "启动五秒后及每小时检查；安装前确认"), state.autoUpdate) {
 		state.autoUpdate = !state.autoUpdate
 		state.saveGeneralPreferences()
@@ -429,11 +493,11 @@ func (state *model) paintUpdateControls(canvas *gfx.Canvas, card settingsCard, a
 		}
 	}
 	status := state.updateStatus()
-	statusBounds := row(76, 38)
+	statusBounds := row(116, 38)
 	style := gfx.TextStyle{Color: palette.text, Size: state.interfaceSize(11)}
 	lines := canvas.WrapLines(nil, status, style.Size, style.Weight, statusBounds.Width, 2)
 	for index, line := range lines {
-		canvas.Label(line, row(76+float32(index)*17, 17), style)
+		canvas.Label(line, row(116+float32(index)*17, 17), style)
 	}
 	canvas.HoverHint(page, statusBounds, status, updateStatusID)
 	canvas.HitWithOptions(updateStatusID, statusBounds, status, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
@@ -442,7 +506,7 @@ func (state *model) paintUpdateControls(canvas *gfx.Canvas, card settingsCard, a
 		job.mutex.Lock()
 		progress := job.progress
 		job.mutex.Unlock()
-		bar := row(133, 5)
+		bar := row(173, 5)
 		canvas.Rounded(bar, 2.5, palette.border)
 		if progress.Total > 0 {
 			bar.Width *= max(0, min(1, float32(progress.Done)/float32(progress.Total)))
@@ -455,7 +519,7 @@ func (state *model) paintUpdateControls(canvas *gfx.Canvas, card settingsCard, a
 		if candidate.PatchFrom() != "" {
 			text = fmt.Sprintf(state.tr("Delta %s vs Full %s", "增量 %s · 全量 %s"), updateSize(candidate.PatchSize()), updateSize(candidate.FullSize()))
 		}
-		badge := row(114, 24)
+		badge := row(154, 24)
 		badge.Width = min(badge.Width, canvas.TextWidth(text, state.interfaceSize(10))+16)
 		canvas.Rounded(badge, 12, palette.selectedRow)
 		state.interfaceLabel(canvas, text, badge.Inset(gfx.Insets{Left: 8, Right: 8}), palette.accent, 10)

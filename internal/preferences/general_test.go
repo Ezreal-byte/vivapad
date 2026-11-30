@@ -16,20 +16,25 @@ func TestGeneralSettingsMigrationAndRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.Language != "system" || state.UITextSize != "medium" || state.ShowTabNumbers || state.AutoCheckUpdates || state.AutoUpdate || state.FontSize != 17 || state.SubFontSize != 15 || !state.Wrap || state.Theme != ModernDark {
+	if state.Language != "system" || state.UITextSize != "medium" || state.ShowTabNumbers || state.AutoCheckUpdates || state.AutoUpdate || state.UpdateChannel != "" || state.FontSize != 17 || state.SubFontSize != 15 || !state.Wrap || state.Theme != ModernDark {
 		t.Fatalf("unexpected migration: %+v", state)
 	}
 	state.Language, state.UITextSize, state.ShowTabNumbers, state.AutoCheckUpdates = "zh-CN", "large", true, true
 	state.AutoUpdate = true
+	state.UpdateChannel = "beta"
 	if err := Save(path, state); err != nil {
 		t.Fatal(err)
 	}
 	got, err := Load(path)
-	if err != nil || got.Language != "zh-CN" || got.UITextSize != "large" || !got.ShowTabNumbers || !got.AutoCheckUpdates || !got.AutoUpdate || got.FontSize != 17 {
+	if err != nil || got.Language != "zh-CN" || got.UITextSize != "large" || !got.ShowTabNumbers || !got.AutoCheckUpdates || !got.AutoUpdate || got.UpdateChannel != "beta" || got.FontSize != 17 {
 		t.Fatalf("round trip = %+v, %v", got, err)
 	}
 	state.Language = "unknown"
 	if err := Save(path, state); err == nil {
 		t.Fatal("saved an invalid language")
+	}
+	state.Language, state.UpdateChannel = "en", "untrusted"
+	if err := Save(path, state); err == nil {
+		t.Fatal("saved an invalid update channel")
 	}
 }

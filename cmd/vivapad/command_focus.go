@@ -11,7 +11,7 @@ func (state *model) editorCommandFocusBlocked() bool {
 }
 
 func (state *model) editorDialogOpen() bool {
-	return state.updates.autoPrompt || state.otherDialogOpen()
+	return state.updates.autoPrompt || state.updates.downgradePrompt || state.otherDialogOpen()
 }
 
 func (state *model) otherDialogOpen() bool {

@@ -760,6 +760,7 @@ type model struct {
 	showTabNumbers                bool
 	autoCheckUpdates              bool
 	autoUpdate                    bool
+	updateChannel                 string
 	chineseUI                     bool
 	systemLanguages               func() []string
 	resetPreferencesPending       bool
@@ -922,7 +923,7 @@ func newModel() *model {
 		tabWidth: 4, indentMode: "language", autoIndent: true, autoClose: true, npcMode: "abbreviation",
 		printSettings:  printing.DefaultSettings(),
 		dateTimeFormat: datetime.DefaultFormat, clock: time.Now,
-		language: "system", uiTextSize: "medium",
+		language: "system", uiTextSize: "medium", updateChannel: defaultUpdateChannel(),
 		lastRecovery: recovery.State{Active: -1},
 	}
 	state.shortcuts, _ = shortcuts.Load("", state.shortcutCatalog())
@@ -1110,6 +1111,10 @@ func defaultSessionPath() (string, error) {
 func (state *model) applyPreferences(stored preferences.State) {
 	state.language, state.uiTextSize = stored.Language, stored.UITextSize
 	state.showTabNumbers, state.autoCheckUpdates, state.autoUpdate = stored.ShowTabNumbers, stored.AutoCheckUpdates, stored.AutoUpdate
+	state.updateChannel = stored.UpdateChannel
+	if state.updateChannel == "" {
+		state.updateChannel = defaultUpdateChannel()
+	}
 	state.resolveInterfaceLanguage()
 	state.themeChoice = stored.Theme.Normalized()
 	state.styles = stored.Styles
@@ -1134,7 +1139,7 @@ func (state *model) savePreferences() error {
 		return errors.New("settings storage unavailable")
 	}
 	stored := preferences.State{
-		Language: state.language, UITextSize: state.uiTextSize, ShowTabNumbers: state.showTabNumbers, AutoCheckUpdates: state.autoCheckUpdates, AutoUpdate: state.autoUpdate,
+		Language: state.language, UITextSize: state.uiTextSize, ShowTabNumbers: state.showTabNumbers, AutoCheckUpdates: state.autoCheckUpdates, AutoUpdate: state.autoUpdate, UpdateChannel: state.updateChannel,
 		Styles:   state.styles,
 		Theme:    state.themeChoice,
 		FontSize: state.fontSize, SubFontSize: state.subFontSize, ZoomSync: state.zoomSync, TabWidth: state.tabWidth,

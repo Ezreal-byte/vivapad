@@ -108,6 +108,46 @@ func TestStableUpdateRejectsBetaChannel(t *testing.T) {
 	}
 }
 
+func TestChannelSwitchAllowsDowngradeOnlyViaVerifiedFullPackage(t *testing.T) {
+	for _, scenario := range []struct {
+		name, mode, current, next, installedChannel, channel string
+		downgrade                                            bool
+	}{
+		{"stable-to-beta", "delta", "1.0.0", "1.0.0-beta.4", "stable", "beta", true},
+		{"beta-to-stable", "delta", "0.1.0-beta.4", "0.1.0", "beta", "stable", false},
+		{"tampered-signature", "tampered signature", "1.0.0", "1.0.0-beta.4", "stable", "beta", true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			fixture := newFixtureForChannels(t, scenario.mode, scenario.current, scenario.next, scenario.installedChannel, scenario.channel, scenario.channel)
+			candidate, err := fixture.engine.Check(t.Context())
+			if scenario.mode == "tampered signature" {
+				if candidate != nil || !errors.Is(err, update.ErrSignature) {
+					t.Fatalf("cross-channel feed signature: %v %v", candidate, err)
+				}
+				return
+			}
+			if err != nil || candidate == nil || candidate.IsDowngrade() != scenario.downgrade || candidate.PatchFrom() != "" {
+				t.Fatalf("downgrade candidate = %+v, %v", candidate, err)
+			}
+			prepared, err := fixture.engine.Prepare(t.Context(), candidate, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer prepared.Close()
+			if prepared.IsDelta() || fixture.downloads.Load() != 1 || fixture.deltaRequests.Load() != 0 {
+				t.Fatalf("channel switch did not use full package: %+v, full=%d delta=%d", prepared, fixture.downloads.Load(), fixture.deltaRequests.Load())
+			}
+		})
+	}
+}
+
+func TestChannelSwitchRejectsWrongFeed(t *testing.T) {
+	fixture := newFixtureForChannels(t, "delta", "0.1.0-beta.4", "0.1.0", "beta", "stable", "beta")
+	if candidate, err := fixture.engine.Check(t.Context()); candidate != nil || !errors.Is(err, update.ErrManifest) {
+		t.Fatalf("wrong target channel = %v, %v", candidate, err)
+	}
+}
+
 func TestPackageManagedInstallSkipsApplicationUpdate(t *testing.T) {
 	fixture := newFixture(t, "delta")
 	fixture.engine.managed = func() bool { return true }
@@ -204,6 +244,10 @@ func newFixture(t *testing.T, mode string) *updateFixture {
 }
 
 func newFixtureFor(t *testing.T, mode, current, next, channel, feedChannel string) *updateFixture {
+	return newFixtureForChannels(t, mode, current, next, channel, channel, feedChannel)
+}
+
+func newFixtureForChannels(t *testing.T, mode, current, next, installedChannel, channel, feedChannel string) *updateFixture {
 	t.Helper()
 	publicKey, privateKey, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -268,7 +312,7 @@ func newFixtureFor(t *testing.T, mode, current, next, channel, feedChannel strin
 	if mode == "tampered signature" {
 		sig[0] ^= 1
 	}
-	fixture.engine, err = New(t.TempDir(), current, channel, server.URL+"/latest.json", base64.StdEncoding.EncodeToString(publicKey), server.Client())
+	fixture.engine, err = NewForChannel(t.TempDir(), current, installedChannel, channel, server.URL+"/latest.json", base64.StdEncoding.EncodeToString(publicKey), server.Client())
 	if err != nil {
 		t.Fatal(err)
 	}

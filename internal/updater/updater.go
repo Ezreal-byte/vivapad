@@ -19,27 +19,30 @@ const AppID = "dev.vivapad.app"
 var ErrNotConfigured = errors.New("signed updates are not configured for this build")
 
 type Engine struct {
-	client    *update.Client
-	dir       string
-	current   string
-	channel   string
-	installed func() (string, string, error)
-	install   func(update.InstallOptions, func()) error
-	managed   func() bool
+	client       *update.Client
+	dir          string
+	current      string
+	channel      string
+	crossChannel bool
+	installed    func() (string, string, error)
+	install      func(update.InstallOptions, func()) error
+	managed      func() bool
 }
 
 type Candidate struct {
-	engine  *Engine
-	version string
-	full    update.Asset
-	delta   update.Asset
-	patch   update.Patch
+	engine    *Engine
+	version   string
+	full      update.Asset
+	delta     update.Asset
+	patch     update.Patch
+	downgrade bool
 }
 
 func (candidate *Candidate) Version() string   { return candidate.version }
 func (candidate *Candidate) FullSize() int64   { return candidate.full.Size }
 func (candidate *Candidate) PatchFrom() string { return candidate.patch.FromVersion }
 func (candidate *Candidate) PatchSize() int64  { return candidate.patch.Size }
+func (candidate *Candidate) IsDowngrade() bool { return candidate.downgrade }
 
 type Progress struct {
 	Done, Total int64
@@ -65,18 +68,30 @@ func (prepared *Prepared) Close() {
 }
 
 func New(configDir, current, channel, feedURL, publicKey string, httpClient *http.Client) (*Engine, error) {
+	return NewForChannel(configDir, current, channel, channel, feedURL, publicKey, httpClient)
+}
+
+func NewForChannel(configDir, current, installedChannel, channel, feedURL, publicKey string, httpClient *http.Client) (*Engine, error) {
 	if configDir == "" || channel == "" || feedURL == "" || publicKey == "" {
+		return nil, ErrNotConfigured
+	}
+	if channel != "stable" && channel != "beta" {
 		return nil, ErrNotConfigured
 	}
 	key, err := update.ParsePublicKey(publicKey)
 	if err != nil {
 		return nil, err
 	}
-	client, err := update.New(update.Config{FeedURL: feedURL, PublicKeys: []ed25519.PublicKey{key}, App: AppID, Channel: channel, Current: current, HTTP: httpClient})
+	crossChannel := installedChannel != channel
+	compareVersion := current
+	if crossChannel {
+		compareVersion = "0.0.0"
+	}
+	client, err := update.New(update.Config{FeedURL: feedURL, PublicKeys: []ed25519.PublicKey{key}, App: AppID, Channel: channel, Current: compareVersion, HTTP: httpClient})
 	if err != nil {
 		return nil, err
 	}
-	return &Engine{client: client, current: current, channel: channel, dir: filepath.Join(configDir, "updates"), installed: installedPayload, install: update.Install, managed: managedByPackageManager}, nil
+	return &Engine{client: client, current: current, channel: channel, crossChannel: crossChannel, dir: filepath.Join(configDir, "updates"), installed: installedPayload, install: update.Install, managed: managedByPackageManager}, nil
 }
 
 func (engine *Engine) Check(ctx context.Context) (*Candidate, error) {
@@ -91,7 +106,11 @@ func (engine *Engine) Check(ctx context.Context) (*Candidate, error) {
 	if err != nil {
 		return nil, err
 	}
-	candidate := &Candidate{engine: engine, version: feed.Latest.Version, full: asset}
+	order, err := update.Compare(feed.Latest.Version, engine.current)
+	if err != nil {
+		return nil, err
+	}
+	candidate := &Candidate{engine: engine, version: feed.Latest.Version, full: asset, downgrade: order < 0}
 	if !supportsPayload(asset.Format) && !(runtime.GOOS == "windows" && asset.Format == update.FormatNSIS) {
 		return nil, update.ErrNoAsset
 	}
@@ -102,7 +121,7 @@ func (engine *Engine) Check(ctx context.Context) (*Candidate, error) {
 		if runtime.GOOS == "windows" {
 			candidate.full = delta
 		}
-		if patch, ok := delta.PatchFrom(engine.current); ok && (candidate.patch.Size == 0 || patch.Size < candidate.patch.Size) {
+		if patch, ok := delta.PatchFrom(engine.current); !engine.crossChannel && ok && (candidate.patch.Size == 0 || patch.Size < candidate.patch.Size) {
 			candidate.delta, candidate.patch = delta, patch
 		}
 	}

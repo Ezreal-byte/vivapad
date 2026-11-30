@@ -43,6 +43,7 @@ type State struct {
 	ShowTabNumbers       bool   `json:"show_tab_numbers,omitempty"`
 	AutoCheckUpdates     bool   `json:"auto_check_updates,omitempty"`
 	AutoUpdate           bool   `json:"auto_update,omitempty"`
+	UpdateChannel        string `json:"update_channel,omitempty"`
 	Styles               Styles `json:"styles,omitzero"`
 	Theme                Theme  `json:"theme,omitempty"`
 	FontSize             int    `json:"font_size"`
@@ -90,6 +91,11 @@ func (state *State) defaultGeneral() {
 }
 
 func (state State) validate() error {
+	switch state.UpdateChannel {
+	case "", "stable", "beta":
+	default:
+		return fmt.Errorf("invalid update channel %q", state.UpdateChannel)
+	}
 	switch state.Language {
 	case "system", "zh-CN", "en":
 	default:
