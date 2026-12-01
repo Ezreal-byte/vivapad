@@ -3,7 +3,7 @@
 package buildinfo
 
 func init() {
-	Version = "0.1.0-beta.4"
+	Version = "0.1.0-beta.5"
 	Channel = "beta"
 	FeedURL = BetaFeedURL
 	PublicKey = "m4UE77is+7gy0DV221wpRr2J/okP5bgTcxf9PbqGpn0="

@@ -8,6 +8,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"vivapad/internal/fileassociation"
 	"vivapad/internal/printing"
 	"vivapad/internal/privilegedsave"
 )
@@ -50,6 +51,9 @@ func main() {
 			log.Fatal(err)
 		}
 		return
+	}
+	if err := fileassociation.Register(); err != nil {
+		log.Printf("file association registration unavailable: %v", err)
 	}
 	if runtime.GOOS != "darwin" {
 		runtime.LockOSThread()

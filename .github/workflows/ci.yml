@@ -215,7 +215,7 @@ jobs:
           $nsis | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Build and inspect beta desktop packages
         run: |
-          preview_version=0.1.0-beta.4
+          preview_version=0.1.0-beta.5
           go test -tags vivapad_preview ./internal/buildinfo ./cmd/vivapad -run '^Test(PreviewIdentity|PreviewDiagnosticsShowBetaVersion)$' -count=1
           case "$RUNNER_OS" in
             macOS)
@@ -225,7 +225,9 @@ jobs:
               bundle=build/VivaPad.app
               go tool viva package --tags vivapad_preview --target darwin --arch "$arch" --format app --no-sign -o "$bundle"
               go run ./tools/icon -app "$bundle"
+              go run ./tools/macfiletypes -app "$bundle"
               plutil -lint "$bundle/Contents/Info.plist"
+              [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleDocumentTypes:3:LSItemContentTypes:0' "$bundle/Contents/Info.plist") == public.data ]]
               [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$bundle/Contents/Info.plist") == 0.1.0 ]]
               codesign --force --deep --sign - "$bundle"
               codesign --verify --deep --strict "$bundle"
@@ -249,12 +251,12 @@ jobs:
               mv build/packages/vivapad-0.1.0-linux-amd64.tar.gz "build/packages/vivapad-$preview_version-linux-amd64.tar.gz"
               dpkg-deb -R build/packages/vivapad_0.1.0_amd64.deb build/beta-deb-root
               grep -qx 'Version: 0.1.0' build/beta-deb-root/DEBIAN/control
-              sed -i 's/^Version: 0\.1\.0$/Version: 0.1.0~beta4/' build/beta-deb-root/DEBIAN/control
+              sed -i 's/^Version: 0\.1\.0$/Version: 0.1.0~beta5/' build/beta-deb-root/DEBIAN/control
               dpkg-deb --build build/beta-deb-root "build/packages/vivapad-$preview_version-linux-amd64.deb"
               rm build/packages/vivapad_0.1.0_amd64.deb
-              [[ $(dpkg-deb --field build/packages/*.deb Version) == 0.1.0~beta4 ]]
-              dpkg --compare-versions '0.1.0~beta3' lt '0.1.0~beta4'
-              dpkg --compare-versions '0.1.0~beta4' lt '0.1.0'
+              [[ $(dpkg-deb --field build/packages/*.deb Version) == 0.1.0~beta5 ]]
+              dpkg --compare-versions '0.1.0~beta4' lt '0.1.0~beta5'
+              dpkg --compare-versions '0.1.0~beta5' lt '0.1.0'
               dpkg-deb --info build/packages/*.deb
               tar -tzf build/packages/*.tar.gz
               ;;
@@ -273,7 +275,7 @@ jobs:
         timeout-minutes: 12
         run: |
           base="$RUNNER_TEMP/vivapad-beta-base"
-          git worktree add --detach "$base" 704d7c2d7ef8e7697f5f655418263e7cfbfbac1e
+          git worktree add --detach "$base" 4038ce9514fdfaf9a86ea9c14a7831e0ae1195fc
           case "$RUNNER_OS" in
             macOS)
               arch=amd64
@@ -285,18 +287,18 @@ jobs:
               codesign --verify --deep --strict "$old_bundle"
               old_archive="$base/build/vivapad-beta-base.zip"
               ditto -c -k --keepParent "$old_bundle" "$old_archive"
-              new_archive="build/packages/vivapad-0.1.0-beta.4-darwin-$arch.zip"
+              new_archive="build/packages/vivapad-0.1.0-beta.5-darwin-$arch.zip"
               ;;
             Windows)
               go tool viva package -C "$base" --tags vivapad_preview --target windows --arch amd64 --format zip --no-sign -o "$base/build/packages"
               old_archive="$base/build/packages/vivapad-0.1.0-windows-amd64.zip"
-              new_archive=build/packages/vivapad-0.1.0-beta.4-windows-amd64.zip
-              export VIVAPAD_BETA_INSTALLER_ARCHIVE="$PWD/build/packages/vivapad-0.1.0-beta.4-windows-amd64-setup.exe"
+              new_archive=build/packages/vivapad-0.1.0-beta.5-windows-amd64.zip
+              export VIVAPAD_BETA_INSTALLER_ARCHIVE="$PWD/build/packages/vivapad-0.1.0-beta.5-windows-amd64-setup.exe"
               ;;
             Linux)
               go tool viva package -C "$base" --tags vivapad_preview --target linux --arch amd64 --format tar.gz --no-sign -o "$base/build/packages"
               old_archive="$base/build/packages/vivapad-0.1.0-linux-amd64.tar.gz"
-              new_archive=build/packages/vivapad-0.1.0-beta.4-linux-amd64.tar.gz
+              new_archive=build/packages/vivapad-0.1.0-beta.5-linux-amd64.tar.gz
               ;;
             *) exit 1 ;;
           esac

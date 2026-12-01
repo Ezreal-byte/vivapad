@@ -75,6 +75,8 @@ VivaPad 是一款采用 **Go 1.26** 与 **[Viva](https://github.com/vivaui/viva)
   sudo apt install ./vivapad_*.deb
   ```
 
+**无扩展名文件**（如 `hosts`）：macOS 安装包会将 VivaPad 注册为 `public.data` 的候选编辑器；在 Finder 的“显示简介 → 打开方式 → VivaPad → 全部更改”中手动选为默认。该类型也包含其他未识别文件（包括二进制文件），设置前请确认要接管这一大类。Windows 上先启动一次 VivaPad，注册当前用户的“打开方式”候选程序，再对文件右键选择“打开方式 → 选择其他应用 → VivaPad → 始终使用”。注册不会自动覆盖已有默认程序；移动便携版后需重新启动一次以刷新路径。
+
 ## 构建与打包
 
 需要 **Go 1.26+** 及 Viva 所需的平台基础环境。
@@ -89,9 +91,12 @@ go test ./... -count=1
 
 # 打包 macOS 本地应用（未签名）
 go tool viva package --no-sign
+go run ./tools/macfiletypes -app build/VivaPad.app # 签名前执行
 ```
 
 GitHub Actions 流水线原生构建三端安装包：**macOS**（`.app` / `.zip`）、**Windows**（NSIS `.exe` 安装程序与便携 `.zip`）与 **Linux**（`.deb` / `.tar.gz`）。
+
+每次发布都要在 `release-notes/<版本>.md` 写明实际更新内容（例如 `0.1.0-beta.5.md` 或 `v0.1.1.md`）；发布工作流会检查文件并用作 GitHub Release 说明。
 
 ## 开源协议
 

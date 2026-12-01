@@ -30,6 +30,7 @@ concurrency:
 
 env:
   GOWORK: 'off'
+  BETA_VERSION: 0.1.0-beta.5
 
 jobs:
   publish:
@@ -72,6 +73,8 @@ jobs:
             exit 1
           fi
           gh release view "$PREVIOUS_TAG" --json isPrerelease --jq .isPrerelease | grep -qx true
+          [[ $(sed -nE 's/^[[:space:]]*Version = "([^"]+)"/\1/p' internal/buildinfo/preview.go) == "$BETA_VERSION" ]]
+          node tools/github/release-notes.cjs "$BETA_VERSION" >/dev/null
       - name: Verify preview signing identity
         env:
           VIVAPAD_BETA_UPDATE_PUBLIC_KEY: ${{ vars.VIVAPAD_BETA_UPDATE_PUBLIC_KEY }}
@@ -105,7 +108,7 @@ jobs:
         run: |
           current=build/beta/current
           previous=build/beta/previous
-          version=0.1.0-beta.4
+          version=$BETA_VERSION
           test "$(find "$current" -maxdepth 1 -type f | wc -l | tr -d ' ')" -eq 6
           for arch in arm64 amd64; do
             test -s "$current/vivapad-$version-darwin-$arch.zip"
@@ -149,8 +152,8 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           gh release create "$TAG" build/beta/current/* --verify-tag --prerelease --latest=false \
-            --title 'VivaPad 0.1.0-beta.4 Preview' \
-            --notes 'Beta channel bootstrap: install this version manually once; following beta versions can use signed incremental updates. Linux .deb remains managed by the system package manager. macOS packages are ad-hoc signed and may need manual security approval. This is not a stable release.'
+            --title "VivaPad $BETA_VERSION Preview" \
+            --notes-file "release-notes/$BETA_VERSION.md"
       - name: Update the separate fixed beta channel
         env:
           GH_TOKEN: ${{ github.token }}
@@ -158,11 +161,12 @@ jobs:
           current=build/beta/current
           if gh release view beta-channel >/dev/null 2>&1; then
             gh release upload beta-channel "$current/latest.json" "$current/latest.json.sig" --clobber
+            gh release edit beta-channel --notes-file "release-notes/$BETA_VERSION.md"
           else
             gh release create beta-channel "$current/latest.json" "$current/latest.json.sig" \
               --target "$GITHUB_SHA" --prerelease --latest=false \
               --title 'VivaPad beta update channel' \
-              --notes 'Fixed signed feed for preview builds. Download application packages from the newest versioned preview.'
+              --notes-file "release-notes/$BETA_VERSION.md"
           fi
           mkdir -p build/beta/verify
           gh release download beta-channel --dir build/beta/verify \

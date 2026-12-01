@@ -73,6 +73,8 @@ macOS bundles are ad-hoc signed so in-app updates can verify and replace them, b
 
 When saving an already-open protected file (for example `/etc/hosts`), VivaPad asks the OS to authorize that one write. Canceling authorization keeps the edited tab unsaved; a file changed externally or explicitly marked read-only is never overwritten by this path. On Windows, **File → Open as Administrator** opens the saved current file in a separate elevated window. Save any unsaved edits first; they are not copied into that window.
 
+**Files without an extension** (such as `hosts`): On macOS, the packaged app registers as an alternate editor for `public.data`; use Finder **Get Info → Open with → VivaPad → Change All** to choose it. This macOS type also covers other unrecognized files, including binary data, so set it as the default only if that broad association is intended. On Windows, launch VivaPad once to register a per-user Open With candidate, then right-click the file and choose **Open with → Choose another app → VivaPad → Always**. Registration does not replace an existing default automatically. A portable executable moved to a different path must be launched again to refresh its command.
+
 **Updates** can use the Stable or Beta channel under **Settings → Preferences → About & Updates**. The installed build's channel is selected by default. Each channel uses its own signed feed and public key. Within a channel VivaPad prefers a binary delta and falls back to the verified full package; switching channels always downloads the full package and requires separate confirmation if the target version is older. Automatic updates are opt-in: they check after five seconds and hourly, download an available update, then ask before installing and restarting. Unsaved tabs must be saved or explicitly discarded through the existing close confirmation; canceling keeps the current session. Linux `.deb` installations continue to use the system package manager.
 
 ## Build & Package
@@ -89,9 +91,12 @@ go test ./... -count=1
 
 # Package macOS .app (unsigned local build)
 go tool viva package --no-sign
+go run ./tools/macfiletypes -app build/VivaPad.app # before signing the bundle
 ```
 
 Cross-platform CI builds native artifacts for **macOS** (`.app` / `.zip`), **Windows** (`.exe` NSIS installer & portable `.zip`), and **Linux** (`.deb` / `.tar.gz`).
+
+Each published build must include its actual changes in `release-notes/<version>.md` (for example `0.1.0-beta.5.md` or `v0.1.1.md`). The release workflows validate this file and use it as the GitHub release description.
 
 ## License
 

@@ -28,11 +28,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - name: Verify source and CI before packaging
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            node tools/github/release-notes.cjs "$RELEASE_TAG" >/dev/null
+          fi
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             [[ "$GITHUB_REF" == refs/heads/main ]]
           fi
@@ -121,7 +127,9 @@ jobs:
           go tool viva package -C build/release/config --target darwin --arch "$BUILD_ARCH" \
             --format app --program build/release/vivapad --no-sign -o "$bundle"
           go run ./tools/icon -app "$bundle"
+          go run ./tools/macfiletypes -app "$bundle"
           plutil -lint "$bundle/Contents/Info.plist"
+          [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleDocumentTypes:3:LSItemContentTypes:0' "$bundle/Contents/Info.plist") == public.data ]]
           [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$bundle/Contents/Info.plist") == "${RELEASE_TAG#v}" ]]
           codesign --force --deep --sign - "$bundle"
           codesign --verify --deep --strict "$bundle"
@@ -296,5 +304,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" build/release/current/* --verify-tag --latest --generate-notes \
-            --notes 'macOS builds are ad-hoc signed, not Apple Developer ID signed or notarized. macOS may require manual approval to open the downloaded app. Updates use a separately signed and verified feed; the first stable release has no prior stable delta.'
+          gh release create "$GITHUB_REF_NAME" build/release/current/* --verify-tag --latest \
+            --notes-file "release-notes/$GITHUB_REF_NAME.md"
