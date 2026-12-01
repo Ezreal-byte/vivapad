@@ -96,7 +96,7 @@ go run ./tools/macfiletypes -app build/VivaPad.app # 签名前执行
 
 GitHub Actions 流水线原生构建三端安装包：**macOS**（`.app` / `.zip`）、**Windows**（NSIS `.exe` 安装程序与便携 `.zip`）与 **Linux**（`.deb` / `.tar.gz`）。
 
-每次发布都要在 `release-notes/<版本>.md` 写明实际更新内容（例如 `0.1.0-beta.5.md` 或 `v0.1.1.md`）；发布工作流会检查文件并用作 GitHub Release 说明。
+每次发布都要在 `release-notes/<版本>.md` 写明实际更新内容（例如 `0.1.0-beta.5.md` 或 `v0.1.1.md`），中文在前、英文在后，按功能、优化、修复等适用类别分组；发布工作流会检查文件并用作 GitHub Release 说明。
 
 ## 开源协议
 

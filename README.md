@@ -96,7 +96,7 @@ go run ./tools/macfiletypes -app build/VivaPad.app # before signing the bundle
 
 Cross-platform CI builds native artifacts for **macOS** (`.app` / `.zip`), **Windows** (`.exe` NSIS installer & portable `.zip`), and **Linux** (`.deb` / `.tar.gz`).
 
-Each published build must include its actual changes in `release-notes/<version>.md` (for example `0.1.0-beta.5.md` or `v0.1.1.md`). The release workflows validate this file and use it as the GitHub release description.
+Each published build must include its actual changes in `release-notes/<version>.md` (for example `0.1.0-beta.5.md` or `v0.1.1.md`), with Chinese first and English second and changes grouped under Features, Improvements, Fixes, or other applicable categories. The release workflows validate this file and use it as the GitHub release description.
 
 ## License
 
