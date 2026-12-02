@@ -4,7 +4,13 @@ import "strings"
 
 // scan chooses an engine before compilation. whole conservatively identifies
 // expressions whose meaning may depend on more than one newline-aligned block.
-func scan(pattern string, multiline bool) (pcre, whole, unsupported bool) {
+func scan(pattern string, multiline bool) (pcre, whole bool, unsupported string) {
+	markUnsupported := func(feature string) {
+		pcre = true
+		if unsupported == "" {
+			unsupported = feature
+		}
+	}
 	for i := 0; i < len(pattern); i++ {
 		c := pattern[i]
 		switch c {
@@ -28,7 +34,7 @@ func scan(pattern string, multiline bool) (pcre, whole, unsupported bool) {
 				pcre = true
 			}
 			if c == 'K' {
-				pcre, unsupported = true, true
+				markUnsupported(`\K`)
 			}
 			// Includes encoded newlines and classes that can consume newlines,
 			// as well as absolute anchors that must not see artificial EOFs.
@@ -61,7 +67,7 @@ func scan(pattern string, multiline bool) (pcre, whole, unsupported bool) {
 			recursiveNumber := len(rest) > 2 && rest[1] == '?' && rest[2] >= '0' && rest[2] <= '9'
 			recursiveRelative := len(rest) > 3 && rest[1] == '?' && (rest[2] == '+' || rest[2] == '-') && rest[3] >= '0' && rest[3] <= '9'
 			if strings.HasPrefix(rest, "(?R") || strings.HasPrefix(rest, "(?&") || strings.HasPrefix(rest, "(?P>") || recursiveNumber || recursiveRelative {
-				pcre, unsupported = true, true
+				markUnsupported("recursion")
 			}
 			// Inline flags can change dot/anchor semantics in nested scopes.
 			if len(rest) > 2 && rest[1] == '?' && strings.ContainsRune("imsUx-", rune(rest[2])) {
@@ -69,7 +75,7 @@ func scan(pattern string, multiline bool) (pcre, whole, unsupported bool) {
 			}
 		case '*', '+', '?':
 			if i+1 < len(pattern) && pattern[i+1] == '+' {
-				pcre = true
+				markUnsupported("possessive quantifier")
 			}
 		case '{':
 			// Only an actual bounded quantifier can be possessive. A literal
@@ -88,7 +94,7 @@ func scan(pattern string, multiline bool) (pcre, whole, unsupported bool) {
 				}
 			}
 			if j+1 < len(pattern) && pattern[j] == '}' && pattern[j+1] == '+' {
-				pcre = true
+				markUnsupported("possessive quantifier")
 			}
 		case '^', '$':
 			whole = whole || !multiline
@@ -97,6 +103,15 @@ func scan(pattern string, multiline bool) (pcre, whole, unsupported bool) {
 		}
 	}
 	return
+}
+
+// RequiresPCRE reports whether syntax scanning selects the backtracking engine,
+// including syntax that engine cannot yet implement. Escaped literals, quoted
+// literals and character classes do not trigger a switch. It does not compile
+// or validate the pattern.
+func RequiresPCRE(pattern string) bool {
+	pcre, _, _ := scan(pattern, false)
+	return pcre
 }
 
 // classEnd skips escapes, literal initial ']', POSIX classes and .NET class

@@ -129,7 +129,7 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 		bottom -= resultPaneHeight(size.Height)
 	}
 	if state.searchOpen {
-		bottom -= searchHeight
+		bottom -= state.searchPanelHeight()
 	} else if state.goToOpen {
 		bottom -= goToHeight
 	} else if state.incrementOpen {
@@ -1164,7 +1164,7 @@ func (state *model) paintPane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc
 
 func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 	palette := state.palette()
-	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: searchHeight}, palette.menuBar)
+	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: state.searchPanelHeight()}, palette.menuBar)
 	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: 1}, palette.chromeLine)
 	fieldWidth := min(330, max(170, width-380))
 	fieldTheme := state.uiTheme()
@@ -1227,12 +1227,22 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 	if searchAction(replaceAllID, "Replace All", 37, 87) {
 		doc := state.space.Current()
 		if doc.LargeFile() != nil {
-			state.prepareLargeReplace(false)
+			if state.searchInSelection {
+				state.notice = "Selection replacement is not supported in large files"
+			} else {
+				state.prepareLargeReplace(false)
+			}
 		} else if state.isReadOnly(doc) {
 			state.notice = "Read-only document"
 		} else {
 			state.bookmarkLines(doc)
-			count, _, err := doc.ReplaceAllWithEdits(state.query.String(), state.replacement.String(), state.searchOptions)
+			var count int
+			var err error
+			if state.searchInSelection {
+				count, err = doc.ReplaceAllInSelectionWith(state.query.String(), state.replacement.String(), state.searchOptions)
+			} else {
+				count, _, err = doc.ReplaceAllWithEdits(state.query.String(), state.replacement.String(), state.searchOptions)
+			}
 			state.bookmarkLines(doc)
 			if err != nil {
 				state.notice = err.Error()
@@ -1253,6 +1263,7 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 		{matchCaseID, "Match case", 12, 119, &state.searchOptions.MatchCase},
 		{wholeWordID, "Whole word", 137, 119, &state.searchOptions.WholeWord},
 		{regexID, "Regular expression", 262, 138, &state.searchOptions.Regex},
+		{searchInSelectionID, "In selection", 500, 128, &state.searchInSelection},
 	}
 	for _, option := range options {
 		label := state.preferenceText(option.label)
@@ -1261,12 +1272,13 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 		if *option.checked {
 			canvas.Fill(box.Inset(gfx.All(3)), palette.accent)
 		}
-		state.interfaceLabel(canvas, label, gfx.Rect{X: option.x + 20, Y: y + 66, Width: 118, Height: 25}, palette.text, 11)
+		state.interfaceLabel(canvas, label, gfx.Rect{X: option.x + 20, Y: y + 66, Width: option.span - 20, Height: 25}, palette.text, 11)
 		canvas.HitWithOptions(option.id, gfx.Rect{X: option.x, Y: y + 66, Width: option.span, Height: 25}, label, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: *option.checked})
 		if canvas.Clicked(option.id) {
 			*option.checked = !*option.checked
 		}
 	}
+	state.paintSearchGuidance(canvas, width, y)
 	closeBounds := gfx.Rect{X: width - 29, Y: y + 6, Width: 22, Height: 22}
 	canvas.DrawIcon(closeIcon, controlIconBounds(closeBounds), palette.muted)
 	if hitButton(canvas, searchCloseID, closeBounds, state.preferenceText("Close search")) {
@@ -1309,10 +1321,10 @@ func (state *model) paintFilesDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(0, 0, 0, 0.20))
 	canvas.HitWithOptions(filesBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, state.preferenceText("Find in Files dialog"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 	canvas.PushLayer(6)
-	width, height, shift := min(560, size.Width-32), float32(304), float32(0)
+	width, height, shift := min(560, size.Width-32), float32(346), float32(0)
 	title := "Find in Files"
 	if state.filesReplaceMode {
-		height, shift, title = 342, 38, "Replace in Files"
+		height, shift, title = 384, 38, "Replace in Files"
 	}
 	x, y := (size.Width-width)/2, (size.Height-height)/2
 	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 4, 1, palette.border, palette.popup)
@@ -1394,20 +1406,30 @@ func (state *model) paintFilesDialog(canvas *gfx.Canvas, size gfx.Size) {
 	checkbox(matchCaseID, "Match case", &state.searchOptions.MatchCase, x+18, y+215+shift, 112)
 	checkbox(wholeWordID, "Whole word", &state.searchOptions.WholeWord, x+136, y+215+shift, 116)
 	checkbox(regexID, "Regular expression", &state.searchOptions.Regex, x+260, y+215+shift, 157)
+	if state.searchOptions.Regex && state.query.String() != "" {
+		bounds := gfx.Rect{X: x + width - 106, Y: y + 217 + shift, Width: 88, Height: 21}
+		canvas.RoundedBorder(bounds, 3, 1, palette.border, palette.toolbar)
+		canvas.LabelCenter("RE2 Only", bounds, gfx.TextStyle{Size: 11, Color: palette.accent})
+		canvas.HitWithOptions(searchEngineBadgeID, bounds, "RE2 Only", gfx.HitOptions{SkipFocus: true, Hint: state.preferenceText("Directory search supports RE2 only")})
+	}
 	if state.filesSearching {
-		state.interfaceLabel(canvas, state.preferenceText("Working..."), gfx.Rect{X: x + 18, Y: y + 262 + shift, Width: 160, Height: 26}, palette.muted, 12)
+		state.interfaceLabel(canvas, state.preferenceText("Working..."), gfx.Rect{X: x + 18, Y: y + 304 + shift, Width: 160, Height: 26}, palette.muted, 12)
 	} else if state.filesReplaceMode {
-		if button(replacePreviewID, "Preview", gfx.Rect{X: x + width - 190, Y: y + 259 + shift, Width: 82, Height: 29}) {
+		if button(replacePreviewID, "Preview", gfx.Rect{X: x + width - 190, Y: y + 301 + shift, Width: 82, Height: 29}) {
 			state.startReplacePreview()
 		}
-	} else if button(filesSearchID, "Find All", gfx.Rect{X: x + width - 190, Y: y + 259, Width: 82, Height: 29}) {
+	} else if button(filesSearchID, "Find All", gfx.Rect{X: x + width - 190, Y: y + 301, Width: 82, Height: 29}) {
 		state.startFileSearch()
 	}
 	if state.filesMessage != "" {
-		message := canvas.FitLine(state.statusMessage(state.filesMessage), 11, gfx.WeightRegular, width-230)
-		smallLabel(canvas, message, gfx.Rect{X: x + 18, Y: y + 262 + shift, Width: width - 230, Height: 26}, palette.accent, 11)
+		message := state.statusMessage(state.filesMessage)
+		bounds := gfx.Rect{X: x + 18, Y: y + 244 + shift, Width: width - 36, Height: 48}
+		for index, line := range canvas.WrapLines(nil, message, 11, gfx.WeightRegular, bounds.Width, 2) {
+			smallLabel(canvas, line, gfx.Rect{X: bounds.X, Y: bounds.Y + float32(index)*20, Width: bounds.Width, Height: 20}, palette.accent, 11)
+		}
+		canvas.HitWithOptions(searchErrorHintID, bounds, message, gfx.HitOptions{SkipFocus: true, Hint: message})
 	}
-	if button(filesCancelID, "Cancel", gfx.Rect{X: x + width - 98, Y: y + 259 + shift, Width: 80, Height: 29}) {
+	if button(filesCancelID, "Cancel", gfx.Rect{X: x + width - 98, Y: y + 301 + shift, Width: 80, Height: 29}) {
 		state.cancelFilesDialog()
 		canvas.RequestFocus(state.commandEditorFocusID())
 	}

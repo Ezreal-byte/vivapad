@@ -27,7 +27,29 @@ var (
 	ErrTimeout            = errors.New("regex search timed out")
 	ErrPCRETooLarge       = errors.New("input exceeds the 16 MiB PCRE limit")
 	ErrUnsupportedFeature = errors.New("regex feature is not supported by regexp2")
+	// ErrRE2OnlySearch is returned before directory or streaming file searches
+	// can interpret a PCRE expression with different semantics.
+	ErrRE2OnlySearch = errors.New("PCRE syntax is not supported in directory/large-file search; use RE2 syntax")
 )
+
+// UnsupportedFeatureError identifies syntax intentionally unsupported by both
+// backends. It retains errors.Is compatibility with ErrUnsupportedFeature.
+type UnsupportedFeatureError struct {
+	Feature string
+}
+
+func (err *UnsupportedFeatureError) Error() string {
+	suggestion := "split into multiple patterns"
+	switch err.Feature {
+	case `\K`:
+		suggestion = "use a lookbehind assertion (?<=...) instead"
+	case "possessive quantifier":
+		suggestion = "use an atomic group (?>...) instead"
+	}
+	return "error parsing regexp: " + err.Feature + " is not supported yet; " + suggestion
+}
+
+func (err *UnsupportedFeatureError) Unwrap() error { return ErrUnsupportedFeature }
 
 // Engine identifies the implementation selected by syntax scanning.
 type Engine string
@@ -72,8 +94,8 @@ func Compile(pattern string, opts Options) (*Regexp, error) {
 	r := &Regexp{engine: EngineRE2, whole: whole || opts.DotMatchesNewline, limit: opts.Timeout, names: make(map[string]int)}
 	if pcre {
 		r.engine = EnginePCRE
-		if unsupported {
-			return nil, ErrUnsupportedFeature
+		if unsupported != "" {
+			return nil, &UnsupportedFeatureError{Feature: unsupported}
 		}
 		flags := regexp2.RE2
 		if opts.CaseInsensitive {

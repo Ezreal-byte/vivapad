@@ -314,6 +314,10 @@ var (
 	findAllCurrentID     = tree.ID(page, "find-all-current")
 	replaceID            = tree.ID(page, "replace")
 	replaceAllID         = tree.ID(page, "replace-all")
+	searchInSelectionID  = tree.ID(page, "search-in-selection")
+	searchEngineBadgeID  = tree.ID(page, "search-engine-badge")
+	replacementHintID    = tree.ID(page, "replacement-hint")
+	searchErrorHintID    = tree.ID(page, "search-error-hint")
 	replaceOpenID        = tree.ID(page, "replace-open")
 	searchCloseID        = tree.ID(page, "search-close")
 	matchCaseID          = tree.ID(page, "match-case")
@@ -466,6 +470,8 @@ type model struct {
 	filesRoot                     *text.Editor
 	filesPattern                  *text.Editor
 	searchOptions                 document.SearchOptions
+	searchInSelection             bool
+	searchEngineCache             searchEngineCache
 	marks                         searchMarkCache
 	markedDocument                *document.Document
 	markedValue                   string

@@ -332,7 +332,12 @@ func TestDocumentPCRESizeGate(t *testing.T) {
 					t.Fatalf("size gate: %v", err)
 				}
 			}
-			if spans, err := doc.MatchesWith(`Z`, options); err != nil || len(spans) != 0 {
+			// This only checks that plain RE2 syntax is not blocked by the size gate.
+			// Use a generous deadline: MatchesWith's 250 ms UI deadline is
+			// machine-load dependent on 16 MiB input and made this test flaky.
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if spans, _, err := doc.MatchesWithLimitContext(ctx, `Z`, options, 1); err != nil || len(spans) != 0 {
 				t.Fatalf("RE2 blocked: %v", err)
 			}
 		})

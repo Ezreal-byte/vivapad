@@ -13,6 +13,7 @@ import (
 
 	"github.com/vivaui/viva/text"
 	"vivapad/internal/document"
+	"vivapad/internal/regexengine"
 )
 
 type Options struct {
@@ -89,6 +90,9 @@ func find(ctx context.Context, root, query string, search document.SearchOptions
 	}
 	if query == "" {
 		return Result{}, fmt.Errorf("enter text to find")
+	}
+	if search.Regex && regexengine.RequiresPCRE(query) {
+		return Result{}, regexengine.ErrRE2OnlySearch
 	}
 	if options.Encoding != document.UTF8 && !options.Encoding.IsLegacy() {
 		return Result{}, fmt.Errorf("unsupported directory search encoding %d", options.Encoding)

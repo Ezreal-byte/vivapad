@@ -11,6 +11,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"vivapad/internal/regexengine"
 )
 
 const MaxMatches = 2000
@@ -98,6 +100,9 @@ func compileLargeExpression(query string, options SearchOptions) (*regexp.Regexp
 	}
 	if len(query) > pageSize {
 		return nil, fmt.Errorf("search pattern is too long")
+	}
+	if options.Regex && regexengine.RequiresPCRE(query) {
+		return nil, regexengine.ErrRE2OnlySearch
 	}
 	pattern := query
 	if !options.Regex {

@@ -78,6 +78,15 @@ func (state *model) interfaceLabel(canvas *gfx.Canvas, value string, bounds gfx.
 }
 
 var preferenceChinese = map[string]string{
+	"Directory search supports RE2 only":                                              "目录搜索仅支持 RE2 语法",
+	"Selection replacement is not supported in large files":                           "大文件暂不支持选区内替换",
+	`\K is not supported yet; use a lookbehind assertion (?<=...) instead`:            `暂不支持 \K，可改用后顾断言 (?<=...)`,
+	"recursion is not supported yet; split into multiple patterns":                    "暂不支持递归，请拆分为多个模式",
+	"possessive quantifier is not supported yet; use an atomic group (?>...) instead": "暂不支持占有量词，可改用原子组 (?>...)",
+	"Document too large; RE2 only":                                                    "文档过大，仅支持 RE2",
+	"this document is too large; only RE2 syntax is supported":                        "文档过大，仅支持 RE2 语法",
+	"PCRE syntax is not supported in directory/large-file search; use RE2 syntax":     "目录/大文件搜索不支持 PCRE 语法，请使用 RE2 语法",
+	`Templates: $1 \1 ${name} \U \L \E \u \l`:                                         `替换模板：$1 \1 ${name} \U \L \E \u \l`,
 	// Top menu bar
 	"File": "文件", "Edit": "编辑", "Search": "搜索", "View": "视图", "Encoding": "编码",
 	"Language": "语言", "Settings": "设置", "Tools": "工具", "Macro": "宏", "Run": "运行",
@@ -289,15 +298,30 @@ func (state *model) statusMessage(message string) string {
 				return "已恢复 " + count + " 个未保存文档"
 			}
 		}
-		if strings.HasPrefix(message, "error parsing regexp:") {
-			switch {
-			case strings.Contains(message, "missing closing )"):
-				return "正则表达式无效：缺少右括号 )"
-			case strings.Contains(message, "missing closing ]"):
-				return "正则表达式无效：缺少右方括号 ]"
-			default:
-				return "正则表达式无效，请检查表达式"
+		if detail, ok := strings.CutPrefix(message, "error parsing regexp:"); ok {
+			detail = strings.TrimSpace(detail)
+			position := ""
+			if index := strings.LastIndex(detail, " at line "); index >= 0 {
+				line, column, found := strings.Cut(detail[index+9:], ", column ")
+				lineNumber, lineErr := strconv.Atoi(line)
+				columnNumber, columnErr := strconv.Atoi(column)
+				if found && lineErr == nil && columnErr == nil && lineNumber > 0 && columnNumber > 0 {
+					position = "（第 " + line + " 行，第 " + column + " 列）"
+					detail = detail[:index]
+				}
 			}
+			translated := preferenceChinese[detail]
+			if translated == "" {
+				switch {
+				case strings.Contains(detail, "missing closing )"):
+					translated = "缺少右括号 )"
+				case strings.Contains(detail, "missing closing ]"):
+					translated = "缺少右方括号 ]"
+				default:
+					translated = detail
+				}
+			}
+			return "正则表达式无效：" + translated + position
 		}
 		if rest, ok := strings.CutPrefix(message, "Replaced "); ok {
 			if count, ok := strings.CutSuffix(rest, " occurrence(s) on disk"); ok {
