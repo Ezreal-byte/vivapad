@@ -127,3 +127,24 @@ func save(path string, bindings map[string]Chord) error {
 	}
 	return replaceFile(file.Name(), path)
 }
+
+// Path is the configured durable storage destination.
+func (registry *Registry) Path() string { return registry.path }
+
+// Overrides returns an independent snapshot, including explicit unbindings.
+func (registry *Registry) Overrides() map[string]Chord { return maps.Clone(registry.overrides) }
+
+// ReplaceOverrides validates and commits an entire import at once, so exchanged
+// bindings never pass through an invalid intermediate registry.
+func (registry *Registry) ReplaceOverrides(bindings map[string]Chord) error {
+	for id, binding := range bindings {
+		command, known := registry.commands[id]
+		prior, stored := registry.overrides[id]
+		// Keep an existing dormant override verbatim; importing a new unknown
+		// command or changing its inactive binding is not permitted.
+		if id == "" || (!known && (!stored || prior != binding)) || command.Fixed || !binding.Valid() {
+			return fmt.Errorf("invalid override for %q", id)
+		}
+	}
+	return registry.commit(maps.Clone(bindings))
+}

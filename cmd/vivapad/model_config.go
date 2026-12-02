@@ -57,7 +57,7 @@ func newConfig(state *model) app.Config {
 		return input
 	}
 	config.OnPointer = func(event gfx.PointerEvent) gfx.EventResult {
-		if state.m5 != nil || state.batchConvert != nil || state.commandPalette != nil {
+		if state.m5 != nil || state.batchConvert != nil || state.nppImport != nil || state.commandPalette != nil {
 			return gfx.EventResult{}
 		}
 		if isComparePreview(event.Target) {
@@ -204,6 +204,12 @@ func newConfig(state *model) app.Config {
 				palette.offset = min(max(0, palette.offset+scrollListStep(event)), max(0, len(palette.matches)-palette.visible))
 				palette.selected = min(max(palette.selected, palette.offset), palette.offset+palette.visible-1)
 				palette.navigated = true
+			}
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		if dialog := state.nppImport; dialog != nil {
+			if event.Target == nppListID || event.Target.Scope() == nppRows {
+				dialog.offset = max(0, dialog.offset+scrollListStep(event))
 			}
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
@@ -444,7 +450,7 @@ func newConfig(state *model) app.Config {
 		return result
 	}
 	config.OnFileDrop = func(event gfx.FileDropEvent) gfx.EventResult {
-		if state.mapper != nil || state.m5 != nil || state.batchConvert != nil || state.commandPalette != nil {
+		if state.mapper != nil || state.m5 != nil || state.batchConvert != nil || state.nppImport != nil || state.commandPalette != nil {
 			return gfx.EventResult{}
 		}
 		if state.saveSessionOptionsOpen || state.columnDialogOpen || state.preferencesOpen || state.runDialogOpen || state.summaryOpen || state.helpMode != noHelp || state.webSearchOpen || state.pendingClose >= 0 || state.pendingReload >= 0 || state.filesDialogOpen || state.replaceConfirmOpen || state.largeReplaceConfirmOpen || state.renameDoc != nil || state.renamePlan != nil || state.pendingTrash != nil || state.dateTimeDialogOpen || state.hashDialogOpen || state.windowsDialogOpen {
@@ -477,6 +483,9 @@ func newConfig(state *model) app.Config {
 		if state.commandPalette != nil {
 			binding, ok := eventShortcut(event)
 			return gfx.EventResult{Handled: event.Target != paletteInputID || ok && findShortcut(state.shortcuts, binding) != ""}
+		}
+		if dialog := state.nppImport; dialog != nil {
+			return gfx.EventResult{Handled: dialog.textInput(event.Target) == nil}
 		}
 		if dialog := state.batchConvert; dialog != nil {
 			return gfx.EventResult{Handled: dialog.textInput(event.Target) == nil}
@@ -589,6 +598,15 @@ func newConfig(state *model) app.Config {
 		}
 		if state.commandPalette != nil {
 			return state.paletteKey(event)
+		}
+		if state.nppImport != nil {
+			if event.Key == gfx.KeyEscape && !event.Release {
+				if state.closeNPPImportDialog() {
+					return gfx.EventResult{Handled: true, Repaint: true, Focus: state.commandEditorFocusID()}
+				}
+				return gfx.EventResult{Handled: true}
+			}
+			return gfx.EventResult{}
 		}
 		if state.batchConvert != nil {
 			if event.Key == gfx.KeyEscape && !event.Release {
@@ -1158,6 +1176,10 @@ func newConfig(state *model) app.Config {
 			state.requestEditorCommandFocus()
 			return
 		}
+		if state.nppImport != nil {
+			state.closeNPPImportDialog()
+			return
+		}
 		if state.batchConvert != nil {
 			state.closeBatchConvertDialog()
 			return
@@ -1236,6 +1258,12 @@ func newConfig(state *model) app.Config {
 		state.continueWindowClose(allow)
 	}
 	config.OnWake = func() {
+		state.consumeNPPImportJob()
+		// Keep the target snapshot stable until its writes and UI handoff complete.
+		// Pending watcher/search notifications are consumed on the next wake.
+		if dialog := state.nppImport; dialog != nil && dialog.job != nil && dialog.job.applying {
+			return
+		}
 		state.consumeScheduledUpdate()
 		state.consumePaletteIndex()
 		state.consumeBatchJob()
@@ -1250,6 +1278,16 @@ func newConfig(state *model) app.Config {
 		state.consumeUpdate()
 	}
 	config.OnClosed = func() {
+		if dialog := state.nppImport; dialog != nil && dialog.job != nil {
+			job := dialog.job
+			state.nppImport = nil
+			go func() {
+				<-job.done
+				if job.reply.writer != nil {
+					job.reply.writer.close()
+				}
+			}()
+		}
 		state.closeCommandPalette()
 		if dialog := state.batchConvert; dialog != nil && dialog.job != nil {
 			dialog.job.cancel()

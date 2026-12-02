@@ -286,11 +286,108 @@ func (state *model) loadNPPSession() {
 		state.notice = "Session not loaded: " + err.Error()
 		return
 	}
+	prepared, err := state.prepareNPPSession(stored, nil)
+	if err == nil {
+		defer prepared.close()
+		err = state.installNPPSession(prepared)
+	}
+	if err != nil {
+		state.notice = err.Error()
+	}
+}
+
+type nppPreparedSession struct {
+	stored   session.NPPState
+	files    []preparedNPPFile
+	panes    [2][]*document.Document
+	folders  []session.NPPFolderRoot
+	selected string
+	opened   []*document.Document
+}
+
+func (prepared *nppPreparedSession) close() {
+	for _, doc := range prepared.opened {
+		_ = doc.Close()
+	}
+	prepared.opened = nil
+}
+
+// These immutable values let a background importer run the same validation
+// against live tabs without reading their editors from another goroutine.
+type nppSessionDocumentSnapshot struct {
+	encoding        document.Encoding
+	lineCount       int
+	value, language string
+	dirty           bool
+}
+type nppSessionTargetSnapshot struct {
+	documents   map[string]nppSessionDocumentSnapshot
+	folderRoots []string
+}
+
+func (state *model) snapshotNPPSession(stored *session.NPPState) *nppSessionTargetSnapshot {
+	if stored == nil {
+		return nil
+	}
+	folds := false
+	for _, files := range [][]session.NPPFile{stored.Main, stored.Sub} {
+		for _, file := range files {
+			folds = folds || len(file.Folds) > 0
+		}
+	}
+	target := &nppSessionTargetSnapshot{documents: map[string]nppSessionDocumentSnapshot{}, folderRoots: slices.Clone(state.folderRoots)}
+	for _, doc := range state.space.Documents {
+		if doc.Path == "" {
+			continue
+		}
+		snapshot := nppSessionDocumentSnapshot{encoding: doc.SavedEncoding(), lineCount: doc.LineCount(), language: state.languageFor(doc), dirty: doc.Dirty()}
+		if folds {
+			snapshot.value = doc.Editor.String()
+		}
+		target.documents[doc.Path] = snapshot
+	}
+	return target
+}
+
+func validateNPPDocument(file session.NPPFile, canonical, language string, snapshot nppSessionDocumentSnapshot) error {
+	format, explicit := document.EncodingFromCodePage(file.Encoding)
+	if explicit && snapshot.encoding != format || !explicit && snapshot.encoding.IsLegacy() {
+		return fmt.Errorf("Session file is already open with another encoding: %s", canonical)
+	}
+	for _, line := range file.Marks {
+		if line >= snapshot.lineCount {
+			return fmt.Errorf("Session bookmark line %d is out of range in %s", line, canonical)
+		}
+	}
+	if len(file.Folds) > 0 {
+		mode := language
+		if file.Language == "" {
+			mode = snapshot.language
+		}
+		valid := map[int]bool{}
+		for _, region := range syntax.FoldRegions(mode, snapshot.value) {
+			valid[region.Header] = true
+		}
+		for _, line := range file.Folds {
+			if !valid[line] {
+				return fmt.Errorf("Session fold line %d is unavailable in %s", line, canonical)
+			}
+		}
+	}
+	return nil
+}
+
+func (state *model) prepareNPPSession(stored session.NPPState, available map[string]*document.Document, targets ...*nppSessionTargetSnapshot) (result *nppPreparedSession, err error) {
+	var target *nppSessionTargetSnapshot
+	if len(targets) > 0 {
+		target = targets[0]
+	}
+
 	var prepared []preparedNPPFile
 	var opened []*document.Document
 	defer func() {
-		for _, doc := range opened {
-			if state.documentIndex(doc) < 0 {
+		if result == nil {
+			for _, doc := range opened {
 				_ = doc.Close()
 			}
 		}
@@ -299,6 +396,12 @@ func (state *model) loadNPPSession() {
 	preparedByPath := make(map[string]int)
 	openByPath := make(map[string]*document.Document, len(state.space.Documents))
 	resolvedPaths := make(nppSessionPaths)
+	if target != nil {
+		for path := range target.documents {
+			key := nppSessionPathKey(path)
+			resolvedPaths[key] = append(resolvedPaths[key], path)
+		}
+	}
 	for _, doc := range state.space.Documents {
 		if doc.Path != "" {
 			if _, ok := openByPath[doc.Path]; !ok {
@@ -313,25 +416,28 @@ func (state *model) loadNPPSession() {
 		for _, file := range entries {
 			language, err := nppExtension(file.Language)
 			if err != nil {
-				state.notice = "Session not loaded: " + err.Error()
-				return
+				return nil, fmt.Errorf("Session not loaded: %w", err)
 			}
 			canonical, err := resolvedPaths.resolve(file.Path)
 			if err != nil {
-				state.notice = "Session not loaded: " + err.Error()
-				return
+				return nil, fmt.Errorf("Session not loaded: %w", err)
 			}
 			if seenInView[canonical] {
-				state.notice = "Session has a duplicate file in one view: " + canonical
-				return
+				return nil, fmt.Errorf("Session has a duplicate file in one view: %s", canonical)
 			}
 			seenInView[canonical] = true
 			prior, shared := preparedByPath[canonical]
 			doc := openByPath[canonical]
+			if doc == nil {
+				doc = available[canonical]
+			}
 			if shared {
 				doc = prepared[prior].doc
 			}
 			format, explicit := document.EncodingFromCodePage(file.Encoding)
+			if doc == nil && available != nil {
+				return nil, errors.New("Session file changed during import")
+			}
 			if doc == nil {
 				if explicit {
 					doc, err = document.OpenWithEncoding(canonical, format)
@@ -339,48 +445,31 @@ func (state *model) loadNPPSession() {
 					doc, err = document.Open(canonical)
 				}
 				if err != nil {
-					state.notice = "Session file unavailable: " + file.Path + ": " + err.Error()
-					return
+					return nil, fmt.Errorf("Session file unavailable: %s: %w", file.Path, err)
 				}
 				opened = append(opened, doc)
 			}
-			// Compare the stored code page with the actual decoder, even after a pending conversion.
-			savedEncoding := doc.SavedEncoding()
-			if explicit && savedEncoding != format || !explicit && savedEncoding.IsLegacy() {
-				state.notice = "Session file is already open with another encoding: " + canonical
-				return
+			// Compare with the live target snapshot when importing in the worker.
+			snapshot := nppSessionDocumentSnapshot{encoding: doc.SavedEncoding(), lineCount: doc.LineCount(), language: state.languageFor(doc)}
+			if len(file.Folds) > 0 {
+				snapshot.value = doc.Editor.String()
 			}
-			for _, line := range file.Marks {
-				if line >= doc.LineCount() {
-					state.notice = fmt.Sprintf("Session bookmark line %d is out of range in %s", line, canonical)
-					return
+			if target != nil {
+				if existing, ok := target.documents[canonical]; ok {
+					snapshot = existing
 				}
 			}
-			if len(file.Folds) != 0 {
-				foldMode := language
-				if file.Language == "" {
-					foldMode = state.languageFor(doc)
-				}
-				regions := syntax.FoldRegions(foldMode, doc.Editor.String())
-				validFolds := make(map[int]bool, len(regions))
-				for _, region := range regions {
-					validFolds[region.Header] = true
-				}
-				for _, line := range file.Folds {
-					if !validFolds[line] {
-						state.notice = fmt.Sprintf("Session fold line %d is unavailable in %s", line, canonical)
-						return
-					}
-				}
+			if err := validateNPPDocument(file, canonical, language, snapshot); err != nil {
+				return nil, err
 			}
+
 			if shared {
 				item := prepared[prior]
 				// Omitted language leaves the existing mode; explicit Normal Text clears it.
 				sameLanguage := item.language == language && (item.file.Language == "") == (file.Language == "")
 				if !slices.Equal(item.file.Marks, file.Marks) || !slices.Equal(item.file.Folds, file.Folds) ||
 					item.file.ReadOnly != file.ReadOnly || item.file.Pinned != file.Pinned || item.file.Color != file.Color || item.file.RTL != file.RTL || !sameLanguage {
-					state.notice = "Session has conflicting document state for " + canonical
-					return
+					return nil, fmt.Errorf("Session has conflicting document state for %s", canonical)
 				}
 			} else {
 				preparedByPath[canonical] = len(prepared)
@@ -389,14 +478,29 @@ func (state *model) loadNPPSession() {
 			paneFiles[pane] = append(paneFiles[pane], doc)
 		}
 	}
-	folders, selectedFolder, err := state.prepareNPPFolders(stored)
+	folderState := state
+	if target != nil {
+		folderState = &model{folderRoots: target.folderRoots}
+	}
+	folders, selectedFolder, err := folderState.prepareNPPFolders(stored)
 	if err != nil {
-		state.notice = "Session not loaded: " + err.Error()
-		return
+		return nil, fmt.Errorf("Session not loaded: %w", err)
 	}
 	if len(prepared) == 0 && len(folders) == 0 {
-		state.notice = "Session contains no saved files"
-		return
+		return nil, errors.New("Session contains no saved files")
+	}
+	return &nppPreparedSession{stored: stored, files: prepared, panes: paneFiles, folders: folders, selected: selectedFolder, opened: opened}, nil
+}
+
+func (state *model) installNPPSession(bundle *nppPreparedSession) error {
+	stored, prepared, paneFiles := bundle.stored, bundle.files, bundle.panes
+	defer func() {
+		bundle.opened = slices.DeleteFunc(bundle.opened, func(doc *document.Document) bool { return state.documentIndex(doc) >= 0 })
+	}()
+	folders, selectedFolder := bundle.folders, bundle.selected
+	preparedByPath := make(map[string]bool)
+	for _, item := range prepared {
+		preparedByPath[item.doc.Path] = true
 	}
 	oldBlank := state.space.Current()
 	if len(state.space.Documents) != 1 || oldBlank.Path != "" || oldBlank.Dirty() {
@@ -409,8 +513,7 @@ func (state *model) loadNPPSession() {
 	for _, item := range prepared {
 		if state.documentIndex(item.doc) < 0 {
 			if err := state.space.AddOpened(item.doc); err != nil {
-				state.notice = "Session import failed: " + err.Error()
-				return
+				return fmt.Errorf("Session import failed: %w", err)
 			}
 		}
 		state.paneOwner[item.doc] = item.pane
@@ -428,8 +531,7 @@ func (state *model) loadNPPSession() {
 			state.configureCode(item.doc)
 		}
 		if err := state.applyFoldHeaders(item.doc, item.file.Folds); err != nil {
-			state.notice = "Session fold unavailable: " + err.Error()
-			return
+			return fmt.Errorf("Session fold unavailable: %w", err)
 		}
 		// A shared document has one editor selection. Restore it from the active view.
 		if item.pane == stored.ActiveView || !activeViewFiles[item.doc] {
@@ -465,8 +567,8 @@ func (state *model) loadNPPSession() {
 		state.space.Select(index)
 	}
 	if err := state.applyNPPFolders(folders, selectedFolder); err != nil {
-		state.notice = "Session folders partially loaded: " + err.Error()
-		return
+		return fmt.Errorf("Session folders partially loaded: %w", err)
 	}
 	state.notice = fmt.Sprintf("Loaded %d session file(s), %d folder(s)", len(preparedByPath), len(folders))
+	return nil
 }

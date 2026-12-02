@@ -36,7 +36,16 @@ func (state *model) savePreferences() error {
 		state.notice = "Settings not saved: storage unavailable"
 		return errors.New("settings storage unavailable")
 	}
-	stored := preferences.State{
+	stored := state.currentPreferences()
+	if err := preferences.Save(state.preferencesPath, stored); err != nil {
+		state.notice = "Settings not saved: " + err.Error()
+		return err
+	}
+	return nil
+}
+
+func (state *model) currentPreferences() preferences.State {
+	return preferences.State{
 		Language: state.language, UITextSize: state.uiTextSize, ShowTabNumbers: state.showTabNumbers, AutoCheckUpdates: state.autoCheckUpdates, AutoUpdate: state.autoUpdate, UpdateChannel: state.updateChannel,
 		Styles:   state.styles,
 		Theme:    state.themeChoice,
@@ -51,9 +60,4 @@ func (state *model) savePreferences() error {
 		Print:             state.printSettings,
 		WebSearch:         state.webSearch,
 	}
-	if err := preferences.Save(state.preferencesPath, stored); err != nil {
-		state.notice = "Settings not saved: " + err.Error()
-		return err
-	}
-	return nil
 }

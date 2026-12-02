@@ -365,6 +365,7 @@ type lightweightPlainCacheEntry struct {
 type model struct {
 	m5                            *m5Dialog
 	batchConvert                  *batchConvertDialog
+	nppImport                     *nppImportDialog
 	commandPalette                *commandPalette
 	editorContext                 editorContextMenu
 	toast                         toastState

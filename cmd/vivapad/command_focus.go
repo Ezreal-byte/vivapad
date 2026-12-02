@@ -15,7 +15,7 @@ func (state *model) editorDialogOpen() bool {
 }
 
 func (state *model) otherDialogOpen() bool {
-	return state.mapper != nil || state.m5 != nil || state.batchConvert != nil || state.saveSessionOptionsOpen || state.columnDialogOpen ||
+	return state.mapper != nil || state.m5 != nil || state.batchConvert != nil || state.nppImport != nil || state.saveSessionOptionsOpen || state.columnDialogOpen ||
 		state.preferencesOpen || state.runDialogOpen || state.summaryOpen || state.helpMode != noHelp || state.webSearchOpen || state.windowsDialogOpen ||
 		state.macroSaveOpen || state.macroRunOpen || state.hashDialogOpen || state.dateTimeDialogOpen ||
 		state.renameDoc != nil || state.renamePlan != nil || state.pendingTrash != nil ||

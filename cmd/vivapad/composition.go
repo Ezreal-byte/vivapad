@@ -115,6 +115,9 @@ func (state *model) resolveTextInput(context app.TextInputContext) *app.TextInpu
 		}
 		return nil
 	}
+	if dialog := state.nppImport; dialog != nil {
+		return dialog.textInput(context.ID)
+	}
 	if dialog := state.batchConvert; dialog != nil {
 		return dialog.textInput(context.ID)
 	}

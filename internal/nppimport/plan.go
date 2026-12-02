@@ -138,10 +138,12 @@ const (
 // target data. Save methods receive fully merged collections, not replacements
 // containing just the imported additions.
 type Existing struct {
-	UDLs        []syntax.UDL
-	Shortcuts   map[string]shortcuts.Chord
-	Macros      []macro.Named
-	RunCommands []runcommand.Named
+	// ShortcutCatalog includes application and user-defined commands. Defaults remain authoritative.
+	ShortcutCatalog []shortcuts.Command
+	UDLs            []syntax.UDL
+	Shortcuts       map[string]shortcuts.Chord
+	Macros          []macro.Named
+	RunCommands     []runcommand.Named
 }
 
 type ApplyOptions struct {

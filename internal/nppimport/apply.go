@@ -69,7 +69,7 @@ func prepare(p *Plan, w Writer, opts ApplyOptions, result *ApplyResult) ([]write
 		steps = append(steps, writeStep{UDL, func() error { return w.SaveUDLs(udls) }})
 	}
 	if len(p.Shortcuts) > 0 {
-		bindings, err := mergeShortcuts(opts.Existing.Shortcuts, p.Shortcuts, opts.Conflict, result)
+		bindings, err := mergeShortcuts(opts.Existing.Shortcuts, p.Shortcuts, opts.Conflict, result, opts.Existing.ShortcutCatalog)
 		if err != nil {
 			return nil, err
 		}
@@ -298,7 +298,8 @@ func mergeNamed[T any](existing, incoming []T, name func(T) string, rename func(
 				resolution(r, kind, name(item), Skipped, "existing name retained")
 				continue
 			case ConflictOverwrite:
-				merged[index] = item
+				// Dynamic macro/Run shortcut IDs include the case-sensitive name.
+				merged[index] = rename(item, name(merged[index]))
 				resolution(r, kind, name(item), Degraded, "existing item overwritten")
 				continue
 			case ConflictRename:
@@ -327,13 +328,13 @@ func mergeNamed[T any](existing, incoming []T, name func(T) string, rename func(
 	return merged
 }
 
-func mergeShortcuts(existing map[string]shortcuts.Chord, incoming []ShortcutOverride, policy ConflictPolicy, r *ApplyResult) (map[string]shortcuts.Chord, error) {
+func mergeShortcuts(existing map[string]shortcuts.Chord, incoming []ShortcutOverride, policy ConflictPolicy, r *ApplyResult, extra ...[]shortcuts.Command) (map[string]shortcuts.Chord, error) {
 	merged := maps.Clone(existing)
 	if merged == nil {
 		merged = map[string]shortcuts.Chord{}
 	}
 	catalog := map[string]shortcuts.Command{}
-	for _, c := range shortcuts.Defaults() {
+	for _, c := range importShortcutCatalog(extra...) {
 		catalog[c.ID] = c
 	}
 	for id, chord := range merged {
@@ -342,7 +343,7 @@ func mergeShortcuts(existing map[string]shortcuts.Chord, incoming []ShortcutOver
 			return nil, fmt.Errorf("invalid existing shortcut %q", id)
 		}
 	}
-	if _, err := effectiveBindings(merged); err != nil {
+	if _, err := effectiveBindings(merged, extra...); err != nil {
 		return nil, err
 	}
 	for _, item := range incoming {
@@ -354,7 +355,7 @@ func mergeShortcuts(existing map[string]shortcuts.Chord, incoming []ShortcutOver
 			resolution(r, Shortcut, item.CommandID, Skipped, "existing override retained; command IDs cannot be renamed")
 			continue
 		}
-		keys, err := effectiveBindings(merged)
+		keys, err := effectiveBindings(merged, extra...)
 		if err != nil {
 			return nil, err
 		}
@@ -381,18 +382,18 @@ func mergeShortcuts(existing map[string]shortcuts.Chord, incoming []ShortcutOver
 		}
 		merged[item.CommandID] = item.Chord
 	}
-	if _, err := effectiveBindings(merged); err != nil {
+	if _, err := effectiveBindings(merged, extra...); err != nil {
 		return nil, err
 	}
 	return merged, nil
 }
 
-func effectiveBindings(overrides map[string]shortcuts.Chord) (map[shortcuts.Chord]string, error) {
+func effectiveBindings(overrides map[string]shortcuts.Chord, extra ...[]shortcuts.Command) (map[shortcuts.Chord]string, error) {
 	keys := map[shortcuts.Chord]string{}
 	// Match Registry.index: required defaults/overrides first, optional defaults
 	// only claim keys still available. Compare Control and Primary physically.
 	for _, optional := range []bool{false, true} {
-		for _, c := range shortcuts.Defaults() {
+		for _, c := range importShortcutCatalog(extra...) {
 			binding, override := overrides[c.ID]
 			if (c.OptionalDefault && !override) != optional {
 				continue
@@ -423,4 +424,22 @@ func effectiveBindings(overrides map[string]shortcuts.Chord) (map[shortcuts.Chor
 		}
 	}
 	return keys, nil
+}
+
+// Static defaults cannot be replaced by application catalog metadata.
+func importShortcutCatalog(extra ...[]shortcuts.Command) []shortcuts.Command {
+	catalog := shortcuts.Defaults()
+	seen := map[string]bool{}
+	for _, command := range catalog {
+		seen[command.ID] = true
+	}
+	for _, group := range extra {
+		for _, command := range group {
+			if !seen[command.ID] {
+				catalog = append(catalog, command)
+				seen[command.ID] = true
+			}
+		}
+	}
+	return catalog
 }

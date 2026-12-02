@@ -992,6 +992,8 @@ func (state *model) command(command string) {
 		doc.SetLineEnding(document.CR)
 	case "EOL Conversion":
 		state.menuOpen, state.eolMenuOpen = 1, true
+	case nppImportCommand:
+		state.openNPPImportDialog()
 	case batchConvertCommand:
 		state.openBatchConvertDialog()
 	case "UTF-8":

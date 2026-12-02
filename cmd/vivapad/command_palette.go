@@ -48,6 +48,7 @@ var paletteCommands = [...]struct{ command, english, chinese string }{
 	{"Go to Line...", "Go to Line", "跳转到行"},
 	{"Playback Macro", "Playback Macro", "回放宏"},
 	{shortcuts.QuickSwitcher, "Quick File Switcher", "快速切换文件"},
+	{nppImportCommand, "Import from Notepad++", "从 Notepad++ 导入"},
 }
 
 type paletteEntry struct {
