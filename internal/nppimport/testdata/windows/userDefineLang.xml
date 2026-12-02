@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic configuration, no real user information. -->
+<NotepadPlus>
+  <UserLang name="示例语言" ext="demo .演示" udlVersion="2.1">
+    <Settings><Global caseIgnored="no"/><Prefix Keywords1="no"/></Settings>
+    <KeywordLists>
+      <Keywords name="Comments">00// 01 02 03/* 04*/</Keywords>
+      <Keywords name="Keywords1">开始 结束 if else</Keywords>
+      <Keywords name="Keywords8">return</Keywords>
+      <Keywords name="Delimiters">00&quot; 01\ 02&quot; 03' 04\ 05' 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20 21 22 23</Keywords>
+      <Keywords name="Numbers, prefix1">0x</Keywords>
+      <Keywords name="Operators1">+ - *</Keywords>
+      <Keywords name="Folders in code1, open">begin</Keywords>
+    </KeywordLists>
+  </UserLang>
+</NotepadPlus>

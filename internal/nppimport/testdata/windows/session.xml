@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<NotepadPlus><Session activeView="1">
+  <mainView activeIndex="0"><File filename="C:\Synthetic\demo.txt" encoding="65001" startPos="1" endPos="4" userReadOnly="yes"><Mark line="2"/><Fold line="3"/></File></mainView>
+  <subView activeIndex="0"><File filename="D:\Synthetic\other.txt" encoding="-1" tabPinned="yes"/></subView>
+  <FileBrowser latestSelectedItem="C:\Synthetic\demo.txt"><root foldername="C:\Synthetic"><expanded path="C:\Synthetic\nested"/></root></FileBrowser>
+</Session></NotepadPlus>

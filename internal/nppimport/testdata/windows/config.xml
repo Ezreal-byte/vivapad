@@ -1,0 +1,6 @@
+<NotepadPlus><GUIConfigs>
+  <GUIConfig name="Wrap">yes</GUIConfig>
+  <GUIConfig name="TabSettings" size="4" replaceBySpace="yes"/>
+  <GUIConfig name="Margins" lineNumber="yes"/>
+  <GUIConfig name="NewDocDefaultSettings" format="0" encoding="4"/>
+</GUIConfigs></NotepadPlus>

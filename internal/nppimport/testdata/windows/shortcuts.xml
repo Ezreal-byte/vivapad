@@ -1,0 +1,19 @@
+<NotepadPlus>
+  <InternalCommands>
+    <Command name="Save" Ctrl="yes" Alt="no" Shift="no" Key="83"/>
+    <Command name="Replace" Ctrl="yes" Key="70"/>
+    <Command name="Plugin: Synthetic" Ctrl="yes" Key="74"/>
+  </InternalCommands>
+  <Macros>
+    <Macro name="问候" Ctrl="yes" Alt="no" Shift="yes" Key="49">
+      <Action type="1" message="2170" wParam="0" lParam="0" sParam="你好"/>
+      <Action type="0" message="2329" wParam="0" lParam="0" sParam=""/>
+      <Action type="0" message="2404" wParam="0" lParam="0" sParam=""/>
+    </Macro>
+    <Macro name="Unsupported search" Key="0"><Action type="3" message="1700" wParam="0" lParam="0" sParam="sample"/></Macro>
+  </Macros>
+  <UserDefinedCommands>
+    <Command name="Inspect" Key="0">inspector "$(FULL_CURRENT_PATH)" "$(CURRENT_WORD)" $(CURRENT_LINE)</Command>
+    <Command name="Unknown variable" Key="0">tool $(SYNTHETIC_UNKNOWN)</Command>
+  </UserDefinedCommands>
+</NotepadPlus>

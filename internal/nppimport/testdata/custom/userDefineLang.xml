@@ -1,0 +1,8 @@
+<NotepadPlus><UserLang name="Custom" ext="custom" udlVersion="2.1">
+  <Settings><Global caseIgnored="yes" forcePureLC="1"/><Prefix Keywords1="yes"/></Settings>
+  <KeywordLists>
+    <Keywords name="Comments">00# 01\ 02((EOL)) 03/* 04*/</Keywords>
+    <Keywords name="Keywords1">when then</Keywords>
+    <Keywords name="Delimiters">00[ 01 02] 03&quot; 04! 05&quot;</Keywords>
+  </KeywordLists>
+</UserLang></NotepadPlus>

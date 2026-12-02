@@ -1,0 +1,9 @@
+<NotepadPlus><InternalCommands>
+  <Command name="Go To" Ctrl="yes" Key="71"/>
+  <Command name="Duplicate Line" Ctrl="yes" Key="68"/>
+  <Command name="Comment" Ctrl="yes" Key="191"/>
+</InternalCommands><Macros><Macro name="Backspace" Key="0">
+  <Action type="0" message="2326" wParam="0" lParam="0" sParam=""/>
+</Macro></Macros><UserDefinedCommands>
+  <Command name="Metadata" Key="0">metadata "$(CURRENT_DIRECTORY)" "$(FILE_NAME)" "$(NAME_PART)" "$(EXT_PART)"</Command>
+</UserDefinedCommands></NotepadPlus>

@@ -1,0 +1,5 @@
+<!-- A compact, older-style synthetic configuration. -->
+<NotepadPlus><GUIConfigs>
+  <GUIConfig name="ScintillaPrimaryView" Wrap="no" lineWrapMethod="aligned" lineNumberMargin="show"/>
+  <GUIConfig name="TabSetting" size="8" replaceBySpace="no"/>
+</GUIConfigs></NotepadPlus>

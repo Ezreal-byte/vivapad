@@ -1,0 +1,8 @@
+<NotepadPlus><LexerStyles><LexerType name="cpp">
+  <WordsStyle name="INSTRUCTION WORD" fgColor="123456"/>
+  <WordsStyle name="STRING" fgColor="AA5500"/>
+  <WordsStyle name="COMMENT LINE" fgColor="008833"/>
+  <WordsStyle name="NUMBER" fgColor="663399"/>
+</LexerType></LexerStyles><GlobalStyles>
+  <WidgetStyle name="Default Style" fgColor="112233" bgColor="F0E0D0"/>
+</GlobalStyles></NotepadPlus>

@@ -1,0 +1,10 @@
+<NotepadPlus><LexerStyles><LexerType name="synthetic">
+  <WordsStyle name="KEYWORDS" fgColor="FF4400" bgColor="222222"/>
+  <WordsStyle name="STRING" fgColor="00FF55"/>
+  <WordsStyle name="COMMENT" fgColor="888888"/>
+  <WordsStyle name="NUMBER" fgColor="5544AA"/>
+  <WordsStyle name="FUNCTION" fgColor="4477DD"/>
+  <WordsStyle name="UNKNOWN TOKEN" fgColor="FFFFFF"/>
+</LexerType></LexerStyles><GlobalStyles>
+  <WidgetStyle name="Default Style" fgColor="EEEEEE" bgColor="222222"/>
+</GlobalStyles></NotepadPlus>
