@@ -50,6 +50,13 @@ type Overlay struct {
 	state, serial, savedState uint64
 	savedLen                  int64
 	savedDigest               []byte
+	// baseline samples the base content (size plus head and tail hashes) when
+	// the overlay is created or rebased. Timestamps alone cannot prove a file is
+	// unchanged on file systems with coarse granularity, so Save also compares
+	// the path's current content sample with it. baselineErr set means no
+	// baseline exists and Save must refuse rather than skip the check.
+	baseline    baselineSample
+	baselineErr error
 }
 
 func NewOverlay(base *File) *Overlay {
@@ -58,6 +65,7 @@ func NewOverlay(base *File) *Overlay {
 		base.mu.RLock()
 		o.info, o.revision = base.info, base.progress.Revision
 		base.mu.RUnlock()
+		o.baseline, o.baselineErr = sampleBaseHandle(base)
 		if o.info.Size() > 0 {
 			o.pieces = []piece{{length: o.info.Size()}}
 			o.ends = []int64{o.info.Size()}

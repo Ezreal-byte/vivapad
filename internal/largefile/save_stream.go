@@ -56,7 +56,12 @@ func (o *Overlay) Save(ctx context.Context) error {
 		return fmt.Errorf("%w: %v", ErrChanged, err)
 	}
 	verify := func() error {
-		return file.verifyReplaceSource(ctx, o.info, o.revision, resolved, stamp)
+		if err := file.verifyReplaceSource(ctx, o.info, o.revision, resolved, stamp); err != nil {
+			return err
+		}
+		// Timestamps can be equal after an external rewrite on coarse-timestamp
+		// file systems, so also compare the sampled content with the baseline.
+		return o.verifyBaseContentLocked()
 	}
 	if err := verify(); err != nil {
 		return err
@@ -186,6 +191,7 @@ func (o *Overlay) Rebase(newBase *File) error {
 		return err
 	}
 	o.base, o.info, o.revision = next.base, next.info, next.revision
+	o.baseline, o.baselineErr = next.baseline, next.baselineErr
 	o.pieces, o.ends = next.pieces, next.ends
 	o.added, o.history, o.cursor = nil, nil, 0
 	o.state, o.serial, o.savedState = 0, 0, 0
