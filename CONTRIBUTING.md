@@ -55,3 +55,31 @@ GOWORK=off go tool viva package --target linux --arch amd64 --format deb,tar.gz 
 ## 本地私有文件红线
 
 严禁将 `docs/`、`specs/`、`plans/`、`screenshots/`、`captures/`、`plan*.md`、`spec*.md` 提交至 Git 或上传至 Issue/PR 附件。`tools/github/check-public-files.cjs` 会在提交前与 CI 中强制拦截。
+
+## Update signing key custody and rotation
+
+Keep the backup Ed25519 signing key offline and at least two offline copies of
+each private key in separate locations. Never commit or print private keys;
+only the active private key belongs in the channel's CI signing secret. Configure
+`VIVAPAD_UPDATE_PUBLIC_KEY` and `VIVAPAD_BETA_UPDATE_PUBLIC_KEY` independently as
+comma-separated public keys, primary first. A single public key still works.
+Before rotating, ship both old and new public keys in a release signed by the old
+key. Allow users to upgrade before switching the signing secret to the new key;
+retain the old public key while older releases still need it.
+
+## Viva dependency
+
+`go.mod` requires `github.com/vivaui/viva v0.6.9` and replaces it with
+`github.com/caichangqing1120/viva v0.6.1-0.20261127095051-9295ef07d6c4`.
+This pins the tested fork while preserving upstream imports. Local VivaPad
+commits `df3581a` and `42dd739` record clipboard/portability and GTK/Fcitx fixes;
+`2035bc2` records synchronization through upstream `0ec90b26`.
+TODO: verify fork commit `9295ef07d6c4`, upstream commit `0ec90b26`, and the
+remaining fork-only patches in their owning repositories; those commit objects
+are absent from this repository, so their ancestry and upstream status are unverified.
+
+Batch fork synchronization at authorized milestone boundaries, review the
+remaining patches, and pin the verified snapshot in `go.mod`/`go.sum`. Adopt an
+official upstream tag and remove `replace` only after it contains all required
+fixes; run native Windows, Linux and macOS tests and desktop package builds for
+either change. TODO: identify the first upstream tag containing all required fixes.

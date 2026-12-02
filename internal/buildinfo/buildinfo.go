@@ -15,6 +15,8 @@ var (
 	BetaPublicKey = ""
 )
 
+// UpdateSource returns a feed URL and comma-separated Ed25519 public keys,
+// with the primary key first and optional backup keys after it.
 func UpdateSource(channel string) (string, string) {
 	if Channel != "beta" && Channel != "stable" {
 		return "", ""

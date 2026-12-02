@@ -78,16 +78,27 @@ func NewForChannel(configDir, current, installedChannel, channel, feedURL, publi
 	if channel != "stable" && channel != "beta" {
 		return nil, ErrNotConfigured
 	}
-	key, err := update.ParsePublicKey(publicKey)
-	if err != nil {
-		return nil, err
+	var keys []ed25519.PublicKey
+	for _, encoded := range strings.Split(publicKey, ",") {
+		encoded = strings.TrimSpace(encoded)
+		if encoded == "" {
+			continue
+		}
+		key, err := update.ParsePublicKey(encoded)
+		if err != nil {
+			return nil, err
+		}
+		keys = append(keys, key)
+	}
+	if len(keys) == 0 {
+		return nil, ErrNotConfigured
 	}
 	crossChannel := installedChannel != channel
 	compareVersion := current
 	if crossChannel {
 		compareVersion = "0.0.0"
 	}
-	client, err := update.New(update.Config{FeedURL: feedURL, PublicKeys: []ed25519.PublicKey{key}, App: AppID, Channel: channel, Current: compareVersion, HTTP: httpClient})
+	client, err := update.New(update.Config{FeedURL: feedURL, PublicKeys: keys, App: AppID, Channel: channel, Current: compareVersion, HTTP: httpClient})
 	if err != nil {
 		return nil, err
 	}

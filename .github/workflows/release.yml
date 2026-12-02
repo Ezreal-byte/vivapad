@@ -92,8 +92,23 @@ jobs:
           BETA_PUBLIC_KEY: ${{ vars.VIVAPAD_BETA_UPDATE_PUBLIC_KEY }}
         run: |
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          [[ "$PUBLIC_KEY" =~ ^[A-Za-z0-9+/]{43}=?$ || "$PUBLIC_KEY" =~ ^[A-Fa-f0-9]{64}$ ]]
-          [[ "$BETA_PUBLIC_KEY" =~ ^[A-Za-z0-9+/]{43}=?$ || "$BETA_PUBLIC_KEY" =~ ^[A-Fa-f0-9]{64}$ ]]
+          validate_public_keys() {
+            local encoded normalized=''
+            local -a keys
+            [[ "$1" != *$'\n'* ]] || return 1
+            IFS=',' read -r -a keys <<< "$1"
+            for encoded in "${keys[@]}"; do
+              encoded="${encoded#"${encoded%%[![:space:]]*}"}"
+              encoded="${encoded%"${encoded##*[![:space:]]}"}"
+              [[ -n "$encoded" ]] || continue
+              [[ "$encoded" =~ ^[A-Za-z0-9+/]{43}=?$ || "$encoded" =~ ^[A-Fa-f0-9]{64}$ ]] || return 1
+              normalized="${normalized:+$normalized,}$encoded"
+            done
+            [[ -n "$normalized" ]] || return 1
+            printf '%s' "$normalized"
+          }
+          PUBLIC_KEY=$(validate_public_keys "$PUBLIC_KEY")
+          BETA_PUBLIC_KEY=$(validate_public_keys "$BETA_PUBLIC_KEY")
           release_version=${RELEASE_TAG#v}
           feed_url="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/latest.json"
           mkdir -p build/release/config/assets build/release/packages
