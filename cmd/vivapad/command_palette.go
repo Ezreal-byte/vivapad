@@ -50,6 +50,7 @@ var paletteCommands = [...]struct{ command, english, chinese string }{
 	{shortcuts.QuickSwitcher, "Quick File Switcher", "快速切换文件"},
 	{nppImportCommand, "Import from Notepad++", "从 Notepad++ 导入"},
 	{hexViewCommand, "Hex View", "Hex 视图"},
+	{enableLargeEditCommand, "Enable Large File Editing", "启用大文件编辑"},
 }
 
 type paletteEntry struct {
@@ -86,6 +87,9 @@ func (state *model) openCommandPalette(mode string, returnFocus gfx.ID) {
 	state.commandPalette = palette
 	if mode == shortcuts.CommandPalette {
 		for _, command := range paletteCommands {
+			if command.command == enableLargeEditCommand && !state.canEnableOverlay(state.space.Current()) {
+				continue
+			}
 			palette.entries = append(palette.entries, paletteEntry{command: command.command,
 				label: state.tr(command.english, command.chinese), alternate: state.tr(command.chinese, command.english)})
 		}

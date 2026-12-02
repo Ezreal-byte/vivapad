@@ -774,6 +774,9 @@ func (doc *Document) ReplaceCurrentWith(query, replacement string, options Searc
 }
 
 func (doc *Document) ReplaceCurrentWithEdit(query, replacement string, options SearchOptions) (bool, ReplacementEdit, error) {
+	if doc.large != nil {
+		return false, ReplacementEdit{}, ErrLargeFileReadOnly
+	}
 	if err := doc.checkDocumentSearch(query, options); err != nil {
 		return false, ReplacementEdit{}, err
 	}
@@ -845,6 +848,9 @@ func (doc *Document) ReplaceAllInSelectionWithEdits(query, replacement string, o
 }
 
 func (doc *Document) replaceAllWithEdits(query, replacement string, options SearchOptions, inSelection bool) (int, []ReplacementEdit, error) {
+	if doc.large != nil {
+		return 0, nil, ErrLargeFileReadOnly
+	}
 	if err := doc.checkDocumentSearch(query, options); err != nil {
 		return 0, nil, err
 	}

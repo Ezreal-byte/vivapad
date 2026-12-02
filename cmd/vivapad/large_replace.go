@@ -37,6 +37,9 @@ type largeReplaceReply struct {
 }
 
 func (state *model) largeReplaceWritable(doc *document.Document) (bool, error) {
+	if doc.OverlayEditing() {
+		return false, document.ErrLargeFileReadOnly
+	}
 	if state.readOnly[doc] || state.monitors[doc] != nil {
 		return false, nil
 	}
@@ -49,6 +52,10 @@ func (state *model) prepareLargeReplace(one bool) {
 		return
 	}
 	doc := state.space.Current()
+	if doc.OverlayEditing() {
+		state.notice = document.ErrLargeFileReadOnly.Error()
+		return
+	}
 	if doc.LargeFile() == nil {
 		return
 	}
@@ -76,7 +83,7 @@ func (state *model) prepareLargeReplace(one bool) {
 			}
 			continue
 		}
-		if opened.Dirty() || state.readOnly[opened] || state.monitors[opened] != nil {
+		if opened.OverlayEditing() || opened.Dirty() || state.readOnly[opened] || state.monitors[opened] != nil {
 			state.notice = "Save modified tabs and turn off read-only or monitoring before replacing this file"
 			return
 		}
@@ -135,7 +142,7 @@ func (state *model) startLargeReplaceApply() {
 			return
 		}
 		opened := state.space.Documents[index]
-		if opened.Path != request.doc.Path || opened.Dirty() || state.readOnly[opened] || state.monitors[opened] != nil {
+		if opened.Path != request.doc.Path || opened.OverlayEditing() || opened.Dirty() || state.readOnly[opened] || state.monitors[opened] != nil {
 			state.notice = "File state changed; cancel and try again"
 			return
 		}

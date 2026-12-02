@@ -10,6 +10,9 @@ import (
 )
 
 func (state *model) closeTab(index int) {
+	if state.overlayModal() {
+		return
+	}
 	closed := state.space.Documents[index]
 	if state.space.IsSoleBlankUntitled() && !state.isPinned(closed) {
 		return

@@ -58,6 +58,9 @@ func newConfig(state *model) app.Config {
 		return input
 	}
 	config.OnPointer = func(event gfx.PointerEvent) gfx.EventResult {
+		if state.overlayModal() {
+			return gfx.EventResult{}
+		}
 		if state.hexView != nil {
 			return state.hexPointer(event)
 		}
@@ -203,6 +206,9 @@ func newConfig(state *model) app.Config {
 		return state.codeEditor().Pointer(event)
 	}
 	config.OnScroll = func(event gfx.ScrollEvent) gfx.EventResult {
+		if state.overlayModal() {
+			return gfx.EventResult{Handled: true}
+		}
 		if state.hexView != nil {
 			return state.hexScroll(event)
 		}
@@ -457,6 +463,9 @@ func newConfig(state *model) app.Config {
 		return result
 	}
 	config.OnFileDrop = func(event gfx.FileDropEvent) gfx.EventResult {
+		if state.overlayModal() {
+			return gfx.EventResult{}
+		}
 		if state.hexView != nil || state.mapper != nil || state.m5 != nil || state.batchConvert != nil || state.nppImport != nil || state.commandPalette != nil {
 			return gfx.EventResult{}
 		}
@@ -478,6 +487,9 @@ func newConfig(state *model) app.Config {
 		return gfx.EventResult{Handled: true, Repaint: event.Phase == gfx.FileDropDrop}
 	}
 	config.OnShortcut = func(event gfx.KeyEvent) gfx.EventResult {
+		if state.overlayModal() {
+			return gfx.EventResult{Handled: true}
+		}
 		if state.hexView != nil {
 			return state.hexKey(event, true)
 		}
@@ -596,6 +608,9 @@ func newConfig(state *model) app.Config {
 		return state.dispatchShortcut(event)
 	}
 	config.OnKey = func(event gfx.KeyEvent) gfx.EventResult {
+		if state.overlayModal() {
+			return gfx.EventResult{Handled: true}
+		}
 		if state.hexView != nil {
 			return state.hexKey(event, false)
 		}
@@ -1184,6 +1199,11 @@ func newConfig(state *model) app.Config {
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	config.OnCloseRequest = func(allow func()) {
+		if state.overlayModal() {
+			state.notice = state.tr("Finish or cancel the large-file operation before closing", "请先完成或取消大文件操作，再关闭窗口")
+			state.invalidator.Invalidate()
+			return
+		}
 		if state.hexView != nil {
 			state.closeHexView()
 			state.invalidator.Invalidate()
@@ -1276,6 +1296,10 @@ func newConfig(state *model) app.Config {
 		state.continueWindowClose(allow)
 	}
 	config.OnWake = func() {
+		state.consumeOverlaySave()
+		if state.overlayModal() {
+			return
+		}
 		state.consumeHexSearch()
 		state.consumeNPPImportJob()
 		// Keep the target snapshot stable until its writes and UI handoff complete.
@@ -1297,6 +1321,16 @@ func newConfig(state *model) app.Config {
 		state.consumeUpdate()
 	}
 	config.OnClosed = func() {
+		closingSave := state.largeSave
+		state.largeSave, state.overlayEnableDoc = nil, nil
+		if closingSave != nil {
+			closingSave.cancel()
+			go func() {
+				<-closingSave.done
+				_ = closingSave.doc.FinishOverlaySave(closingSave.work)
+				_ = closingSave.doc.Close()
+			}()
+		}
 		if state.hexView != nil {
 			state.hexView.dispose()
 			state.hexView = nil
@@ -1333,6 +1367,9 @@ func newConfig(state *model) app.Config {
 		clear(state.externalBindings)
 		clear(state.externalChanges)
 		for _, doc := range state.space.Documents {
+			if closingSave != nil && closingSave.doc == doc {
+				continue
+			}
 			_ = doc.Close()
 		}
 		if state.recoveryWriter != nil {

@@ -10,11 +10,17 @@ import (
 )
 
 func (state *model) finishClose(discard bool) {
+	if state.largeSave != nil {
+		return
+	}
 	index := state.pendingClose
 	if index < 0 {
 		return
 	}
 	if !discard && !state.save(index, false) {
+		if job := state.largeSave; job != nil && job.doc == state.space.Documents[index] {
+			job.closeAfter = true
+		}
 		return
 	}
 	closed := state.space.Documents[index]

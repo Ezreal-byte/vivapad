@@ -286,7 +286,7 @@ func (state *model) closeUpdates() {
 
 func (state *model) requestUpdateInstall() {
 	panel := &state.updates
-	if panel.prepared == nil || panel.engine == nil || state.closeWindow == nil || state.pendingClose >= 0 || panel.restarting {
+	if panel.prepared == nil || panel.engine == nil || state.closeWindow == nil || state.pendingClose >= 0 || panel.restarting || state.overlayModal() {
 		return
 	}
 	if panel.downgrade && !panel.downgradeApproved {

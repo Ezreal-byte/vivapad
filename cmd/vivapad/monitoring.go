@@ -20,6 +20,10 @@ func (state *model) toggleMonitoring() {
 		state.notice = "Save the document before monitoring it"
 		return
 	}
+	if doc.OverlayEditing() {
+		state.notice = document.ErrLargeFileReadOnly.Error()
+		return
+	}
 	if doc.Dirty() {
 		state.notice = "Save changes before monitoring " + doc.Name
 		return

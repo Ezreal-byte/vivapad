@@ -24,6 +24,11 @@ type Document struct {
 	RTL         bool // View state shared by clones of this document.
 	lightweight bool
 	large       *largefile.File
+	overlay     *largefile.Overlay
+	overlaySave *OverlaySave
+	// A committed save whose reopened base could not be verified must retain
+	// the draft and keep close/reload gates armed until Rebase succeeds.
+	overlayRebasePending bool
 
 	saved         string
 	savedDisk     []byte
@@ -192,7 +197,10 @@ func readDecodedAt(absolute string, selected *Encoding, maxBytes int64) (decoded
 
 func (doc *Document) Dirty() bool {
 	if doc.large != nil {
-		return false
+		if doc.overlaySave != nil {
+			return doc.overlaySave.dirty
+		}
+		return doc.overlayRebasePending || doc.overlay != nil && doc.overlay.Dirty()
 	}
 	history := doc.syncFormatHistory()
 	return doc.recovered || doc.uniformEOL || !doc.Editor.AtSavePoint() || doc.Editor.String() != doc.saved || doc.newline != doc.savedNewline || doc.encoding != doc.savedEncoding || history != nil && doc.EOLSequence() != doc.savedEOL
@@ -279,7 +287,7 @@ func (doc *Document) SaveWithPermission(path string, authorize func(string, []by
 
 func (doc *Document) saveWithPermission(path string, write func(string, []byte) error, authorize func(string, []byte, []byte) error) error {
 	if doc.large != nil {
-		return ErrLargeFileReadOnly
+		return doc.saveOverlay(path)
 	}
 	if path == "" {
 		path = doc.Path

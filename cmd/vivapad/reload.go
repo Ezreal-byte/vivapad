@@ -54,6 +54,10 @@ func (state *model) reloadDocument(index int, discard bool) *document.Document {
 // consumer is stateful, so a second ChangeHistory call would sync again rather
 // than report the same lifecycle observation.
 func (state *model) reloadDocumentWithHistory(index int, discard bool) (*document.Document, error) {
+	if state.largeSave != nil {
+		state.notice = document.ErrOverlaySaveInProgress.Error()
+		return nil, nil
+	}
 	previous := state.space.Documents[index]
 	state.cancelDocumentComposition(previous)
 	var oldErr error

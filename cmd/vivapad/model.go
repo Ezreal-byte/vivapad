@@ -396,6 +396,8 @@ type model struct {
 	largeNoticeText               string
 	largeReplace                  *largeReplaceRequest
 	largeReplaceConfirmOpen       bool
+	overlayEnableDoc              *document.Document
+	largeSave                     *overlaySaveJob
 	largeResultRevision           uint64
 	space                         *workspace.Workspace
 	editors                       map[*document.Document]*components.CodeEditor

@@ -109,6 +109,9 @@ func (state *model) documentTextInput(pane int) *app.TextInput {
 // wrapper in newConfig reconciles ownership after it so a dialog or non-editor
 // target cancels a live document composition exactly once.
 func (state *model) resolveTextInput(context app.TextInputContext) *app.TextInput {
+	if state.overlayModal() {
+		return nil
+	}
 	if palette := state.commandPalette; palette != nil {
 		if context.ID == paletteInputID {
 			return &app.TextInput{Editor: palette.input}

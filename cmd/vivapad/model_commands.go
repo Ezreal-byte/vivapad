@@ -14,6 +14,9 @@ import (
 )
 
 func (state *model) command(command string) {
+	if state.overlayModal() {
+		return
+	}
 	if state.themeCommand(command) {
 		return
 	}
@@ -339,6 +342,8 @@ func (state *model) command(command string) {
 		state.menuOpen, state.charsetMenuOpen, state.charsetOffset = 0, true, 0
 	case "Save":
 		state.save(state.space.Active, false)
+	case enableLargeEditCommand:
+		state.requestOverlayEdit()
 	case "Save As...":
 		state.save(state.space.Active, true)
 	case "Save a Copy As...":
@@ -351,6 +356,9 @@ func (state *model) command(command string) {
 		state.requestEditorCommandFocus()
 		for index, openDocument := range state.space.Documents {
 			if openDocument.Dirty() && !state.save(index, false) {
+				if job := state.largeSave; job != nil {
+					job.saveAll = true
+				}
 				break
 			}
 		}

@@ -87,7 +87,11 @@ func (state *model) openFilesWithEncoding(encoding document.Encoding) {
 func (state *model) save(index int, saveAs bool) bool {
 	doc := state.space.Documents[index]
 	if doc.LargeFile() != nil {
-		state.notice = document.ErrLargeFileReadOnly.Error()
+		if saveAs || !doc.OverlayEditing() {
+			state.notice = document.ErrLargeFileReadOnly.Error()
+		} else {
+			state.startOverlaySave(doc)
+		}
 		return false
 	}
 	state.cancelFileCommandComposition(doc)

@@ -70,8 +70,11 @@ func (state *model) startLargeEnd(doc *document.Document, view *largeView, pane,
 	state.largeEnd = job
 	state.notice = "Calculating large-file line end..."
 	wake := state.invalidator.Invalidate
+	// Keep this worker bound to its original base if an overlay save swaps
+	// Document.large before the canceled worker gets scheduled.
+	file := doc.LargeFile()
 	go func() {
-		count, err := doc.LargeFile().CountRunesContext(ctx, start, end)
+		count, err := file.CountRunesContext(ctx, start, end)
 		job.reply <- largeEndReply{count: count, err: err}
 		wake()
 	}()
@@ -539,6 +542,10 @@ func (state *model) largeStatus(doc *document.Document) string {
 	if !progress.Done {
 		total = "?"
 	}
-	return fmt.Sprintf("Large File (Read-Only)   %.1f MiB   Lines indexed: %d / %s   Ln: %d  Col: %d",
-		float64(progress.Size)/(1<<20), progress.Lines, total, line, column)
+	mode := "Large File (Read-Only)"
+	if doc.OverlayEditing() {
+		mode = "Large File (Overlay Edit)"
+	}
+	return fmt.Sprintf("%s   %.1f MiB   Lines indexed: %d / %s   Ln: %d  Col: %d",
+		mode, float64(progress.Size)/(1<<20), progress.Lines, total, line, column)
 }

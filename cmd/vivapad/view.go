@@ -228,6 +228,7 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 	if state.pendingReload >= 0 {
 		state.paintReloadDialog(canvas, size)
 	}
+	state.paintOverlayDialog(canvas, size)
 	if state.renameDoc != nil || state.renamePlan != nil {
 		state.paintRenameDialog(canvas, size)
 	}
