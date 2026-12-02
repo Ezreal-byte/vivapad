@@ -287,9 +287,10 @@ func (b *Buffer) save(path string, expected os.FileInfo, mode os.FileMode) error
 	if err := verifyVersion(path, expected); err != nil {
 		return err
 	}
-	// On Windows os.Rename uses replacement semantics and returns sharing/access
-	// errors for occupied destinations. Never delete the destination first.
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	// Never delete the destination first. On Windows a plain os.Rename fails with
+	// "Access is denied" while any handle (the hex view's own Source) keeps the
+	// destination open, so replaceFile uses POSIX rename semantics there.
+	if err := replaceFile(tmp.Name(), path); err != nil {
 		return err
 	}
 	b.path, b.info, b.savedState, b.merge = path, info, b.state, false
