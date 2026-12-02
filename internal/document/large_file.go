@@ -17,6 +17,15 @@ var (
 	ErrOverlaySaveInProgress       = errors.New("large-file save is already in progress")
 )
 
+// OpenLarge opens a recovery base in large-file mode regardless of its size.
+func OpenLarge(path string) (*Document, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	return openLarge(absolute, nil)
+}
+
 func openLarge(path string, selected *Encoding) (*Document, error) {
 	if selected != nil {
 		return nil, fmt.Errorf("Large File (Read-Only): open without an explicit legacy encoding to use the UTF-8 viewer")
@@ -39,6 +48,12 @@ func (doc *Document) LargeFile() *largefile.File { return doc.large }
 // sparse line index or text.Editor. The application must first stop monitoring
 // and obtain confirmation; viewport editing is a separate integration step.
 func (doc *Document) EnableOverlayEdit() error {
+	return doc.EnableOverlayEditObserved(nil)
+}
+
+// EnableOverlayEditObserved publishes the editing facade only after setup has
+// secured recovery. A setup failure leaves the document in read-only mode.
+func (doc *Document) EnableOverlayEditObserved(setup func(*largefile.ObservedOverlay) error) error {
 	if doc.OverlaySaving() {
 		return ErrOverlaySaveInProgress
 	}
@@ -46,14 +61,20 @@ func (doc *Document) EnableOverlayEdit() error {
 		return ErrLargeFileReadOnly
 	}
 	if doc.overlay == nil {
-		doc.overlay = largefile.NewOverlay(doc.large)
+		observed := largefile.Observe(largefile.NewOverlay(doc.large))
+		if setup != nil {
+			if err := setup(observed); err != nil {
+				return err
+			}
+		}
+		doc.overlay = observed
 	}
 	return nil
 }
 
-func (doc *Document) Overlay() *largefile.Overlay { return doc.overlay }
-func (doc *Document) OverlayEditing() bool        { return doc.overlay != nil }
-func (doc *Document) OverlaySaving() bool         { return doc.overlaySave != nil }
+func (doc *Document) Overlay() *largefile.ObservedOverlay { return doc.overlay }
+func (doc *Document) OverlayEditing() bool                { return doc.overlay != nil }
+func (doc *Document) OverlaySaving() bool                 { return doc.overlaySave != nil }
 
 func (doc *Document) LargeContentLen() int64 {
 	if doc.overlaySave != nil {
@@ -75,7 +96,7 @@ func (doc *Document) LargeContentLen() int64 {
 // exclusive overlay lock. Callers must not edit the overlay until Finish.
 type OverlaySave struct {
 	doc     *Document
-	overlay *largefile.Overlay
+	overlay *largefile.ObservedOverlay
 	base    *largefile.File
 	next    *largefile.File
 	path    string
@@ -102,7 +123,7 @@ func (doc *Document) BeginOverlaySave() (*OverlaySave, error) {
 func (job *OverlaySave) Run(ctx context.Context) {
 	defer func() { job.done = true }()
 	if !job.written {
-		if job.err = job.overlay.Save(ctx); job.err != nil {
+		if job.err = job.overlay.Overlay.Save(ctx); job.err != nil {
 			return
 		}
 		job.written = true
@@ -129,6 +150,7 @@ func (doc *Document) FinishOverlaySave(job *OverlaySave) error {
 		return job.err
 	}
 	doc.large = job.next
+	doc.recovered = false
 	// Rebase verified the new handle's size, identity and digest and refreshed
 	// its info. Close the old base only after adoption, using the existing
 	// Windows commitReplacement implementation for open-handle replacement.

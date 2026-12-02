@@ -28,7 +28,7 @@ type overlaySaveJob struct {
 }
 
 func (state *model) overlayModal() bool {
-	return state.overlayEnableDoc != nil || state.largeSave != nil
+	return state.overlayEnableDoc != nil || state.largeSave != nil || len(state.largeRecovery) > 0
 }
 
 func (state *model) canEnableOverlay(doc *document.Document) bool {
@@ -54,8 +54,8 @@ func (state *model) confirmOverlayEdit() {
 		state.notice = document.ErrLargeFileReadOnly.Error()
 		return
 	}
-	if err := doc.EnableOverlayEdit(); err != nil {
-		state.notice = err.Error()
+	if err := state.enableOverlayJournal(doc); err != nil {
+		state.notice = state.tr("Cannot enable editing: recovery unavailable: ", "无法启用编辑：恢复不可用：") + err.Error()
 	} else {
 		state.notice = "Large File (Overlay Edit)"
 	}
@@ -92,6 +92,10 @@ func (state *model) startOverlaySave(doc *document.Document) {
 }
 
 func (state *model) cancelOverlayDialog() {
+	if len(state.largeRecovery) > 0 {
+		state.keepLargeRecovery()
+		return
+	}
 	state.overlayEnableDoc = nil
 	if job := state.largeSave; job != nil {
 		job.closeAfter, job.saveAll = false, false
@@ -151,6 +155,10 @@ func (state *model) consumeOverlaySave() {
 }
 
 func (state *model) paintOverlayDialog(canvas *gfx.Canvas, size gfx.Size) {
+	if len(state.largeRecovery) > 0 {
+		state.paintLargeRecovery(canvas, size)
+		return
+	}
 	if !state.overlayModal() {
 		return
 	}
@@ -168,7 +176,7 @@ func (state *model) paintOverlayDialog(canvas *gfx.Canvas, size gfx.Size) {
 	title := state.tr("Enable Large File Editing", "启用大文件编辑")
 	lines := []string{
 		state.tr("The overlay allows at most 64 MiB of added data (including undo).", "覆盖层最多容纳 64 MiB 新增数据（含撤销历史）。"),
-		state.tr("At the limit, use streaming replacement instead.", "超限后将提示改用流式替换。"),
+		state.tr("Edits are journaled for crash recovery (256 MiB max); the last few edits may be lost if the process is killed.", "修改会写入恢复日志（上限 256 MiB）；进程被强杀时最近几次修改可能丢失。"),
 		state.tr("Saving rewrites the entire file and clears undo history.", "保存会重写整个文件并清空撤销历史，无法撤销保存。"),
 		state.tr("External changes cause saving to be refused.", "文件在磁盘上被外部修改后，将拒绝保存。"),
 		state.tr("Viewport typing and IME are currently unavailable.", "暂未开放视口输入和输入法编辑。"),

@@ -1297,6 +1297,7 @@ func newConfig(state *model) app.Config {
 	}
 	config.OnWake = func() {
 		state.consumeOverlaySave()
+		state.observeOverlayJournalErrors()
 		if state.overlayModal() {
 			return
 		}
@@ -1321,6 +1322,7 @@ func newConfig(state *model) app.Config {
 		state.consumeUpdate()
 	}
 	config.OnClosed = func() {
+		state.shutdownOverlayJournals()
 		closingSave := state.largeSave
 		state.largeSave, state.overlayEnableDoc = nil, nil
 		if closingSave != nil {

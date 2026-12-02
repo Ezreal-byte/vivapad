@@ -83,13 +83,28 @@ func (o *ObservedOverlay) Save(ctx context.Context) error {
 	if err := o.Overlay.Save(ctx); err != nil {
 		return err
 	}
+	o.notifySaved()
+	return nil
+}
+
+// Rebase notifies only after the new committed base has been verified and all
+// engine locks are released. Document saves bypass facade Save and use this
+// boundary, avoiding premature journal retirement before base adoption.
+func (o *ObservedOverlay) Rebase(base *File) error {
+	if err := o.Overlay.Rebase(base); err != nil {
+		return err
+	}
+	o.notifySaved()
+	return nil
+}
+
+func (o *ObservedOverlay) notifySaved() {
 	o.observerMu.RLock()
 	saved := o.saved
 	o.observerMu.RUnlock()
 	if saved != nil {
 		saved()
 	}
-	return nil
 }
 
 // Fingerprint samples the actual caller-owned base handle, not edited bytes or

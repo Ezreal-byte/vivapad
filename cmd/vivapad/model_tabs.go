@@ -31,6 +31,9 @@ func (state *model) closeTab(index int) {
 }
 
 func (state *model) releaseDocument(doc *document.Document) {
+	if err := state.removeOverlayJournal(doc); err != nil {
+		state.notice = err.Error()
+	}
 	state.releaseExternalWatch(doc)
 	delete(state.udlHighlights, doc)
 	state.releaseDocumentComposition(doc)

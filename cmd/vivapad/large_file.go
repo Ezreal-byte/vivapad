@@ -545,6 +545,9 @@ func (state *model) largeStatus(doc *document.Document) string {
 	mode := "Large File (Read-Only)"
 	if doc.OverlayEditing() {
 		mode = "Large File (Overlay Edit)"
+		if j := state.overlayJournals[doc]; j != nil && j.failure() != nil {
+			mode += state.tr(" — Recovery unavailable", " — 恢复不可用")
+		}
 	}
 	return fmt.Sprintf("%s   %.1f MiB   Lines indexed: %d / %s   Ln: %d  Col: %d",
 		mode, float64(progress.Size)/(1<<20), progress.Lines, total, line, column)

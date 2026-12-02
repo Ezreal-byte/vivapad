@@ -28,6 +28,8 @@ func newStartupModel(paths []string, sessionPath string) *model {
 func newStartupModelMode(paths []string, sessionPath string, independent bool) *model {
 	state := newModel()
 	state.sessionPath = sessionPath
+	state.overlaySessionRequired = true
+	defer state.scanLargeRecovery()
 	state.independentWindow = independent
 	if sessionPath != "" {
 		state.udlPath = filepath.Join(filepath.Dir(sessionPath), "udl.json")
@@ -178,6 +180,10 @@ func defaultSessionPath() (string, error) {
 }
 
 func (state *model) persistSession() {
+	// Update discard approvals retire journals only when installation actually
+	// invokes quit. A failed installation leaves subscriptions and edits intact.
+
+	state.shutdownOverlayJournals(true)
 	state.closingAccepted = true
 	if state.independentWindow {
 		return

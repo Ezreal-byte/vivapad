@@ -29,6 +29,8 @@ type Writer struct {
 	size                  int64
 	failure               error
 	owner                 string
+	deferredHeader        []byte
+	basePath              string
 }
 
 func Open(path string, fp Fingerprint) (*Writer, error) {
@@ -40,39 +42,44 @@ func Open(path string, fp Fingerprint) (*Writer, error) {
 // Rebuild uses truncate after acquisition, never rename over open Windows
 // handles. A crash in the header write leaves an empty recoverable prefix.
 func OpenWithPolicy(path string, fp Fingerprint, policy SyncPolicy, every int) (*Writer, error) {
+	w, _, err := openWriter(path, fp, policy, every, "truncate")
+	return w, err
+}
+
+func openWriter(path string, fp Fingerprint, policy SyncPolicy, every int, mode string) (*Writer, *Recovered, error) {
 	if policy > OnClose || policy == EveryN && every <= 0 {
-		return nil, fmt.Errorf("invalid sync policy")
+		return nil, nil, fmt.Errorf("invalid sync policy")
 	}
 	if path == "" {
-		return nil, fmt.Errorf("empty overlay journal path")
+		return nil, nil, fmt.Errorf("empty overlay journal path")
 	}
 	path, err := filepath.Abs(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	header, err := encodeHeader(fp)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err = lockFile(lock); err != nil {
 		lock.Close()
-		return nil, err
+		return nil, nil, err
 	}
 	baseLockPath := LogPath(filepath.Dir(path), fp.Path) + ".lock"
 	var baseLock *os.File
-	fail := func(e error) (*Writer, error) {
+	fail := func(e error) (*Writer, *Recovered, error) {
 		if baseLock != nil {
 			baseLock.Close()
 		}
 		lock.Close()
-		return nil, e
+		return nil, nil, e
 	}
 	// Also lock the base key, so alternate log filenames in the caller's
 	// recovery directory cannot create competing writers for the same base.
@@ -97,19 +104,63 @@ func OpenWithPolicy(path string, fp Fingerprint, policy SyncPolicy, every int) (
 	if _, err = io.WriteString(lock, owner); err != nil {
 		return fail(err)
 	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+	var recovered *Recovered
+	if mode == "resume" {
+		actual, e := ReadHeader(path)
+		if e != nil {
+			return fail(e)
+		}
+		if actual != fp {
+			return fail(ErrBaseChanged)
+		}
+		recovered, err = Replay(path, fp)
+		if err != nil {
+			return fail(err)
+		}
+	}
+	if mode == "discard" {
+		actual, e := ReadHeader(path)
+		if e != nil && fp != (Fingerprint{}) {
+			return fail(e)
+		}
+		if e == nil && actual != fp {
+			return fail(ErrBaseChanged)
+		}
+		return &Writer{path: path, lock: lock, baseLock: baseLock, baseLockPath: baseLockPath, owner: owner, basePath: fp.Path}, nil, nil
+	}
+	flags := os.O_CREATE | os.O_TRUNC | os.O_WRONLY
+	if mode == "create" {
+		flags = os.O_CREATE | os.O_EXCL | os.O_WRONLY
+	}
+	if mode == "resume" {
+		flags = os.O_WRONLY
+	}
+	file, err := os.OpenFile(path, flags, 0600)
 	if err != nil {
 		return fail(err)
 	}
-	w := &Writer{path: path, file: file, lock: lock, buffer: bufio.NewWriterSize(file, 64<<10), policy: policy, every: every, owner: owner, baseLock: baseLock, baseLockPath: baseLockPath, size: int64(len(header))}
-	if _, err = w.buffer.Write(header); err == nil {
+	w := &Writer{path: path, file: file, lock: lock, buffer: bufio.NewWriterSize(file, 64<<10), policy: policy, every: every, owner: owner, baseLock: baseLock, baseLockPath: baseLockPath, size: int64(len(header)), basePath: fp.Path}
+	if mode == "resume" {
+		w.count = len(recovered.Records)
+		for _, rec := range recovered.Records {
+			w.size += int64(framePrefix + recordFixed + len(rec.Data))
+		}
+		// Only the invalid suffix is removed, under the exclusive lock. All valid
+		// frames stay in place, so a crash never destroys the recovered prefix.
+		if err = file.Truncate(w.size); err == nil {
+			_, err = file.Seek(w.size, io.SeekStart)
+		}
+		if err == nil {
+			err = file.Sync()
+		}
+	} else if _, err = w.buffer.Write(header); err == nil {
 		err = w.flush()
 	}
 	if err != nil {
 		file.Close()
 		return fail(err)
 	}
-	return w, nil
+	return w, recovered, nil
 }
 
 func (w *Writer) flush() error {
@@ -130,6 +181,28 @@ func (w *Writer) flush() error {
 func (w *Writer) Append(rec Record) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	return w.append(rec)
+}
+
+func (w *Writer) append(rec Record) error {
+	if w.file == nil && w.deferredHeader != nil {
+		file, err := os.OpenFile(w.path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			w.failure = err
+			return err
+		}
+		w.file = file
+		w.buffer = bufio.NewWriterSize(file, 64<<10)
+		_, err = w.buffer.Write(w.deferredHeader)
+		if err == nil {
+			err = w.flush()
+		}
+		w.deferredHeader = nil
+		if err != nil {
+			w.failure = err
+			return err
+		}
+	}
 	if w.file == nil {
 		return os.ErrClosed
 	}
@@ -188,6 +261,7 @@ func (w *Writer) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	err := w.closeData()
+	w.deferredHeader = nil
 	if w.lock != nil {
 		err = errors.Join(err, w.lock.Close())
 		w.lock = nil
@@ -205,6 +279,7 @@ func (w *Writer) Close() error {
 // A missing journal is already removed.
 func (w *Writer) Remove() error { w.mu.Lock(); defer w.mu.Unlock(); return w.remove() }
 func (w *Writer) remove() error {
+	w.deferredHeader = nil
 	if w.lock == nil {
 		lock, err := os.OpenFile(w.path+".lock", os.O_CREATE|os.O_RDWR, 0600)
 		if err != nil {

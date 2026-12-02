@@ -398,6 +398,9 @@ type model struct {
 	largeReplaceConfirmOpen       bool
 	overlayEnableDoc              *document.Document
 	largeSave                     *overlaySaveJob
+	overlayJournals               map[*document.Document]*overlayJournal
+	overlaySessionRequired        bool
+	largeRecovery                 []largeRecoveryCandidate
 	largeResultRevision           uint64
 	space                         *workspace.Workspace
 	editors                       map[*document.Document]*components.CodeEditor

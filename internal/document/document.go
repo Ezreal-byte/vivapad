@@ -24,7 +24,7 @@ type Document struct {
 	RTL         bool // View state shared by clones of this document.
 	lightweight bool
 	large       *largefile.File
-	overlay     *largefile.Overlay
+	overlay     *largefile.ObservedOverlay
 	overlaySave *OverlaySave
 	// A committed save whose reopened base could not be verified must retain
 	// the draft and keep close/reload gates armed until Rebase succeeds.
@@ -200,7 +200,7 @@ func (doc *Document) Dirty() bool {
 		if doc.overlaySave != nil {
 			return doc.overlaySave.dirty
 		}
-		return doc.overlayRebasePending || doc.overlay != nil && doc.overlay.Dirty()
+		return doc.recovered || doc.overlayRebasePending || doc.overlay != nil && doc.overlay.Dirty()
 	}
 	history := doc.syncFormatHistory()
 	return doc.recovered || doc.uniformEOL || !doc.Editor.AtSavePoint() || doc.Editor.String() != doc.saved || doc.newline != doc.savedNewline || doc.encoding != doc.savedEncoding || history != nil && doc.EOLSequence() != doc.savedEOL

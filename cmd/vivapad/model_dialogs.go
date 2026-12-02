@@ -31,6 +31,10 @@ func (state *model) finishClose(discard bool) {
 		state.continueWindowClose(allow)
 		return
 	}
+	if err := state.removeOverlayJournal(closed); err != nil {
+		state.notice = state.tr("Cannot discard recovery journal: ", "无法丢弃恢复日志：") + err.Error()
+		return
+	}
 	if err := state.space.Close(index, true); err != nil {
 		state.notice = err.Error()
 		return
