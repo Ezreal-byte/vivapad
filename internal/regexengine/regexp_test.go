@@ -343,10 +343,20 @@ func TestFindAllErrors(t *testing.T) {
 			t.Fatal("default timeout is not two seconds")
 		}
 	})
-	t.Run("RE2 operation timeout", func(t *testing.T) {
+	t.Run("RE2 ignores operation timeout", func(t *testing.T) {
+		// RE2 is linear-time; only PCRE is bounded by Timeout. This must not
+		// depend on clock resolution, so use an absurdly small timeout.
 		r := mustCompile(t, `a`, Options{Timeout: time.Nanosecond})
-		_, err := r.FindAll(context.Background(), "a")
-		if !errors.Is(err, ErrTimeout) {
+		matches, err := r.FindAll(context.Background(), "aaa")
+		if err != nil || len(matches) != 3 {
+			t.Fatalf("matches=%d err=%v", len(matches), err)
+		}
+	})
+	t.Run("RE2 honours caller cancellation", func(t *testing.T) {
+		r := mustCompile(t, `a`, Options{})
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		if _, err := r.FindAll(ctx, "a"); !errors.Is(err, context.Canceled) {
 			t.Fatalf("got %v", err)
 		}
 	})

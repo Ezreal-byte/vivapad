@@ -233,12 +233,12 @@ func (doc *Document) FindWith(query string, options SearchOptions, backward bool
 	if err := doc.checkDocumentSearch(query, options); err != nil {
 		return false, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), searchUITimeout)
-	defer cancel()
 	expression, err := compileSearchWithTimeout(query, options, searchUITimeout)
 	if err != nil || expression == nil {
 		return false, err
 	}
+	ctx, cancel := uiSearchContext(expression)
+	defer cancel()
 	value := doc.Editor.String()
 	selection := doc.Editor.Selection()
 	start := doc.Editor.Caret()
@@ -460,12 +460,12 @@ func (doc *Document) MatchesWith(query string, options SearchOptions) ([]text.Sp
 	if err := doc.checkDocumentSearch(query, options); err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), searchUITimeout)
-	defer cancel()
 	expression, err := compileSearchWithTimeout(query, options, searchUITimeout)
 	if err != nil || expression == nil {
 		return nil, err
 	}
+	ctx, cancel := uiSearchContext(expression)
+	defer cancel()
 	value := doc.Editor.String()
 	if !options.Regex && options.WholeWord {
 		spans := make([]text.Span, 0)
@@ -777,12 +777,12 @@ func (doc *Document) ReplaceCurrentWithEdit(query, replacement string, options S
 	if err := doc.checkDocumentSearch(query, options); err != nil {
 		return false, ReplacementEdit{}, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), searchUITimeout)
-	defer cancel()
 	expression, err := compileSearchWithTimeout(query, options, searchUITimeout)
 	if err != nil || expression == nil {
 		return false, ReplacementEdit{}, err
 	}
+	ctx, cancel := uiSearchContext(expression)
+	defer cancel()
 	value := doc.Editor.String()
 	if err := checkSearchEngine(value, expression); err != nil {
 		return false, ReplacementEdit{}, err

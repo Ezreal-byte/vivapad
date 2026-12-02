@@ -54,6 +54,17 @@ func (doc *Document) checkDocumentSearch(query string, options SearchOptions) er
 	return err
 }
 
+// uiSearchContext bounds interactive searches by searchUITimeout only when the
+// expression needs the backtracking PCRE engine. RE2 is linear-time and cannot
+// be interrupted once started, so a deadline would only make large documents
+// fail spuriously on slow machines.
+func uiSearchContext(expression *searchExpression) (context.Context, context.CancelFunc) {
+	if expression != nil && expression.engine.Engine() == regexengine.EnginePCRE {
+		return context.WithTimeout(context.Background(), searchUITimeout)
+	}
+	return context.WithCancel(context.Background())
+}
+
 func pcreUnavailable(value string) bool {
 	return len(value) > regexengine.MaxPCREInputBytes || int64(len(value)) >= LightweightThreshold
 }

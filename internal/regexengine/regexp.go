@@ -176,7 +176,13 @@ func (r *Regexp) FindAll(ctx context.Context, text string) ([][]int, error) {
 	if r.engine == EnginePCRE && len(text) > MaxPCREInputBytes {
 		return nil, ErrPCRETooLarge
 	}
-	workCtx, cancel := context.WithTimeout(ctx, r.limit)
+	// RE2 runs in linear time and cannot catastrophically backtrack, so only
+	// PCRE is bounded by the operation timeout. A caller's own cancellation is
+	// still honoured for both engines.
+	workCtx, cancel := ctx, context.CancelFunc(func() {})
+	if r.engine == EnginePCRE {
+		workCtx, cancel = context.WithTimeout(ctx, r.limit)
+	}
 	defer cancel()
 	contextErr := func() error {
 		if err := ctx.Err(); err != nil {
