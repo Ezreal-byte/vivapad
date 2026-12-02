@@ -1,14 +1,14 @@
 package document
 
 import (
-	"regexp"
+	"context"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/text"
 )
 
 func (doc *Document) FindIncremental(query string, matchCase, backward, advance bool) (bool, bool) {
-	expression, err := compileSearch(query, SearchOptions{MatchCase: matchCase})
+	expression, err := compileSearchWithTimeout(query, SearchOptions{MatchCase: matchCase}, searchUITimeout)
 	if err != nil || expression == nil {
 		return false, false
 	}
@@ -26,7 +26,7 @@ func (doc *Document) FindIncremental(query string, matchCase, backward, advance 
 	boundary := byteAtRune(value, position)
 	var first, last, chosen [2]int
 	found, chosenInDirection := false, false
-	walkIncrementalMatches(value, expression, func(start, end int) {
+	complete := walkIncrementalMatches(value, expression, func(start, end int) {
 		if !found {
 			first = [2]int{start, end}
 		}
@@ -39,7 +39,7 @@ func (doc *Document) FindIncremental(query string, matchCase, backward, advance 
 			chosen, chosenInDirection = last, true
 		}
 	})
-	if !found {
+	if !complete || !found {
 		return false, false
 	}
 	wrapped := !chosenInDirection
@@ -61,27 +61,38 @@ func (doc *Document) FindIncremental(query string, matchCase, backward, advance 
 }
 
 func (doc *Document) IncrementalMatches(query string, matchCase bool) []text.Span {
-	expression, err := compileSearch(query, SearchOptions{MatchCase: matchCase})
+	expression, err := compileSearchWithTimeout(query, SearchOptions{MatchCase: matchCase}, searchUITimeout)
 	if err != nil || expression == nil {
 		return nil
 	}
 	value := doc.Editor.String()
 	var spans []text.Span
-	walkIncrementalMatches(value, expression, func(start, end int) {
+	complete := walkIncrementalMatches(value, expression, func(start, end int) {
 		spans = append(spans, text.Span{Start: start, End: end})
 	})
+	if !complete {
+		return nil
+	}
 	return spans
 }
 
-func walkIncrementalMatches(value string, expression *regexp.Regexp, visit func(start, end int)) {
+// Incremental search is always literal (RE2) and allows overlapping results.
+// Keep the cursor scan: FindAll would suppress overlaps like "ana" in "banana".
+func walkIncrementalMatches(value string, expression *searchExpression, visit func(start, end int)) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), searchUITimeout)
+	defer cancel()
 	for offset := 0; offset < len(value); {
+		if ctx.Err() != nil {
+			return false
+		}
 		match := expression.FindStringIndex(value[offset:])
 		if match == nil {
-			return
+			break
 		}
 		start, end := offset+match[0], offset+match[1]
 		visit(start, end)
 		_, width := utf8.DecodeRuneInString(value[start:])
 		offset = start + max(1, width)
 	}
+	return ctx.Err() == nil
 }

@@ -7,10 +7,12 @@ import (
 	"regexp/syntax"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/text"
+	"vivapad/internal/regexengine"
 )
 
 type SearchOptions struct {
@@ -24,40 +26,67 @@ type ReplacementEdit struct {
 	Text       string
 }
 
-func compileSearch(query string, options SearchOptions) (*regexp.Regexp, error) {
+// searchExpression keeps the bounded RE2 scanner used by result previews. Full
+// searches and every PCRE operation use the shared regexengine implementation.
+// Bounded previews and overlapping literal scans need RE2 cursor APIs that
+// regexengine does not expose. PCRE never uses those suffix-based shortcuts.
+type searchExpression struct {
+	*regexp.Regexp
+	engine *regexengine.Regexp
+}
+
+func compileSearch(query string, options SearchOptions) (*searchExpression, error) {
+	return compileSearchWithTimeout(query, options, 0)
+}
+
+func compileSearchWithTimeout(query string, options SearchOptions, timeout time.Duration) (*searchExpression, error) {
 	if query == "" {
 		return nil, nil
 	}
 	pattern := query
-	if !options.Regex {
-		pattern = regexp.QuoteMeta(query)
+	if options.Regex {
+		pattern = normalizeSearchPattern(pattern)
+	} else {
+		pattern = regexp.QuoteMeta(pattern)
 	}
-	if !options.MatchCase {
-		pattern = "(?i)" + pattern
+	engine, err := regexengine.Compile(pattern, regexengine.Options{CaseInsensitive: !options.MatchCase, Timeout: timeout})
+	if err != nil {
+		// Locate error fragments in the original query, so rewritten EOLs do
+		// not shift the column shown to the user.
+		return nil, searchCompileError(query, err)
 	}
-	return regexp.Compile(pattern)
+	expression := &searchExpression{engine: engine}
+	if engine.Engine() == regexengine.EngineRE2 {
+		if !options.MatchCase {
+			pattern = "(?i)" + pattern
+		}
+		expression.Regexp, _ = regexp.Compile(pattern)
+	}
+	return expression, nil
 }
 
-func searchMatches(value string, expression *regexp.Regexp, options SearchOptions) [][]int {
+func searchMatchesContext(ctx context.Context, value string, expression *searchExpression, options SearchOptions) ([][]int, error) {
 	if expression == nil {
-		return nil
+		return nil, nil
 	}
-	all := expression.FindAllStringSubmatchIndex(value, -1)
+	if err := checkSearchEngine(value, expression); err != nil {
+		return nil, err
+	}
+	all, err := expression.engine.FindAll(ctx, value)
+	if err != nil {
+		return nil, searchError(err)
+	}
 	filtered := all[:0]
 	for _, match := range all {
 		start, end := match[0], match[1]
 		if start == end {
 			continue
 		}
-		if !options.WholeWord {
-			filtered = append(filtered, match)
-			continue
-		}
-		if searchWholeWord(value, start, end) {
+		if !options.WholeWord || searchWholeWord(value, start, end) {
 			filtered = append(filtered, match)
 		}
 	}
-	return filtered
+	return filtered, nil
 }
 
 type selectionCharacterClass uint8
@@ -201,7 +230,12 @@ func byteAtRune(value string, offset int) int {
 }
 
 func (doc *Document) FindWith(query string, options SearchOptions, backward bool) (bool, error) {
-	expression, err := compileSearch(query, options)
+	if err := doc.checkDocumentSearch(query, options); err != nil {
+		return false, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), searchUITimeout)
+	defer cancel()
+	expression, err := compileSearchWithTimeout(query, options, searchUITimeout)
 	if err != nil || expression == nil {
 		return false, err
 	}
@@ -218,9 +252,16 @@ func (doc *Document) FindWith(query string, options SearchOptions, backward bool
 	byteStart := byteAtRune(value, start)
 	var match text.Span
 	if options.Regex {
-		match = findRegexSpan(searchMatches(value, expression, options), byteStart, backward)
+		matches, err := searchMatchesContext(ctx, value, expression, options)
+		if err != nil {
+			return false, err
+		}
+		match = findRegexSpan(matches, byteStart, backward)
 	} else {
 		match = findLiteralSpan(value, query, options, byteStart, backward)
+	}
+	if err := ctx.Err(); err != nil {
+		return false, searchError(err)
 	}
 	if match.End == 0 {
 		return false, nil
@@ -414,8 +455,14 @@ func simpleFoldKey(r rune) rune {
 	return key
 }
 
+// MatchesWith collects highlight spans with the UI's short search deadline.
 func (doc *Document) MatchesWith(query string, options SearchOptions) ([]text.Span, error) {
-	expression, err := compileSearch(query, options)
+	if err := doc.checkDocumentSearch(query, options); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), searchUITimeout)
+	defer cancel()
+	expression, err := compileSearchWithTimeout(query, options, searchUITimeout)
 	if err != nil || expression == nil {
 		return nil, err
 	}
@@ -424,20 +471,33 @@ func (doc *Document) MatchesWith(query string, options SearchOptions) ([]text.Sp
 		spans := make([]text.Span, 0)
 		visitLiteralMatches(value, query, options, func(match text.Span) bool {
 			spans = append(spans, match)
-			return true
+			return ctx.Err() == nil
 		})
+		if err := ctx.Err(); err != nil {
+			return nil, searchError(err)
+		}
 		return spans, nil
 	}
-	return searchSpans(value, expression, options), nil
+	return searchSpansContext(ctx, value, expression, options)
 }
 
-func searchSpans(value string, expression *regexp.Regexp, options SearchOptions) []text.Span {
-	matches := searchMatches(value, expression, options)
+// searchSpans preserves the internal full-search reference used by the existing
+// limited-search parity tests. Production callers use the error-returning form.
+func searchSpans(value string, expression *searchExpression, options SearchOptions) []text.Span {
+	spans, _ := searchSpansContext(context.Background(), value, expression, options)
+	return spans
+}
+
+func searchSpansContext(ctx context.Context, value string, expression *searchExpression, options SearchOptions) ([]text.Span, error) {
+	matches, err := searchMatchesContext(ctx, value, expression, options)
+	if err != nil {
+		return nil, err
+	}
 	spans := make([]text.Span, 0, len(matches))
 	for _, match := range matches {
 		spans = append(spans, text.Span{Start: match[0], End: match[1]})
 	}
-	return spans
+	return spans, nil
 }
 
 // MatchesWithLimit collects up to limit matches and reports whether more exist.
@@ -451,6 +511,12 @@ func (doc *Document) MatchesWithLimit(query string, options SearchOptions, limit
 // MatchesWithLimitContext also checks cancellation while scanning rejected
 // literal candidates, which is important for directory searches with no hits.
 func (doc *Document) MatchesWithLimitContext(ctx context.Context, query string, options SearchOptions, limit int) ([]text.Span, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, searchError(err)
+	}
+	if err := doc.checkDocumentSearch(query, options); err != nil {
+		return nil, false, err
+	}
 	return MatchesInTextWithLimit(ctx, doc.Editor.String(), query, options, limit)
 }
 
@@ -458,18 +524,28 @@ func (doc *Document) MatchesWithLimitContext(ctx context.Context, query string, 
 // and byte offsets from the same value.
 func MatchesInTextWithLimit(ctx context.Context, value, query string, options SearchOptions, limit int) ([]text.Span, bool, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, false, err
+		return nil, false, searchError(err)
 	}
 	expression, err := compileSearch(query, options)
 	if err != nil || expression == nil {
+		return nil, false, searchError(err)
+	}
+	if err := checkSearchEngine(value, expression); err != nil {
 		return nil, false, err
+	}
+	if expression.engine.Engine() == regexengine.EnginePCRE {
+		spans, err := searchSpansContext(ctx, value, expression, options)
+		if err != nil {
+			return nil, false, err
+		}
+		return spans[:min(len(spans), limit)], len(spans) > limit, nil
 	}
 	var resumed *regexp.Regexp
 	if options.Regex {
-		if !options.WholeWord && regexAlwaysConsumes(expression) {
+		if !options.WholeWord && regexAlwaysConsumes(expression.Regexp) {
 			matches := expression.FindAllStringIndex(value, limit+1)
 			if err := ctx.Err(); err != nil {
-				return nil, false, err
+				return nil, false, searchError(err)
 			}
 			truncated := len(matches) > limit
 			spans := make([]text.Span, 0, min(len(matches), limit))
@@ -481,13 +557,16 @@ func MatchesInTextWithLimit(ctx context.Context, value, query string, options Se
 			}
 			return spans, truncated, nil
 		}
-		if !options.WholeWord || !regexCanResumeOnSuffix(expression) {
-			resumed = compileResumedRegex(expression)
+		if !options.WholeWord || !regexCanResumeOnSuffix(expression.Regexp) {
+			resumed = compileResumedRegex(expression.Regexp)
 			if resumed == nil {
 				// A pattern at Go's compilation limits may not fit the wrapper.
-				spans := searchSpans(value, expression, options)
+				spans, err := searchSpansContext(ctx, value, expression, options)
+				if err != nil {
+					return nil, false, err
+				}
 				if canceled := ctx.Err(); canceled != nil {
-					return nil, false, canceled
+					return nil, false, searchError(canceled)
 				}
 				return spans[:min(len(spans), limit)], len(spans) > limit, nil
 			}
@@ -525,19 +604,19 @@ func MatchesInTextWithLimit(ctx context.Context, value, query string, options Se
 			canceled = ctx.Err()
 		}
 		if canceled != nil {
-			return nil, false, canceled
+			return nil, false, searchError(canceled)
 		}
 		return spans, !finished, nil
 	}
 	for pos := 0; pos < len(value); {
 		if resumed != nil {
-			start, end, found := resumedRegexMatch(value, pos, expression, resumed)
+			start, end, found := resumedRegexMatch(value, pos, expression.Regexp, resumed)
 			if !found {
 				break
 			}
 			decision, err := collect(start, end)
 			if err != nil {
-				return nil, false, err
+				return nil, false, searchError(err)
 			}
 			if decision == literalStop {
 				return spans, true, nil
@@ -562,7 +641,7 @@ func MatchesInTextWithLimit(ctx context.Context, value, query string, options Se
 			for _, match := range matches {
 				decision, err := collect(origin+match[0], origin+match[1])
 				if err != nil {
-					return nil, false, err
+					return nil, false, searchError(err)
 				}
 				if decision == literalStop {
 					return spans, true, nil
@@ -579,14 +658,14 @@ func MatchesInTextWithLimit(ctx context.Context, value, query string, options Se
 		pos = end
 		decision, err := collect(start, end)
 		if err != nil {
-			return nil, false, err
+			return nil, false, searchError(err)
 		}
 		if decision == literalStop {
 			return spans, true, nil
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, false, err
+		return nil, false, searchError(err)
 	}
 	return spans, false, nil
 }
@@ -695,11 +774,19 @@ func (doc *Document) ReplaceCurrentWith(query, replacement string, options Searc
 }
 
 func (doc *Document) ReplaceCurrentWithEdit(query, replacement string, options SearchOptions) (bool, ReplacementEdit, error) {
-	expression, err := compileSearch(query, options)
+	if err := doc.checkDocumentSearch(query, options); err != nil {
+		return false, ReplacementEdit{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), searchUITimeout)
+	defer cancel()
+	expression, err := compileSearchWithTimeout(query, options, searchUITimeout)
 	if err != nil || expression == nil {
 		return false, ReplacementEdit{}, err
 	}
 	value := doc.Editor.String()
+	if err := checkSearchEngine(value, expression); err != nil {
+		return false, ReplacementEdit{}, err
+	}
 	selection := doc.Editor.Selection()
 	if selection.Start == selection.End {
 		return false, ReplacementEdit{}, nil
@@ -714,12 +801,20 @@ func (doc *Document) ReplaceCurrentWithEdit(query, replacement string, options S
 		if !matched {
 			return false, ReplacementEdit{}, nil
 		}
+		if err := ctx.Err(); err != nil {
+			return false, ReplacementEdit{}, searchError(err)
+		}
 		doc.Editor.Insert(replacement)
 		return true, ReplacementEdit{Start: from, End: to, Text: replacement}, nil
 	}
-	for _, match := range searchMatches(value, expression, options) {
+	matches, err := searchMatchesContext(ctx, value, expression, options)
+	if err != nil {
+		return false, ReplacementEdit{}, err
+	}
+	replacement = normalizeReplacementTemplate(replacement)
+	for _, match := range matches {
 		if match[0] == from && match[1] == to {
-			insert := string(expression.ExpandString(nil, replacement, value, match))
+			insert := expression.engine.Expand(value, match, replacement)
 			doc.Editor.Insert(insert)
 			return true, ReplacementEdit{Start: from, End: to, Text: insert}, nil
 		}
@@ -733,9 +828,40 @@ func (doc *Document) ReplaceAllWith(query, replacement string, options SearchOpt
 }
 
 func (doc *Document) ReplaceAllWithEdits(query, replacement string, options SearchOptions) (int, []ReplacementEdit, error) {
+	return doc.replaceAllWithEdits(query, replacement, options, false)
+}
+
+// ReplaceAllInSelectionWith replaces only matches entirely inside the current
+// selection. Assertions still see the original document around the selection.
+func (doc *Document) ReplaceAllInSelectionWith(query, replacement string, options SearchOptions) (int, error) {
+	count, _, err := doc.ReplaceAllInSelectionWithEdits(query, replacement, options)
+	return count, err
+}
+
+// ReplaceAllInSelectionWithEdits also reports original document byte offsets.
+// All selected replacements form one undo unit, just like ReplaceAllWithEdits.
+func (doc *Document) ReplaceAllInSelectionWithEdits(query, replacement string, options SearchOptions) (int, []ReplacementEdit, error) {
+	return doc.replaceAllWithEdits(query, replacement, options, true)
+}
+
+func (doc *Document) replaceAllWithEdits(query, replacement string, options SearchOptions, inSelection bool) (int, []ReplacementEdit, error) {
+	if err := doc.checkDocumentSearch(query, options); err != nil {
+		return 0, nil, err
+	}
 	edits, err := ReplacementEditsInText(doc.Editor.String(), query, replacement, options)
 	if err != nil {
 		return 0, nil, err
+	}
+	if inSelection {
+		selection := doc.Editor.Selection()
+		from, to := doc.Editor.ByteOffset(selection.Start), doc.Editor.ByteOffset(selection.End)
+		selected := edits[:0]
+		for _, edit := range edits {
+			if edit.Start >= from && edit.End <= to {
+				selected = append(selected, edit)
+			}
+		}
+		edits = selected
 	}
 	if err := doc.applyTargetEdits(edits); err != nil {
 		return 0, nil, err
@@ -745,6 +871,13 @@ func (doc *Document) ReplaceAllWithEdits(query, replacement string, options Sear
 
 // ReplacementEditsInText computes replacement targets against an immutable UTF-8 snapshot.
 func ReplacementEditsInText(value, query, replacement string, options SearchOptions) ([]ReplacementEdit, error) {
+	return replacementEditsInTextContext(context.Background(), value, query, replacement, options)
+}
+
+func replacementEditsInTextContext(ctx context.Context, value, query, replacement string, options SearchOptions) ([]ReplacementEdit, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, searchError(err)
+	}
 	expression, err := compileSearch(query, options)
 	if err != nil || expression == nil {
 		return nil, err
@@ -755,9 +888,18 @@ func ReplacementEditsInText(value, query, replacement string, options SearchOpti
 			edits = append(edits, ReplacementEdit{Start: match.Start, End: match.End, Text: replacement})
 			return true
 		})
+		if err := ctx.Err(); err != nil {
+			return nil, searchError(err)
+		}
 		return edits, nil
 	}
-	matches := searchMatches(value, expression, options)
+	matches, err := searchMatchesContext(ctx, value, expression, options)
+	if err != nil {
+		return nil, err
+	}
+	if options.Regex {
+		replacement = normalizeReplacementTemplate(replacement)
+	}
 	edits := make([]ReplacementEdit, 0, len(matches))
 	for _, match := range matches {
 		if match[0] == match[1] {
@@ -765,7 +907,7 @@ func ReplacementEditsInText(value, query, replacement string, options SearchOpti
 		}
 		insert := replacement
 		if options.Regex {
-			insert = string(expression.ExpandString(nil, replacement, value, match))
+			insert = expression.engine.Expand(value, match, replacement)
 		}
 		edits = append(edits, ReplacementEdit{Start: match[0], End: match[1], Text: insert})
 	}
