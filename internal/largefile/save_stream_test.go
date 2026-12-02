@@ -1,0 +1,466 @@
+package largefile
+
+import (
+	"bytes"
+	"container/list"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+func fixtureTB(t testing.TB, data []byte) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "overlay-源😀.txt")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// Always reopen the output path, never inspect the retired source handle.
+// In particular no test manually renames/deletes/replaces an open source;
+// Windows replacement semantics are exercised only through Save's existing
+// commitReplacement helper. Native Windows execution is still required in CI.
+func readSaved(t testing.TB, path string) []byte {
+	t.Helper()
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	data, err := io.ReadAll(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func TestOverlaySaveAndRebase(t *testing.T) {
+	for _, tc := range []struct{ name, source string }{
+		{"empty", ""}, {"mixed bytes", "base\r\n猫\x00tail"}, {"multiple pages", strings.Repeat("a", pageSize+33)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o, path := openOverlay(t, []byte(tc.source))
+			if err := o.Insert(0, []byte("prefix\n")); err != nil {
+				t.Fatal(err)
+			}
+			if err := o.Replace(o.Len()-2, o.Len(), []byte("尾\n")); err != nil {
+				t.Fatal(err)
+			}
+			want := overlayBytes(t, o)
+			if err := o.Save(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			got := readSaved(t, path)
+			if !bytes.Equal(got, want) || sha256.Sum256(got) != sha256.Sum256(want) || !bytes.Equal(o.savedDigest, hashBytes(want)) {
+				t.Fatal("saved bytes/digest differ")
+			}
+			if o.Dirty() || o.EditCount() != 2 {
+				t.Fatal("save point/history")
+			}
+			if err := o.Save(context.Background()); !errors.Is(err, ErrChanged) {
+				t.Fatalf("retired base reused: %v", err)
+			}
+			assertNoReplaceTemp(t, filepath.Dir(path))
+			if !o.Undo() || !o.Dirty() || !o.Redo() || o.Dirty() {
+				t.Fatal("undo/redo must track the saved state")
+			}
+			newBase, err := Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer newBase.Close()
+			if err := o.Rebase(newBase); err != nil {
+				t.Fatal(err)
+			}
+			if o.Dirty() || o.EditCount() != 0 || o.AddedBytes() != 0 || o.Undo() || o.Redo() {
+				t.Fatal("rebase did not reset overlay")
+			}
+			assertOverlay(t, o, want)
+			if err := o.Insert(o.Len(), []byte("again")); err != nil {
+				t.Fatal(err)
+			}
+			if err := o.Save(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if got := readSaved(t, path); !bytes.Equal(got, append(bytes.Clone(want), []byte("again")...)) {
+				t.Fatal("second save after rebase")
+			}
+		})
+	}
+}
+
+func hashBytes(data []byte) []byte {
+	digest := sha256.Sum256(data)
+	return digest[:]
+}
+
+func TestOverlaySaveEmptyOutput(t *testing.T) {
+	o, path := openOverlay(t, []byte("all deleted"))
+	if err := o.Delete(0, o.Len()); err != nil {
+		t.Fatal(err)
+	}
+	if err := o.Save(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(readSaved(t, path)) != 0 || !bytes.Equal(o.savedDigest, hashBytes(nil)) {
+		t.Fatal("empty save")
+	}
+	assertNoReplaceTemp(t, filepath.Dir(path))
+}
+
+func TestOverlayRebaseRejectsWrongBaseAndUnsavedEdits(t *testing.T) {
+	o, path := openOverlay(t, []byte("abc"))
+	if err := o.Rebase(o.base); !errors.Is(err, ErrChanged) {
+		t.Fatalf("rebase before save: %v", err)
+	}
+	if err := o.Insert(0, []byte("!")); err != nil {
+		t.Fatal(err)
+	}
+	if err := o.Save(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, data := range []string{"short", "xxxx"} {
+		wrong, _ := openOverlay(t, []byte(data))
+		if err := o.Rebase(wrong.base); !errors.Is(err, ErrChanged) {
+			t.Fatalf("wrong base %q: %v", data, err)
+		}
+	}
+	newBase, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer newBase.Close()
+	if err := o.Insert(0, []byte("?")); err != nil {
+		t.Fatal(err)
+	}
+	if err := o.Rebase(newBase); !errors.Is(err, ErrChanged) || !o.Dirty() || o.EditCount() != 2 {
+		t.Fatalf("unsaved edits lost: %v", err)
+	}
+	if !o.Undo() {
+		t.Fatal("undo to save point")
+	}
+	if err := o.Rebase(newBase); err != nil {
+		t.Fatal(err)
+	}
+	assertOverlay(t, o, []byte("!abc"))
+}
+
+func TestOverlaySaveRejectsExternalChanges(t *testing.T) {
+	for _, change := range []string{"rewrite", "append", "restored mtime", "refresh", "permissions"} {
+		t.Run(change, func(t *testing.T) {
+			o, path := openOverlay(t, []byte("alpha\n"))
+			if err := o.Insert(0, []byte("edit")); err != nil {
+				t.Fatal(err)
+			}
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if change == "permissions" {
+				if err := os.Chmod(path, 0400); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.Chmod(path, 0600) })
+			} else {
+				data := []byte("omega\n")
+				if change == "append" || change == "refresh" {
+					data = []byte("alpha\nmore\n")
+				}
+				if err := os.WriteFile(path, data, 0600); err != nil {
+					t.Fatal(err)
+				}
+				if change == "restored mtime" {
+					if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if change == "refresh" {
+					if _, err := o.base.Refresh(); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			before := readSaved(t, path)
+			if err := o.Save(context.Background()); !errors.Is(err, ErrChanged) {
+				t.Fatalf("external change accepted: %v", err)
+			}
+			if !bytes.Equal(readSaved(t, path), before) || !o.Dirty() {
+				t.Fatal("refused save changed target/edits")
+			}
+			assertNoReplaceTemp(t, filepath.Dir(path))
+		})
+	}
+}
+
+func TestOverlaySaveRejectsReadOnlySource(t *testing.T) {
+	path := fixtureTB(t, []byte("original"))
+	if err := os.Chmod(path, 0400); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(path, 0600) })
+	base, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer base.Close()
+	o := NewOverlay(base)
+	if err := o.Save(context.Background()); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("read-only save: %v", err)
+	}
+	if string(readSaved(t, path)) != "original" {
+		t.Fatal("read-only source changed")
+	}
+}
+
+func TestOverlaySaveCancellationDuringOutput(t *testing.T) {
+	for _, added := range []bool{false, true} {
+		t.Run(map[bool]string{false: "base piece", true: "added piece"}[added], func(t *testing.T) {
+			source := bytes.Repeat([]byte("a"), 4*pageSize)
+			o, path := openOverlay(t, source)
+			if added {
+				if err := o.Replace(0, o.Len(), bytes.Repeat([]byte("b"), 4*pageSize)); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := o.Insert(o.Len(), []byte("tail")); err != nil {
+				t.Fatal(err)
+			}
+			sawOutput := false
+			ctx := &replaceProbeContext{Context: context.Background(), probe: func() error {
+				matches, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".vivapad-*"))
+				if len(matches) > 0 {
+					if info, err := os.Stat(matches[0]); err == nil && info.Size() >= pageSize {
+						sawOutput = true
+						return context.Canceled
+					}
+				}
+				return nil
+			}}
+			if err := o.Save(ctx); !errors.Is(err, context.Canceled) || !sawOutput {
+				t.Fatalf("mid-write cancellation: %v, output=%t", err, sawOutput)
+			}
+			if !bytes.Equal(readSaved(t, path), source) || !o.Dirty() {
+				t.Fatal("canceled save changed source/edits")
+			}
+			assertNoReplaceTemp(t, filepath.Dir(path))
+		})
+	}
+}
+
+func TestOverlaySaveDetectsChangeDuringOutput(t *testing.T) {
+	o, path := openOverlay(t, []byte("alpha\n"))
+	if err := o.Insert(0, []byte("edit")); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := false
+	ctx := &replaceProbeContext{Context: context.Background(), probe: func() error {
+		matches, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".vivapad-*"))
+		if !changed && len(matches) > 0 {
+			changed = true
+			if err := os.WriteFile(path, []byte("omega\n"), 0600); err != nil {
+				return err
+			}
+			return os.Chtimes(path, info.ModTime(), info.ModTime())
+		}
+		return nil
+	}}
+	if err := o.Save(ctx); !errors.Is(err, ErrChanged) || !changed {
+		t.Fatalf("mutation accepted: %v, mutated=%t", err, changed)
+	}
+	if string(readSaved(t, path)) != "omega\n" {
+		t.Fatal("external write was lost")
+	}
+	assertNoReplaceTemp(t, filepath.Dir(path))
+}
+
+func TestOverlaySaveFailureInjection(t *testing.T) {
+	for _, failure := range []string{"space", "space query", "unknown space", "create", "short output", "commit", "pre-canceled"} {
+		t.Run(failure, func(t *testing.T) {
+			o, path := openOverlay(t, []byte("original"))
+			if err := o.Insert(0, []byte("edit")); err != nil {
+				t.Fatal(err)
+			}
+			oldFree, oldCreate, oldCommit := saveFreeBytes, createSaveTemp, commitSaveReplacement
+			t.Cleanup(func() { saveFreeBytes, createSaveTemp, commitSaveReplacement = oldFree, oldCreate, oldCommit })
+			injected := errors.New("injected I/O failure")
+			wantErr := injected
+			ctx := context.Background()
+			created := false
+			createSaveTemp = func(dir, pattern string) (*os.File, error) {
+				created = true
+				return os.CreateTemp(dir, pattern)
+			}
+			switch failure {
+			case "space":
+				saveFreeBytes = func(string) (uint64, error) { return 1, nil }
+				wantErr = ErrInsufficientSpace
+			case "space query":
+				saveFreeBytes = func(string) (uint64, error) { return 0, injected }
+			case "unknown space":
+				saveFreeBytes = func(string) (uint64, error) { return 0, errDiskSpaceUnknown }
+				wantErr = nil
+			case "create":
+				createSaveTemp = func(string, string) (*os.File, error) { return nil, injected }
+			case "pre-canceled":
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithCancel(ctx)
+				cancel()
+				wantErr = context.Canceled
+			case "short output":
+				// Start output after a prefilled byte, deterministically
+				// exercising the length check without chmod or timing assumptions.
+				createSaveTemp = func(dir, pattern string) (*os.File, error) {
+					f, err := os.CreateTemp(dir, pattern)
+					if err == nil {
+						_, err = f.Write([]byte("!"))
+					}
+					return f, err
+				}
+				wantErr = io.ErrShortWrite
+			case "commit":
+				commitSaveReplacement = func(draft, target string) error {
+					if string(readSaved(t, draft)) != "editoriginal" || target != path {
+						t.Fatal("commit must receive the complete draft and correct target")
+					}
+					return injected
+				}
+			}
+			err := o.Save(ctx)
+			if !errors.Is(err, wantErr) {
+				t.Fatalf("%s: %v want %v", failure, err, wantErr)
+			}
+			if failure == "space" && (!strings.Contains(err.Error(), "need ") || !strings.Contains(err.Error(), "available ")) {
+				t.Fatal("space error must include required and available bytes")
+			}
+			if (failure == "space" || failure == "space query" || failure == "pre-canceled") && created {
+				t.Fatal("preflight failure created a draft")
+			}
+			want := "original"
+			if wantErr == nil {
+				want = "editoriginal"
+			}
+			if string(readSaved(t, path)) != want {
+				t.Fatal("failed save changed original")
+			}
+			assertNoReplaceTemp(t, filepath.Dir(path))
+		})
+	}
+}
+
+func TestOverlayWorksBeforeIndexCompletion(t *testing.T) {
+	source := bytes.Repeat([]byte("line\n"), pageSize)
+	path := fixtureTB(t, source)
+	handle, err := openShared(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := handle.Stat()
+	if err != nil {
+		_ = handle.Close()
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	// Same File initialization as Open, with the index worker deliberately not
+	// launched. No scheduler timing can accidentally complete this index.
+	base := &File{handle: handle, path: path, ctx: ctx, cancel: cancel, info: info,
+		progress: Progress{Size: info.Size(), Lines: 1}, checkpoints: []checkpoint{{line: 1}},
+		resume: make(chan struct{}, 1), pages: make(map[int64]*list.Element)}
+	base.openedStamp, base.stampErr = readChangeStamp(handle, info)
+	defer base.Close()
+	if _, err := base.indexPage(make([]byte, pageSize+1)); err != nil {
+		t.Fatal(err)
+	}
+	if base.Progress().Done {
+		t.Fatal("fixture index already complete")
+	}
+	o := NewOverlay(base)
+	if err := o.Insert(2*pageSize, []byte("EDIT\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := o.Delete(0, 5); err != nil {
+		t.Fatal(err)
+	}
+	want := append(bytes.Clone(source[5:2*pageSize]), []byte("EDIT\n")...)
+	want = append(want, source[2*pageSize:]...)
+	assertOverlay(t, o, want)
+	if err := o.Save(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if base.Progress().Done || !bytes.Equal(readSaved(t, path), want) {
+		t.Fatal("operations depended on line index completion")
+	}
+}
+
+func TestOverlaySave200MiBMemory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sparse-200MiB.bin")
+	const size = int64(200 << 20)
+	// Cleanup runs after deferred source/output closes, also on failure/Skip.
+	t.Cleanup(func() {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("remove large fixture: %v", err)
+		}
+	})
+	createSparseOverlayFixture(t, path, size)
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	start := time.Now()
+	base, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer base.Close()
+	o := NewOverlay(base)
+	var offsets [100]int64
+	for i := range offsets {
+		offsets[i] = int64(i)*(2<<20) + int64(i) // insertions shift later bytes
+		if err := o.Insert(offsets[i], []byte{byte(i + 1)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := o.Save(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	runtime.ReadMemStats(&after)
+	allocated := after.TotalAlloc - before.TotalAlloc
+	t.Logf("200 MiB + 100 edits: TotalAlloc delta=%d bytes (%.3f MiB), elapsed=%s", allocated, float64(allocated)/(1<<20), time.Since(start))
+	if allocated >= 64<<20 {
+		t.Fatalf("allocation budget exceeded: %d", allocated)
+	}
+	output, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer output.Close()
+	info, err := output.Stat()
+	if err != nil || info.Size() != size+100 {
+		t.Fatalf("saved size: %v %v", info, err)
+	}
+	for i, off := range offsets {
+		var sample [2]byte
+		if _, err := output.ReadAt(sample[:], off); err != nil || sample[0] != byte(i+1) || sample[1] != 0 {
+			t.Fatalf("sample %d at %d: %v %v", i, off, sample, err)
+		}
+		if off > 0 {
+			if _, err := output.ReadAt(sample[:1], off-1); err != nil || sample[0] != 0 {
+				t.Fatalf("unchanged neighbor %d: %v %v", i, sample, err)
+			}
+		}
+	}
+	var tail [1]byte
+	if _, err := output.ReadAt(tail[:], size+99); err != nil || tail[0] != 0 {
+		t.Fatalf("unchanged tail: %v %v", tail, err)
+	}
+	assertNoReplaceTemp(t, filepath.Dir(path))
+}
