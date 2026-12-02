@@ -32,6 +32,20 @@ func (s *Source) Search(ctx context.Context, pattern []byte, start int64, backwa
 	if closed {
 		return 0, false, os.ErrClosed
 	}
+	return searchBytes(ctx, s, size, pattern, start, backward)
+}
+
+// searchBytes shares the bounded streaming search between disk and edit buffers.
+func searchBytes(ctx context.Context, reader io.ReaderAt, size int64, pattern []byte, start int64, backward bool) (int64, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, false, err
+	}
+	if start < 0 {
+		return 0, false, ErrInvalidOffset
+	}
+	if len(pattern) == 0 {
+		return 0, false, ErrEmptyPattern
+	}
 	m := int64(len(pattern))
 	if m > size {
 		return 0, false, nil
@@ -83,7 +97,7 @@ func (s *Source) Search(ctx context.Context, pattern []byte, start int64, backwa
 		} else {
 			hi = pos + min(int64(PageSize)-pos%PageSize, end-pos)
 		}
-		n, err := s.ReadAt(block[:int(hi-lo)], lo)
+		n, err := reader.ReadAt(block[:int(hi-lo)], lo)
 		if cancelErr := ctx.Err(); cancelErr != nil {
 			return 0, false, cancelErr
 		}

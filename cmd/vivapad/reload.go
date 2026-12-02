@@ -65,7 +65,7 @@ func (state *model) reloadDocumentWithHistory(index int, discard bool) (*documen
 	if oldErr != nil {
 		var decodeErr *document.DecodeError
 		if errors.As(oldErr, &decodeErr) {
-			state.notice = fmt.Sprintf("Reload failed: %v (%s)", decodeErr.Err, decodeErr.Path)
+			state.notice = fmt.Sprintf("Reload failed: %v (%s)", decodeErr.Err, decodeErr.Path) + state.hexDecodeHint(oldErr)
 		} else {
 			state.notice = "Reload failed: " + oldErr.Error()
 		}

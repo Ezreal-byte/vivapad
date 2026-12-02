@@ -49,6 +49,7 @@ var paletteCommands = [...]struct{ command, english, chinese string }{
 	{"Playback Macro", "Playback Macro", "回放宏"},
 	{shortcuts.QuickSwitcher, "Quick File Switcher", "快速切换文件"},
 	{nppImportCommand, "Import from Notepad++", "从 Notepad++ 导入"},
+	{hexViewCommand, "Hex View", "Hex 视图"},
 }
 
 type paletteEntry struct {

@@ -167,7 +167,7 @@ var preferenceChinese = map[string]string{
 	themeMenuCommand: "界面主题",
 
 	// Encoding & Language menus
-	"Character sets": "字符集", batchConvertCommand: "批量转换…", nppImportCommand: "从 Notepad++ 导入…", "Normal Text": "纯文本",
+	hexViewCommand: "Hex 视图…", "Character sets": "字符集", batchConvertCommand: "批量转换…", nppImportCommand: "从 Notepad++ 导入…", "Normal Text": "纯文本",
 
 	// Settings menu
 	"Preferences...": "偏好设置…", "Tab Width: 2": "制表符宽度：2", "Tab Width: 4": "制表符宽度：4",

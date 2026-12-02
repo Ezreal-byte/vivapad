@@ -1,6 +1,7 @@
 package hexview
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -293,4 +294,40 @@ func (b *Buffer) save(path string, expected os.FileInfo, mode os.FileMode) error
 	}
 	b.path, b.info, b.savedState, b.merge = path, info, b.state, false
 	return nil
+}
+
+// ReadAt copies only the requested bytes; it never exposes the backing storage.
+func (b *Buffer) ReadAt(p []byte, off int64) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if off < 0 {
+		return 0, ErrInvalidOffset
+	}
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if off >= int64(len(b.data)) {
+		return 0, io.EOF
+	}
+	n := copy(p, b.data[off:])
+	if n < len(p) {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+// Search streams the current edited bytes using the same bounded search as
+// Source. Concurrent edits are not a snapshot; callers should cancel on edits.
+func (b *Buffer) Search(ctx context.Context, pattern []byte, start int64, backward bool) (int64, bool, error) {
+	b.mu.Lock()
+	size := int64(len(b.data))
+	b.mu.Unlock()
+	return searchBytes(ctx, b, size, pattern, start, backward)
+}
+
+// Size returns the fixed byte length of this buffer.
+func (b *Buffer) Size() int64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return int64(len(b.data))
 }

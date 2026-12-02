@@ -115,6 +115,9 @@ func (state *model) resolveTextInput(context app.TextInputContext) *app.TextInpu
 		}
 		return nil
 	}
+	if dialog := state.hexView; dialog != nil {
+		return state.hexTextInput(context.ID)
+	}
 	if dialog := state.nppImport; dialog != nil {
 		return dialog.textInput(context.ID)
 	}

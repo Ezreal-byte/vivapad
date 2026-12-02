@@ -31,6 +31,7 @@ func newConfig(state *model) app.Config {
 		state.paint(canvas, size)
 	}
 	config.OnActivate = func() {
+		state.refreshHexView()
 		if state.recoveryWriter != nil {
 			if err, _ := state.recoveryWriter.Status(); err != nil {
 				state.queueRecovery(true)
@@ -57,6 +58,9 @@ func newConfig(state *model) app.Config {
 		return input
 	}
 	config.OnPointer = func(event gfx.PointerEvent) gfx.EventResult {
+		if state.hexView != nil {
+			return state.hexPointer(event)
+		}
 		if state.m5 != nil || state.batchConvert != nil || state.nppImport != nil || state.commandPalette != nil {
 			return gfx.EventResult{}
 		}
@@ -199,6 +203,9 @@ func newConfig(state *model) app.Config {
 		return state.codeEditor().Pointer(event)
 	}
 	config.OnScroll = func(event gfx.ScrollEvent) gfx.EventResult {
+		if state.hexView != nil {
+			return state.hexScroll(event)
+		}
 		if palette := state.commandPalette; palette != nil {
 			if palette.visible > 0 && (event.Target == palettePanelID || event.Target.Scope() == paletteRowScope) {
 				palette.offset = min(max(0, palette.offset+scrollListStep(event)), max(0, len(palette.matches)-palette.visible))
@@ -450,7 +457,7 @@ func newConfig(state *model) app.Config {
 		return result
 	}
 	config.OnFileDrop = func(event gfx.FileDropEvent) gfx.EventResult {
-		if state.mapper != nil || state.m5 != nil || state.batchConvert != nil || state.nppImport != nil || state.commandPalette != nil {
+		if state.hexView != nil || state.mapper != nil || state.m5 != nil || state.batchConvert != nil || state.nppImport != nil || state.commandPalette != nil {
 			return gfx.EventResult{}
 		}
 		if state.saveSessionOptionsOpen || state.columnDialogOpen || state.preferencesOpen || state.runDialogOpen || state.summaryOpen || state.helpMode != noHelp || state.webSearchOpen || state.pendingClose >= 0 || state.pendingReload >= 0 || state.filesDialogOpen || state.replaceConfirmOpen || state.largeReplaceConfirmOpen || state.renameDoc != nil || state.renamePlan != nil || state.pendingTrash != nil || state.dateTimeDialogOpen || state.hashDialogOpen || state.windowsDialogOpen {
@@ -471,6 +478,9 @@ func newConfig(state *model) app.Config {
 		return gfx.EventResult{Handled: true, Repaint: event.Phase == gfx.FileDropDrop}
 	}
 	config.OnShortcut = func(event gfx.KeyEvent) gfx.EventResult {
+		if state.hexView != nil {
+			return state.hexKey(event, true)
+		}
 		if state.editorContext.state.IsOpen() {
 			return gfx.EventResult{Handled: true}
 		}
@@ -586,6 +596,9 @@ func newConfig(state *model) app.Config {
 		return state.dispatchShortcut(event)
 	}
 	config.OnKey = func(event gfx.KeyEvent) gfx.EventResult {
+		if state.hexView != nil {
+			return state.hexKey(event, false)
+		}
 		if state.editorContext.state.IsOpen() {
 			if event.Key == gfx.KeyEscape && !event.Release {
 				state.editorContext.state = state.editorContext.state.Escape()
@@ -1171,6 +1184,11 @@ func newConfig(state *model) app.Config {
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	config.OnCloseRequest = func(allow func()) {
+		if state.hexView != nil {
+			state.closeHexView()
+			state.invalidator.Invalidate()
+			return
+		}
 		if state.commandPalette != nil {
 			state.closeCommandPalette()
 			state.requestEditorCommandFocus()
@@ -1258,6 +1276,7 @@ func newConfig(state *model) app.Config {
 		state.continueWindowClose(allow)
 	}
 	config.OnWake = func() {
+		state.consumeHexSearch()
 		state.consumeNPPImportJob()
 		// Keep the target snapshot stable until its writes and UI handoff complete.
 		// Pending watcher/search notifications are consumed on the next wake.
@@ -1278,6 +1297,10 @@ func newConfig(state *model) app.Config {
 		state.consumeUpdate()
 	}
 	config.OnClosed = func() {
+		if state.hexView != nil {
+			state.hexView.dispose()
+			state.hexView = nil
+		}
 		if dialog := state.nppImport; dialog != nil && dialog.job != nil {
 			job := dialog.job
 			state.nppImport = nil
