@@ -171,9 +171,7 @@ func TestRefresh(t *testing.T) {
 	if err := os.Chtimes(replacement, info.ModTime(), info.ModTime()); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename(replacement, path); err != nil {
-		t.Fatal(err)
-	}
+	replaceOpenFile(t, replacement, path)
 	if changed, err := s.Refresh(); !changed || err != nil {
 		t.Fatal(changed, err)
 	}
@@ -326,5 +324,22 @@ func TestSearchAgainstByteSlice(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// replaceOpenFile swaps replacement into path while a Source still holds path
+// open. Source opens files with FILE_SHARE_DELETE, so on Windows the file can be
+// removed while open, but os.Rename cannot replace a destination that other
+// handles keep open and fails with "Access is denied". Remove it first there.
+func replaceOpenFile(t *testing.T, replacement, path string) {
+	t.Helper()
+	if err := os.Rename(replacement, path); err == nil {
+		return
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replacement, path); err != nil {
+		t.Fatal(err)
 	}
 }
