@@ -119,6 +119,15 @@ func (state *model) scanLargeRecovery() {
 				current, e := overlaylog.ComputeFingerprint(candidate.base.Path)
 				if e != nil || current != candidate.base {
 					candidate.err = overlaylog.ErrBaseChanged
+				} else if recovered, e := overlaylog.Replay(candidate.path, candidate.base); e == nil && len(recovered.Records) == 0 {
+					// A process killed after editing was enabled but before any edit
+					// leaves a journal with no records. There is nothing to restore, so
+					// remove it silently instead of asking the user about it. Only a
+					// journal whose base still matches is cleaned up; changed or damaged
+					// journals are kept for the user to decide.
+					if overlaylog.Discard(candidate.path, candidate.base) == nil {
+						continue
+					}
 				}
 			}
 		}

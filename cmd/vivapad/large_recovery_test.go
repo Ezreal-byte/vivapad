@@ -589,3 +589,57 @@ func TestLargeJournalSuccessfulUpdateDiscardsJournal(t *testing.T) {
 		t.Fatal("discarded journal survived exit", err)
 	}
 }
+
+// Enabling large-file editing and then leaving without a single edit must not
+// leave a journal behind, otherwise the next start would offer to "restore"
+// an empty edit list. Each case uses the application's real exit path: closing
+// the tab, discarding, and quitting through persistSession.
+func TestLargeJournalEnabledButUneditedLeavesNothing(t *testing.T) {
+	for _, action := range []string{"close tab", "discard", "quit"} {
+		t.Run(action, func(t *testing.T) {
+			state, doc, path := journalFixture(t)
+			if doc.Dirty() {
+				t.Fatal("a freshly enabled overlay must be clean")
+			}
+			switch action {
+			case "close tab":
+				state.closeTab(state.documentIndex(doc))
+			case "discard":
+				state.pendingClose = state.documentIndex(doc)
+				state.finishClose(true)
+			case "quit":
+				state.persistSession()
+			}
+			if j := state.overlayJournals[doc]; j != nil {
+				<-j.done
+			}
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("journal left behind for an unedited overlay: %v", err)
+			}
+			// A new start must find nothing to offer.
+			next := newStartupModel(nil, filepath.Join(filepath.Dir(filepath.Dir(path)), "session.json"))
+			next.scanLargeRecovery()
+			if len(next.largeRecovery) != 0 {
+				t.Fatalf("recovery offered for an unedited overlay: %d candidates", len(next.largeRecovery))
+			}
+		})
+	}
+}
+
+// A process killed right after enabling large-file editing, before any edit,
+// leaves a journal that holds no records. Startup must not offer to restore it
+// as if there were edits, and must not keep the empty file around.
+func TestLargeJournalEmptyAfterCrashIsNotOffered(t *testing.T) {
+	state, doc, path := journalFixture(t)
+	// Simulate the kill: release the files without any exit handling, then
+	// start a new model on the same configuration directory.
+	state.shutdownOverlayJournals()
+	_ = doc.Close()
+	next := newStartupModel(nil, filepath.Join(filepath.Dir(filepath.Dir(path)), "session.json"))
+	next.scanLargeRecovery()
+	for _, candidate := range next.largeRecovery {
+		if candidate.err == nil {
+			t.Fatalf("an empty journal is offered for restore: %s", candidate.path)
+		}
+	}
+}
