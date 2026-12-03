@@ -413,3 +413,22 @@ func (o *Overlay) applyLines(e *lineEdit, start, end, newLen int64) error {
 	}
 	return nil
 }
+
+// LineAtOffset resolves a logical byte offset through the sparse checkpoints.
+// Like Window it has a bounded scan budget and requires EnableLineIndex.
+func (o *Overlay) LineAtOffset(off int64) (line int, lineStart int64, err error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.lines == nil {
+		return 0, 0, ErrIndexIncomplete
+	}
+	if off < 0 || off > o.length() {
+		return 0, 0, io.ErrUnexpectedEOF
+	}
+	p, err := o.offsetLine(context.Background(), off)
+	if err != nil {
+		return 0, 0, err
+	}
+	o.remember(p)
+	return p.line, p.offset, nil
+}

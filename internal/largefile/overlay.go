@@ -442,3 +442,18 @@ func (o *Overlay) lineStart(off, limit int64, backward bool) (int64, bool, error
 	}
 	return off, false, nil
 }
+
+// HistoryStart reports the start of the next undo/redo operation without changing
+// history. The UI still performs the operation through ObservedOverlay.
+func (o *Overlay) HistoryStart(redo bool) (int64, bool) {
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	i := o.cursor - 1
+	if redo {
+		i = o.cursor
+	}
+	if i < 0 || i >= len(o.history) {
+		return 0, false
+	}
+	return o.history[i].start, true
+}

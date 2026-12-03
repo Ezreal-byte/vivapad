@@ -51,7 +51,7 @@ func TestLargeOverlayContentDriver(t *testing.T) {
 		return false
 	}
 	paint()
-	assertEditorHitReadOnly(t, driver, editorID, true)
+	assertEditorHitReadOnly(t, driver, editorID, false)
 	if err := doc.Overlay().Insert(0, []byte("NEW FIRST\nNEW SECOND\r\n")); err != nil {
 		t.Fatal(err)
 	}

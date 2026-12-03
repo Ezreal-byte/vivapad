@@ -18,14 +18,15 @@ import (
 )
 
 type Document struct {
-	Path        string
-	Name        string
-	Editor      *text.Editor
-	RTL         bool // View state shared by clones of this document.
-	lightweight bool
-	large       *largefile.File
-	overlay     *largefile.ObservedOverlay
-	overlaySave *OverlaySave
+	Path         string
+	Name         string
+	Editor       *text.Editor
+	RTL          bool // View state shared by clones of this document.
+	lightweight  bool
+	large        *largefile.File
+	overlay      *largefile.ObservedOverlay
+	overlaySave  *OverlaySave
+	largeNewline string // cached from the immutable base, never from text.Editor
 	// A committed save whose reopened base could not be verified must retain
 	// the draft and keep close/reload gates armed until Rebase succeeds.
 	overlayRebasePending bool

@@ -87,8 +87,22 @@ func (state *model) editorContextEnabled(command string, readonly, selected, rec
 	doc := state.editorContext.doc
 	switch command {
 	case "Undo":
+		if doc.OverlayEditing() {
+			if doc.OverlaySaving() {
+				return false
+			}
+			_, ok := doc.Overlay().HistoryStart(false)
+			return !readonly && ok
+		}
 		return !readonly && doc.CanUndo()
 	case "Redo":
+		if doc.OverlayEditing() {
+			if doc.OverlaySaving() {
+				return false
+			}
+			_, ok := doc.Overlay().HistoryStart(true)
+			return !readonly && ok
+		}
 		return !readonly && doc.CanRedo()
 	case "Cut":
 		return !readonly && selected

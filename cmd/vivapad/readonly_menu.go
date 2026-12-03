@@ -15,7 +15,10 @@ func (state *model) isReadOnly(doc *document.Document) bool {
 	if doc == nil {
 		return false
 	}
-	if doc.LargeFile() != nil || state.readOnly[doc] || state.monitors[doc] != nil {
+	if state.readOnly[doc] || state.monitors[doc] != nil {
+		return true
+	}
+	if doc.LargeFile() != nil && (!doc.OverlayEditing() || doc.OverlaySaving()) {
 		return true
 	}
 	readonly, _ := document.FileReadOnly(doc.Path)

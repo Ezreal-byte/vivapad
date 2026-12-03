@@ -43,7 +43,7 @@ func newConfig(state *model) app.Config {
 	config.TextInput = func(context app.TextInputContext) *app.TextInput {
 		input := state.resolveTextInput(context)
 		state.reconcileTextOwner(context.ID, input)
-		if input == nil || input.OnEvent == nil || context.ID != editorID && context.ID != rightEditorID {
+		if input == nil || input.DisableIME || input.OnEvent == nil || context.ID != editorID && context.ID != rightEditorID {
 			return input
 		}
 		editor, generation := state.compositionOwner.editor, state.compositionGeneration
@@ -488,7 +488,8 @@ func newConfig(state *model) app.Config {
 	}
 	config.OnShortcut = func(event gfx.KeyEvent) gfx.EventResult {
 		if state.overlayModal() {
-			return gfx.EventResult{Handled: true}
+			state.refuseLargeModalKey(event)
+			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 		if state.hexView != nil {
 			return state.hexKey(event, true)
@@ -609,7 +610,8 @@ func newConfig(state *model) app.Config {
 	}
 	config.OnKey = func(event gfx.KeyEvent) gfx.EventResult {
 		if state.overlayModal() {
-			return gfx.EventResult{Handled: true}
+			state.refuseLargeModalKey(event)
+			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 		if state.hexView != nil {
 			return state.hexKey(event, false)
@@ -628,6 +630,7 @@ func newConfig(state *model) app.Config {
 			return state.paletteKey(event)
 		}
 		if state.nppImport != nil {
+			state.refuseLargeModalKey(event)
 			if event.Key == gfx.KeyEscape && !event.Release {
 				if state.closeNPPImportDialog() {
 					return gfx.EventResult{Handled: true, Repaint: true, Focus: state.commandEditorFocusID()}

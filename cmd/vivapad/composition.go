@@ -44,6 +44,9 @@ func (state *model) documentTextInput(pane int) *app.TextInput {
 		state.cancelCompositionOwner()
 		return nil
 	}
+	if doc.LargeFile() != nil {
+		return state.largeTextInput(doc, pane)
+	}
 	target := editorID
 	if pane == 1 {
 		target = rightEditorID
@@ -109,8 +112,15 @@ func (state *model) documentTextInput(pane int) *app.TextInput {
 // wrapper in newConfig reconciles ownership after it so a dialog or non-editor
 // target cancels a live document composition exactly once.
 func (state *model) resolveTextInput(context app.TextInputContext) *app.TextInput {
-	if state.overlayModal() {
-		return nil
+	if state.overlayModal() || state.nppImport != nil {
+		if pane := paneForTarget(context.ID); pane >= 0 && (context.ID == editorID || context.ID == rightEditorID) {
+			if doc := state.paneDocument(pane); doc != nil && doc.LargeFile() != nil {
+				return state.largeTextInput(doc, pane)
+			}
+		}
+		if state.overlayModal() {
+			return nil
+		}
 	}
 	if palette := state.commandPalette; palette != nil {
 		if context.ID == paletteInputID {
@@ -272,7 +282,7 @@ func (state *model) reconcileTextOwner(target gfx.ID, input *app.TextInput) {
 	editor := input.Editor
 	if target == editorID || target == rightEditorID {
 		if pane := paneForTarget(target); pane >= 0 {
-			if doc := state.paneDocument(pane); doc != nil {
+			if doc := state.paneDocument(pane); doc != nil && doc.LargeFile() == nil {
 				editor = doc.Editor
 			}
 		}

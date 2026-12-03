@@ -496,11 +496,18 @@ func (state *model) paintToolbar(canvas *gfx.Canvas, width float32) {
 	}
 	doc := state.space.Current()
 	editable := !state.isReadOnly(doc)
+	canUndo, canRedo := false, false
+	if doc.OverlayEditing() && !doc.OverlaySaving() {
+		_, canUndo = doc.Overlay().HistoryStart(false)
+		_, canRedo = doc.Overlay().HistoryStart(true)
+	} else if doc.LargeFile() == nil {
+		canUndo, canRedo = doc.CanUndo(), doc.CanRedo()
+	}
 	separator()
-	if button(undoID, undoIcon, "Undo", editable && doc.CanUndo()) {
+	if button(undoID, undoIcon, "Undo", editable && canUndo) {
 		state.command("Undo")
 	}
-	if button(redoID, redoIcon, "Redo", editable && doc.CanRedo()) {
+	if button(redoID, redoIcon, "Redo", editable && canRedo) {
 		state.command("Redo")
 	}
 	separator()

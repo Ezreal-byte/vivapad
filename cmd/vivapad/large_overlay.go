@@ -195,16 +195,18 @@ func (state *model) paintOverlayDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(0, 0, 0, .25))
 	canvas.HitWithOptions(overlayBackdrop, gfx.Rect{Width: size.Width, Height: size.Height}, "Large file operation", gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	canvas.PushLayer(10)
-	width, height := min(float32(620), size.Width-24), float32(300)
+	width, height := min(float32(620), size.Width-24), float32(365)
 	x, y := (size.Width-width)/2, (size.Height-height)/2
 	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 5, 1, colors.border, colors.popup)
 	title := state.tr("Enable Large File Editing", "启用大文件编辑")
 	lines := []string{
 		state.tr("The overlay allows at most 64 MiB of added data (including undo).", "覆盖层最多容纳 64 MiB 新增数据（含撤销历史）。"),
-		state.tr("Edits are journaled for crash recovery (256 MiB max); the last few edits may be lost if the process is killed.", "修改会写入恢复日志（上限 256 MiB）；进程被强杀时最近几次修改可能丢失。"),
+		state.tr("Crash recovery: journal up to 256 MiB; a kill may lose the last edits.", "恢复日志上限 256 MiB；强杀可能丢失最近几次修改。"),
 		state.tr("Saving rewrites the entire file and clears undo history.", "保存会重写整个文件并清空撤销历史，无法撤销保存。"),
 		state.tr("External changes cause saving to be refused.", "文件在磁盘上被外部修改后，将拒绝保存。"),
-		state.tr("Typing and IME are unavailable; search reads the saved base.", "暂未开放输入和输入法编辑；搜索仍读取基底文件。"),
+		state.tr("Typing, deletion, Enter, Tab, paste, cut and undo/redo are supported.", "支持键入、删除、回车、Tab、粘贴、剪切与撤销/重做。"),
+		state.tr("IME, search/replace and Save As are not supported.", "仍不支持输入法、搜索替换和另存为。"),
+		state.tr("Each key is one undo step; typing is not grouped.", "每个按键是一步撤销，连续输入不会合并。"),
 	}
 	if job := state.largeSave; job != nil {
 		title = state.tr("Saving large file", "正在保存大文件")

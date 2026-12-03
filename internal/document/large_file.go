@@ -1,6 +1,7 @@
 package document
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -66,6 +67,9 @@ func (doc *Document) EnableOverlayEditObserved(setup func(*largefile.ObservedOve
 		}
 		observed := largefile.Observe(largefile.NewOverlay(doc.large))
 		if err := observed.EnableLineIndex(); err != nil {
+			return err
+		}
+		if err := doc.cacheLargeNewline(observed); err != nil {
 			return err
 		}
 		if setup != nil {
@@ -245,4 +249,25 @@ func (doc *Document) LargeViewportWindow(anchor *largefile.LineAnchor, first, co
 		return doc.overlay.WindowAnchored(context.Background(), anchor, first, count)
 	}
 	return doc.large.Window(first, count, focusLine, focusOffset, focusEnd...)
+}
+
+// LargeNewline samples at most the first 64 KiB of the base once. The first LF
+// chooses CRLF or LF; files without LF use LF. Edits and rebases keep this choice.
+func (doc *Document) LargeNewline() string { return doc.largeNewline }
+
+func (doc *Document) cacheLargeNewline(o *largefile.ObservedOverlay) error {
+	if doc.largeNewline != "" {
+		return nil
+	}
+	data := make([]byte, min(int64(64<<10), o.Len()))
+	if len(data) > 0 {
+		if _, err := o.ReadAt(data, 0); err != nil {
+			return err
+		}
+	}
+	doc.largeNewline = "\n"
+	if i := bytes.IndexByte(data, '\n'); i > 0 && data[i-1] == '\r' {
+		doc.largeNewline = "\r\n"
+	}
+	return nil
 }

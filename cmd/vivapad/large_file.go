@@ -8,7 +8,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"vivapad/internal/document"
@@ -163,14 +162,11 @@ func (state *model) focusLargePosition(doc *document.Document, pane, line int, o
 	state.invalidator.Invalidate()
 }
 
-func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc *document.Document) {
+// refreshLargeWindow also runs synchronously after edits, before another key can
+// observe stale window-relative caret positions. Read-only painting uses the same path.
+func (state *model) refreshLargeWindow(doc *document.Document, pane int) largefile.Progress {
 	view := state.largeView(doc, pane)
 	progress := doc.LargeViewProgress(&view.top, &view.contentAnchor)
-	palette, theme := state.palette(), state.editorTheme()
-	font := float32(state.paneFontSize(pane))
-	cell, height := canvas.MonoCellSize(font, 0)
-	view.rowHeight = max(height, float32(int(font*1.5+0.5)), 1)
-	view.rows = min(396, max(1, int((bounds.Height-28)/view.rowHeight)))
 	lastTop := view.bottom(progress.Lines)
 	if view.end {
 		view.top, view.fraction = lastTop, 0
@@ -222,10 +218,6 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 		}
 	}
 	code := state.codeEditorForPane(pane)
-	id, barID, horizontalID := editorID, scrollbarID, horizontalBarID
-	if pane == 1 {
-		id, barID, horizontalID = rightEditorID, rightScrollbarID, rightHorizontalID
-	}
 	if jumpReady {
 		index := view.targetLine - view.loadedTop
 		if index >= 0 && index < len(view.lines) {
@@ -250,6 +242,23 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 	if view.jump && (progress.Done || progress.Err != nil) && view.targetLine > progress.Lines {
 		view.jump = false
 	}
+	return progress
+}
+
+func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc *document.Document) {
+	view := state.largeView(doc, pane)
+	palette, theme := state.palette(), state.editorTheme()
+	font := float32(state.paneFontSize(pane))
+	cell, height := canvas.MonoCellSize(font, 0)
+	view.rowHeight = max(height, float32(int(font*1.5+0.5)), 1)
+	view.rows = min(396, max(1, int((bounds.Height-28)/view.rowHeight)))
+	progress := state.refreshLargeWindow(doc, pane)
+	lastTop := view.bottom(progress.Lines)
+	code := state.codeEditorForPane(pane)
+	id, barID, horizontalID := editorID, scrollbarID, horizontalBarID
+	if pane == 1 {
+		id, barID, horizontalID = rightEditorID, rightScrollbarID, rightHorizontalID
+	}
 	const scrollbarWidth = 12
 	const pad = 6
 	numberWidth := float32(0)
@@ -259,7 +268,7 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 	body := gfx.Rect{X: bounds.X + numberWidth, Y: bounds.Y, Width: max(1, bounds.Width-numberWidth-scrollbarWidth), Height: bounds.Height}
 	code.SetScrollY(view.fraction)
 	code.Paint(canvas, theme, body, components.CodeEditorSnapshot{
-		ID: id, Label: "Large File (Read-Only)", Value: view.value, ReadOnly: true,
+		ID: id, Label: state.largeViewLabel(doc), Value: view.value, ReadOnly: state.isReadOnly(doc),
 		ShowCaret: true, Caret: view.caret, SelectionStart: min(view.anchor, view.caret), SelectionEnd: max(view.anchor, view.caret),
 		FontSize: font, TabWidth: state.tabWidth, HorizontalScrollbarID: horizontalID,
 	})
@@ -441,6 +450,9 @@ func (state *model) largeKey(doc *document.Document, event gfx.KeyEvent) gfx.Eve
 	case gfx.KeyLeft, gfx.KeyRight, gfx.KeyUp, gfx.KeyDown:
 		movement, extend := components.TextareaMovementForKey(event.Key, event.Modifiers)
 		horizontal := event.Key == gfx.KeyLeft || event.Key == gfx.KeyRight
+		if horizontal && movement == components.TextareaMoveNone {
+			extend = event.Modifiers&gfx.ModifierShift != 0
+		}
 		if movement == components.TextareaMoveNone && (!horizontal || event.Modifiers&^gfx.ModifierShift != 0) {
 			return gfx.EventResult{}
 		}
@@ -466,6 +478,10 @@ func (state *model) largeKey(doc *document.Document, event gfx.KeyEvent) gfx.Eve
 		if index := line - view.loadedTop; index >= 0 && index < len(view.lines) {
 			current := view.lines[index]
 			first, last := view.starts[index], view.starts[index]+len(current.Text)
+			if doc.OverlayEditing() && current.Clipped && event.Key == gfx.KeyRight && view.caret == last {
+				state.largeClippedNotice()
+				return result
+			}
 			var target int64
 			var nextColumn int
 			var reposition bool
@@ -521,7 +537,7 @@ func (state *model) largeKey(doc *document.Document, event gfx.KeyEvent) gfx.Eve
 			return gfx.EventResult{}
 		}
 		state.cancelLargeEnd()
-		state.notice = document.ErrLargeFileReadOnly.Error()
+		state.largeEditKey(doc, event)
 	}
 	return result
 }
@@ -529,7 +545,7 @@ func (state *model) largeKey(doc *document.Document, event gfx.KeyEvent) gfx.Eve
 func (state *model) copyLarge(doc *document.Document) {
 	view := state.largeView(doc, state.activePane)
 	if selected := view.selectedText(); selected != "" {
-		if err := app.SetClipboardText(strings.ToValidUTF8(selected, "\uFFFD")); err != nil {
+		if err := largeClipboardWrite(strings.ToValidUTF8(selected, "\uFFFD")); err != nil {
 			state.notice = err.Error()
 		} else if selected == view.value {
 			state.notice = "Copied loaded large-file window only"
@@ -553,4 +569,11 @@ func (state *model) largeStatus(doc *document.Document) string {
 	}
 	return fmt.Sprintf("%s   %.1f MiB   Lines indexed: %d / %s   Ln: %d  Col: %d",
 		mode, float64(doc.LargeContentLen())/(1<<20), progress.Lines, total, line, column)
+}
+
+func (state *model) largeViewLabel(doc *document.Document) string {
+	if doc.OverlayEditing() {
+		return "Large File (Overlay Edit)"
+	}
+	return "Large File (Read-Only)"
 }

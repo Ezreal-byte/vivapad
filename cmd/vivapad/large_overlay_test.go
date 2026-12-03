@@ -178,7 +178,7 @@ func TestLargeOverlayEnableConfirmation(t *testing.T) {
 	if !doc.OverlayEditing() || !strings.Contains(state.largeStatus(doc), "Large File (Overlay Edit)") {
 		t.Fatal("enable/status failed")
 	}
-	assertEditorHitReadOnly(t, driver, editorID, true)
+	assertEditorHitReadOnly(t, driver, editorID, false)
 	state.toggleMonitoring()
 	if state.monitors[doc] != nil {
 		t.Fatal("overlay and tail monitoring became active together")
@@ -188,7 +188,7 @@ func TestLargeOverlayEnableConfirmation(t *testing.T) {
 	if state.largeReplace != nil {
 		t.Fatal("overlay permitted streaming replacement")
 	}
-	for _, command := range []string{"Sort Lines Ascending", "Delete Line", "Unix (LF)", "UTF-16 LE", "Undo", "Replace All in Open Documents"} {
+	for _, command := range []string{"Sort Lines Ascending", "Delete Line", "Unix (LF)", "UTF-16 LE", "Replace All in Open Documents"} {
 		state.command(command)
 		if doc.Editor.String() != "" || !strings.Contains(state.notice, "Read-Only") && command != "Replace All in Open Documents" {
 			t.Fatalf("mutation guard %s: %s", command, state.notice)

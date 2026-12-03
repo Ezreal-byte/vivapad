@@ -15,6 +15,9 @@ import (
 
 func (state *model) command(command string) {
 	if state.overlayModal() {
+		if doc := state.space.Current(); doc.LargeFile() != nil && state.textMutation(command) {
+			state.largeInputAllowed(doc)
+		}
 		return
 	}
 	if state.themeCommand(command) {
@@ -119,8 +122,11 @@ func (state *model) command(command string) {
 				state.notice = "Selected loaded large-file window only"
 			}
 			return
-		case "Read-Only on Current Document", "Toggle File Read-Only Attribute", "Read-Only Attribute in Windows", "File Read-Only Attribute":
+		case "Rename...", "Read-Only on Current Document", "Toggle File Read-Only Attribute", "Read-Only Attribute in Windows", "File Read-Only Attribute":
 			state.notice = document.ErrLargeFileReadOnly.Error()
+			return
+		}
+		if state.largeInputCommand(doc, command) {
 			return
 		}
 		if state.textMutation(command) {
