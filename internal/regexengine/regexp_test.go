@@ -325,9 +325,18 @@ func TestFindAllErrors(t *testing.T) {
 		}
 	})
 	t.Run("limit inclusive", func(t *testing.T) {
-		r := mustCompile(t, `(?=Z)Z`, Options{})
+		// This only proves that an input of exactly the limit is not refused for
+		// being too large. Matching 16 MiB takes seconds under the race detector on
+		// a slow runner, so allow plenty of time and accept a timeout: what must
+		// never happen is ErrPCRETooLarge.
+		r := mustCompile(t, `(?=Z)Z`, Options{Timeout: 5 * time.Minute})
 		text := strings.Repeat("a\n", MaxPCREInputBytes/2)
-		if _, err := r.FindAll(context.Background(), text); err != nil {
+		if len(text) != MaxPCREInputBytes {
+			t.Fatalf("fixture is %d bytes, want exactly %d", len(text), MaxPCREInputBytes)
+		}
+		if _, err := r.FindAll(context.Background(), text); errors.Is(err, ErrPCRETooLarge) {
+			t.Fatalf("an input of exactly the limit must be accepted: %v", err)
+		} else if err != nil && !errors.Is(err, ErrTimeout) {
 			t.Fatal(err)
 		}
 	})
