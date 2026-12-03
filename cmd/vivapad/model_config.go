@@ -27,8 +27,13 @@ func newConfig(state *model) app.Config {
 		Icon:        assets.WindowIcon(),
 	}
 	config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
+		// Numbered tabs, tab cycling and split-tab clicks can update paneDocs
+		// directly. Settle whole-document selection before painting the new owner.
+		state.leaveLargeDocument(state.paneDocument(state.activePane))
 		state.beginThemeFrame()
 		state.paint(canvas, size)
+		// Tab hit handling can select the new owner during paint itself.
+		state.leaveLargeDocument(state.paneDocument(state.activePane))
 	}
 	config.OnActivate = func() {
 		state.refreshHexView()
@@ -1317,6 +1322,7 @@ func newConfig(state *model) app.Config {
 		state.consumeFileSearch()
 		state.consumeLargeSearch()
 		state.consumeLargeEnd()
+		state.consumeLargeCopy()
 		state.consumeLargeReplace()
 		state.consumeFolderChanges()
 		state.consumeMonitorChanges()
@@ -1360,6 +1366,7 @@ func newConfig(state *model) app.Config {
 		state.cancelFileSearch()
 		state.cancelLargeSearch()
 		state.cancelLargeEnd()
+		state.cancelLargeCopy()
 		if state.largeReplace != nil && state.largeReplace.cancel != nil {
 			state.largeReplace.cancel()
 		}

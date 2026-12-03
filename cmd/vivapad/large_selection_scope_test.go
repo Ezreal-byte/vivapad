@@ -10,7 +10,7 @@ import (
 	"vivapad/internal/document"
 )
 
-func TestLargeSelectAllAndCopyDiscloseLoadedWindow(t *testing.T) {
+func TestLargeSelectAllAndCopyWholeDocument(t *testing.T) {
 	threshold := document.LargeFileThreshold
 	document.LargeFileThreshold = 128
 	t.Cleanup(func() { document.LargeFileThreshold = threshold })
@@ -32,20 +32,23 @@ func TestLargeSelectAllAndCopyDiscloseLoadedWindow(t *testing.T) {
 	if len(view.value) == 0 || len(view.value) >= len(contents) {
 		t.Fatalf("fixture does not have a bounded window: %d/%d bytes", len(view.value), len(contents))
 	}
+	clip := selectionClipboard(t, "unchanged")
 	state.command("Select All")
-	if view.selectedText() != view.value || state.notice != "Selected loaded large-file window only" {
-		t.Fatalf("Select All hid its partial scope: selection=%d/%d notice=%q", len(view.selectedText()), len(view.value), state.notice)
+	if !view.selectAll || state.notice != state.largeSelectionNotice(state.space.Current()) {
+		t.Fatalf("Select All did not select whole document: selection=%d/%d notice=%q", len(view.selectedText()), len(view.value), state.notice)
 	}
 	state.command("Copy")
-	if state.notice != "Copied loaded large-file window only" {
-		t.Fatalf("Copy hid its partial scope: %q", state.notice)
+	finishSelectionCopy(t, state, driver)
+	if !strings.Contains(state.notice, state.tr("Copied entire document", "已复制整个文档")) {
+		t.Fatalf("Copy did not disclose whole document: %q", state.notice)
 	}
-	if got := driver.Clipboard(); got != view.value {
-		t.Fatalf("copied %d bytes, want loaded window %d", len(got), len(view.value))
+	if got := *clip; got != contents {
+		t.Fatalf("copied %d bytes, want whole document %d", len(got), len(contents))
 	}
+	inputEmptyEditor(t, state.space.Current())
 }
 
-func TestLargeSelectAllAndCopyUseActiveSplitPaneWindow(t *testing.T) {
+func TestLargeSelectAllAndCopyUseActiveSplitPane(t *testing.T) {
 	threshold := document.LargeFileThreshold
 	document.LargeFileThreshold = 128
 	t.Cleanup(func() { document.LargeFileThreshold = threshold })
@@ -69,10 +72,13 @@ func TestLargeSelectAllAndCopyUseActiveSplitPaneWindow(t *testing.T) {
 	if !state.splitEnabled || state.activePane != 1 || left == right || right.value == "" {
 		t.Fatal("split fixture did not load independent pane windows")
 	}
+	clip := selectionClipboard(t, "unchanged")
 	state.command("Select All")
 	state.command("Copy")
-	if right.selectedText() != right.value || left.selectedText() != "" ||
-		state.notice != "Copied loaded large-file window only" || driver.Clipboard() != right.value {
+	finishSelectionCopy(t, state, driver)
+	if !right.selectAll || left.selectAll || left.selectedText() != "" ||
+		!strings.Contains(state.notice, state.tr("Copied entire document", "已复制整个文档")) || *clip != strings.Repeat("omega beta gamma\n", 800) {
 		t.Fatalf("split copy used wrong pane: right=%d/%d left=%d notice=%q", len(right.selectedText()), len(right.value), len(left.selectedText()), state.notice)
 	}
+	inputEmptyEditor(t, state.space.Current())
 }

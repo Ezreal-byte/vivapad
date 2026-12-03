@@ -103,6 +103,7 @@ func (state *model) startOverlaySave(doc *document.Document) {
 	}
 	state.cancelLargeSearch()
 	state.cancelLargeEnd()
+	state.cancelLargeCopy()
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &overlaySaveJob{doc: doc, work: work, cancel: cancel, done: make(chan struct{})}
 	state.largeSave = job

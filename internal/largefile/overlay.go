@@ -49,6 +49,7 @@ type Overlay struct {
 	history                   []overlayEdit
 	cursor                    int
 	state, serial, savedState uint64
+	version                   uint64
 	savedLen                  int64
 	savedDigest               []byte
 	lines                     *overlayLines
@@ -87,6 +88,15 @@ func (o *Overlay) Len() int64 {
 	o.mu.RLock()
 	defer o.mu.RUnlock()
 	return o.length()
+}
+
+// Version changes on every successful edit, undo, redo and rebase. Unlike an
+// undo state ID it never returns to an earlier value, so background readers
+// can reject a result even when an intervening edit was undone.
+func (o *Overlay) Version() uint64 {
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	return o.version
 }
 
 // EditCount counts applied undo steps. AddedBytes counts all bytes appended
@@ -226,6 +236,7 @@ func (o *Overlay) Replace(start, end int64, data []byte) error {
 	o.history = append(o.history[:o.cursor], edit)
 	o.cursor++
 	o.serial++
+	o.version++
 	o.state = edit.after
 	o.pieces, o.ends = pieces, ends
 	return nil
@@ -313,6 +324,7 @@ func (o *Overlay) Undo() bool {
 		return false
 	}
 	o.state = e.before
+	o.version++
 	o.cursor--
 	return true
 }
@@ -339,6 +351,7 @@ func (o *Overlay) Redo() bool {
 		return false
 	}
 	o.state = e.after
+	o.version++
 	o.cursor++
 	return true
 }

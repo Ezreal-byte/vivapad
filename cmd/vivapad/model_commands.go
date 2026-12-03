@@ -116,11 +116,7 @@ func (state *model) command(command string) {
 			state.copyLarge(doc)
 			return
 		case "Select All":
-			view := state.largeView(doc, state.activePane)
-			view.anchor, view.caret = 0, len(view.value)
-			if view.value != "" {
-				state.notice = "Selected loaded large-file window only"
-			}
+			state.selectAllLarge(doc)
 			return
 		case "Rename...", "Read-Only on Current Document", "Toggle File Read-Only Attribute", "Read-Only Attribute in Windows", "File Read-Only Attribute":
 			state.notice = document.ErrLargeFileReadOnly.Error()

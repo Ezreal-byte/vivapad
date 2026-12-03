@@ -140,7 +140,7 @@ func TestEditorRightClickTargetsSelectedSplitPane(t *testing.T) {
 	}
 }
 
-func TestLargeEditorRightClickCopiesLoadedWindowWithoutEditing(t *testing.T) {
+func TestLargeEditorRightClickCopiesWholeDocumentWithoutEditing(t *testing.T) {
 	threshold := document.LargeFileThreshold
 	document.LargeFileThreshold = 128
 	t.Cleanup(func() { document.LargeFileThreshold = threshold })
@@ -157,6 +157,7 @@ func TestLargeEditorRightClickCopiesLoadedWindowWithoutEditing(t *testing.T) {
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
+	clip := selectionClipboard(t, "previous")
 	view := state.largeView(state.space.Current(), 0)
 	view.anchor, view.caret = 6, 10
 	rightClickEditor(t, driver, editorID)
@@ -169,19 +170,21 @@ func TestLargeEditorRightClickCopiesLoadedWindowWithoutEditing(t *testing.T) {
 		}
 	}
 	clickContextMenu(t, driver, "Copy")
-	if driver.Clipboard() != "beta" {
-		t.Fatalf("large-file selected Copy = %q, want beta", driver.Clipboard())
+	if *clip != "beta" {
+		t.Fatalf("large-file selected Copy = %q, want beta", *clip)
 	}
 	rightClickEditor(t, driver, editorID)
 	clickContextMenu(t, driver, "Select All")
-	if view.selectedText() != view.value || state.notice != "Selected loaded large-file window only" {
+	if !view.selectAll || state.notice != state.largeSelectionNotice(state.space.Current()) {
 		t.Fatalf("large-file Select All scope: selection=%d/%d notice=%q", len(view.selectedText()), len(view.value), state.notice)
 	}
 	rightClickEditor(t, driver, editorID)
 	clickContextMenu(t, driver, "Copy")
-	if driver.Clipboard() != view.value || state.notice != "Copied loaded large-file window only" {
-		t.Fatalf("large-file full-window Copy scope: clipboard=%d/%d notice=%q", len(driver.Clipboard()), len(view.value), state.notice)
+	finishSelectionCopy(t, state, driver)
+	if *clip != strings.Repeat("omega beta gamma\n", 800) || !strings.Contains(state.notice, state.tr("Copied entire document", "已复制整个文档")) {
+		t.Fatalf("large-file whole-document Copy scope: clipboard=%d/%d notice=%q", len(*clip), len(view.value), state.notice)
 	}
+	inputEmptyEditor(t, state.space.Current())
 }
 
 func TestEditorRightClickRetainsMultipleAndRectangularSelections(t *testing.T) {

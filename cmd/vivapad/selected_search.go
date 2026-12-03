@@ -12,6 +12,9 @@ import (
 const selectedFindLimit = 1024
 
 func largeSelectedSearchTarget(view *largeView, expand bool) (string, int, int) {
+	if view.selectAll {
+		return "", 0, 0
+	}
 	if view.loadedTop != view.top || view.anchor < 0 || view.caret < 0 || view.anchor > len(view.value) || view.caret > len(view.value) {
 		return "", 0, 0
 	}

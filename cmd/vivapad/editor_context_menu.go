@@ -48,7 +48,7 @@ func (state *model) editorContextSelection() (selected, rectangular, multiple bo
 	selected = doc.Editor.Selection().Start != doc.Editor.Selection().End
 	if doc.LargeFile() != nil {
 		view := state.largeView(doc, state.editorContext.pane)
-		selected = view.anchor != view.caret
+		selected = view.selectAll || view.anchor != view.caret
 	} else if ranges := state.multiSelections[state.editorContext.pane]; ranges.active && ranges.doc == doc && ranges.value == doc.Editor.String() {
 		multiple = true
 		selected = false

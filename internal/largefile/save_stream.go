@@ -201,6 +201,7 @@ func (o *Overlay) Rebase(newBase *File) error {
 	o.pieces, o.ends = next.pieces, next.ends
 	o.added, o.history, o.cursor = nil, nil, 0
 	o.state, o.serial, o.savedState = 0, 0, 0
+	o.version++
 	o.savedLen, o.savedDigest = 0, nil
 	return nil
 }

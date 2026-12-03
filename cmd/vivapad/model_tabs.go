@@ -31,6 +31,9 @@ func (state *model) closeTab(index int) {
 }
 
 func (state *model) releaseDocument(doc *document.Document) {
+	if state.largeCopy != nil && state.largeCopy.doc == doc {
+		state.cancelLargeCopy()
+	}
 	if err := state.removeOverlayJournal(doc); err != nil {
 		state.notice = err.Error()
 	}

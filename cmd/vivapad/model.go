@@ -393,6 +393,7 @@ type model struct {
 	largeDrag, largeDragPane      int
 	largeSearch                   *largeSearchJob
 	largeEnd                      *largeEndJob
+	largeCopy                     *largeCopyJob
 	largeNoticeDoc                *document.Document
 	largeNoticeText               string
 	largeReplace                  *largeReplaceRequest

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"math"
 	"strconv"
 	"strings"
@@ -26,6 +28,7 @@ type largeView struct {
 	lines                                         []largefile.Line
 	starts                                        []int
 	anchor, caret                                 int
+	selectAll                                     bool
 	columnBase                                    int
 	clipped                                       bool
 	targetLine                                    int
@@ -45,6 +48,7 @@ type largeEndJob struct {
 	start, end         int64
 	cancel             context.CancelFunc
 	reply              chan largeEndReply
+	selectionEnd       bool
 }
 
 type largeEndReply struct {
@@ -73,8 +77,36 @@ func (state *model) startLargeEnd(doc *document.Document, view *largeView, pane,
 	// Keep this worker bound to its original base if an overlay save swaps
 	// Document.large before the canceled worker gets scheduled.
 	file := doc.LargeFile()
+	overlay := doc.Overlay()
+	var version uint64
+	if overlay != nil {
+		version = overlay.Version()
+	}
 	go func() {
-		count, err := file.CountRunesContext(ctx, start, end)
+		var count int
+		var err error
+		if overlay == nil {
+			count, err = file.CountRunesContext(ctx, start, end)
+		} else {
+			reader := bufio.NewReaderSize(io.NewSectionReader(overlay, start, end-start), 1<<20)
+			for {
+				if count%4096 == 0 {
+					if err = ctx.Err(); err != nil {
+						break
+					}
+				}
+				if _, _, err = reader.ReadRune(); err != nil {
+					if err == io.EOF {
+						err = nil
+					}
+					break
+				}
+				count++
+			}
+			if overlay.Version() != version {
+				err = largefile.ErrChanged
+			}
+		}
 		job.reply <- largeEndReply{count: count, err: err}
 		wake()
 	}()
@@ -98,6 +130,10 @@ func (state *model) consumeLargeEnd() {
 			return
 		}
 		state.focusLargePosition(job.doc, job.pane, job.line, job.end, job.column+reply.count)
+		if job.selectionEnd {
+			state.refreshLargeWindow(job.doc, job.pane)
+			state.revealLargeSelectionTail(job.doc, job.column+reply.count)
+		}
 	default:
 	}
 }
@@ -116,7 +152,18 @@ func (state *model) largeView(doc *document.Document, pane int) *largeView {
 }
 
 func (view *largeView) selectedText() string {
+	// Whole-document operations must use the logical source, never this window.
+	if view.selectAll {
+		return ""
+	}
 	return view.value[min(view.anchor, view.caret):max(view.anchor, view.caret)]
+}
+
+func (view *largeView) selection() (int, int) {
+	if view.selectAll {
+		return 0, len(view.value)
+	}
+	return min(view.anchor, view.caret), max(view.anchor, view.caret)
 }
 
 func (view *largeView) position() (int, int, int64) {
@@ -267,9 +314,10 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 	}
 	body := gfx.Rect{X: bounds.X + numberWidth, Y: bounds.Y, Width: max(1, bounds.Width-numberWidth-scrollbarWidth), Height: bounds.Height}
 	code.SetScrollY(view.fraction)
+	selectionStart, selectionEnd := view.selection()
 	code.Paint(canvas, theme, body, components.CodeEditorSnapshot{
 		ID: id, Label: state.largeViewLabel(doc), Value: view.value, ReadOnly: state.isReadOnly(doc),
-		ShowCaret: true, Caret: view.caret, SelectionStart: min(view.anchor, view.caret), SelectionEnd: max(view.anchor, view.caret),
+		ShowCaret: true, Caret: view.caret, SelectionStart: selectionStart, SelectionEnd: selectionEnd,
 		FontSize: font, TabWidth: state.tabWidth, HorizontalScrollbarID: horizontalID,
 	})
 	view.fraction = code.ScrollY()
@@ -321,6 +369,9 @@ func (state *model) largePointer(event gfx.PointerEvent) (gfx.EventResult, bool)
 		switch event.Target {
 		case editorID, rightEditorID:
 			state.activatePane(pane)
+			view.selectAll = false
+			state.clearLargeSelectionNotice()
+			state.cancelLargeCopy()
 			if offset, ok := code.OffsetAt(gfx.Point{X: event.X, Y: event.Y}); ok {
 				if event.Modifiers&gfx.ModifierShift == 0 {
 					view.anchor = offset
@@ -426,6 +477,40 @@ func (state *model) largeKey(doc *document.Document, event gfx.KeyEvent) gfx.Eve
 	}
 	view := state.largeView(doc, state.activePane)
 	result := gfx.EventResult{Handled: true, Repaint: true}
+	if event.Key == gfx.KeyEscape && (view.selectAll || state.largeCopy != nil) {
+		view.selectAll = false
+		view.anchor = view.caret
+		state.clearLargeSelectionNotice()
+		state.cancelLargeCopy()
+		return result
+	}
+	if view.selectAll {
+		switch event.Key {
+		case gfx.KeyLeft, gfx.KeyUp, gfx.KeyHome, gfx.KeyPageUp,
+			gfx.KeyRight, gfx.KeyDown, gfx.KeyEnd, gfx.KeyPageDown:
+			view.selectAll = false
+			state.clearLargeSelectionNotice()
+			state.cancelLargeCopy()
+			if event.Key == gfx.KeyLeft || event.Key == gfx.KeyUp || event.Key == gfx.KeyHome || event.Key == gfx.KeyPageUp {
+				state.focusLargePosition(doc, state.activePane, 1, 0, 1)
+			} else {
+				state.jumpLarge(doc, doc.LineCount(), largefile.Match{})
+				state.refreshLargeWindow(doc, state.activePane)
+				if len(view.lines) > 0 {
+					last := view.lines[len(view.lines)-1]
+					state.focusLargePosition(doc, state.activePane, last.Number, last.EndOffset, 1)
+					state.refreshLargeWindow(doc, state.activePane)
+					if last.Clipped {
+						state.revealLargeSelectionTail(doc, 0)
+						state.startLargeEnd(doc, view, state.activePane, last.Number, 1, last.Offset, last.EndOffset)
+						state.largeEnd.selectionEnd = true
+					}
+				}
+			}
+			state.refreshLargeWindow(doc, state.activePane)
+			return result
+		}
+	}
 	switch event.Key {
 	case gfx.KeyPageUp, gfx.KeyPageDown:
 		state.cancelLargeEnd()
@@ -544,6 +629,10 @@ func (state *model) largeKey(doc *document.Document, event gfx.KeyEvent) gfx.Eve
 
 func (state *model) copyLarge(doc *document.Document) {
 	view := state.largeView(doc, state.activePane)
+	if view.selectAll {
+		state.startLargeCopy(doc, false)
+		return
+	}
 	if selected := view.selectedText(); selected != "" {
 		if err := largeClipboardWrite(strings.ToValidUTF8(selected, "\uFFFD")); err != nil {
 			state.notice = err.Error()
@@ -567,8 +656,12 @@ func (state *model) largeStatus(doc *document.Document) string {
 			mode += state.tr(" — Recovery unavailable", " — 恢复不可用")
 		}
 	}
-	return fmt.Sprintf("%s   %.1f MiB   Lines indexed: %d / %s   Ln: %d  Col: %d",
+	status := fmt.Sprintf("%s   %.1f MiB   Lines indexed: %d / %s   Ln: %d  Col: %d",
 		mode, float64(doc.LargeContentLen())/(1<<20), progress.Lines, total, line, column)
+	if state.largeView(doc, state.activePane).selectAll {
+		status += "   " + state.largeSelectionNotice(doc)
+	}
+	return status
 }
 
 func (state *model) largeViewLabel(doc *document.Document) string {

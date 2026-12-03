@@ -290,6 +290,17 @@ func (file *File) CacheBytes() int {
 	return len(file.pages) * pageSize
 }
 
+// ReadAt reads physical bytes from the caller-owned base handle. It retains a
+// work reference for Close, and leaves viewport cache pages undisturbed. Callers
+// doing bulk work should use bounded chunks and check cancellation between them.
+func (file *File) ReadAt(p []byte, off int64) (int, error) {
+	if !file.begin() {
+		return 0, os.ErrClosed
+	}
+	defer file.work.Done()
+	return file.handle.ReadAt(p, off)
+}
+
 func (file *File) page(offset int64) ([]byte, error) {
 	base := offset / pageSize * pageSize
 	if hit := file.pages[base]; hit != nil {

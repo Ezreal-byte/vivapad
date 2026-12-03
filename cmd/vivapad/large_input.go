@@ -50,6 +50,9 @@ func (view *largeView) logicalOffset(index int) int64 {
 }
 
 func (state *model) largeEditRange(doc *document.Document) (int64, int64, bool) {
+	if state.largeView(doc, state.activePane).selectAll {
+		return 0, doc.Overlay().Len(), true
+	}
 	state.refreshLargeWindow(doc, state.activePane)
 	view := state.largeView(doc, state.activePane)
 	if len(view.lines) == 0 || view.loadedTop != view.top {
@@ -96,7 +99,9 @@ func (state *model) focusLargeOffset(doc *document.Document, off int64) {
 
 func (state *model) replaceLarge(doc *document.Document, start, end int64, value string) {
 	state.cancelLargeEnd()
+	whole := state.largeView(doc, state.activePane).selectAll
 	if start == end && value == "" {
+		state.clearLargeSelection(doc)
 		return
 	}
 	// The pending caret must remain representable in the hard-clipped window.
@@ -111,7 +116,7 @@ func (state *model) replaceLarge(doc *document.Document, start, end int64, value
 	if i := strings.LastIndexAny(value, "\r\n"); i >= 0 {
 		column = int64(len(value) - i - 1)
 	}
-	if column > largefile.MaxLineBytes {
+	if column > largefile.MaxLineBytes && !whole {
 		state.largeClippedNotice()
 		return
 	}
@@ -123,7 +128,12 @@ func (state *model) replaceLarge(doc *document.Document, start, end int64, value
 		}
 		return
 	}
+	state.clearLargeSelection(doc)
 	state.focusLargeOffset(doc, start+int64(len(value)))
+	if whole && value != "" {
+		last := value[strings.LastIndexAny(value, "\r\n")+1:]
+		state.revealLargeSelectionTail(doc, utf8.RuneCountInString(last)+1)
+	}
 	state.invalidator.Invalidate()
 }
 
@@ -172,7 +182,7 @@ func (state *model) deleteLarge(doc *document.Document, backward bool) {
 	if !ok {
 		return
 	}
-	if start != end {
+	if start != end || state.largeView(doc, state.activePane).selectAll {
 		state.replaceLarge(doc, start, end, "")
 		return
 	}
@@ -265,6 +275,7 @@ func (state *model) historyLarge(doc *document.Document, redo bool) {
 		changed = doc.Overlay().Undo()
 	}
 	if changed {
+		state.clearLargeSelection(doc)
 		state.focusLargeOffset(doc, off)
 		state.invalidator.Invalidate()
 	}
@@ -309,6 +320,10 @@ func (state *model) largeInputCommand(doc *document.Document, command string) bo
 		}
 	case "Cut":
 		if state.largeInputAllowed(doc) {
+			if state.largeView(doc, state.activePane).selectAll {
+				state.startLargeCopy(doc, true)
+				return true
+			}
 			start, end, ok := state.largeEditRange(doc)
 			if ok && start != end {
 				value := state.largeView(doc, state.activePane).selectedText()
@@ -329,10 +344,11 @@ func (state *model) largeInputCommand(doc *document.Document, command string) bo
 
 func (state *model) largeTextState(doc *document.Document, pane int) app.TextState {
 	view := state.largeView(doc, pane)
+	start, end := view.selection()
 	return app.TextState{Value: view.value, Selection: app.TextRange{
-		Start: utf8.RuneCountInString(view.value[:min(view.anchor, view.caret)]),
-		End:   utf8.RuneCountInString(view.value[:max(view.anchor, view.caret)]),
-	}, SelectionReversed: view.caret < view.anchor, Redraw: true}
+		Start: utf8.RuneCountInString(view.value[:start]),
+		End:   utf8.RuneCountInString(view.value[:end]),
+	}, SelectionReversed: !view.selectAll && view.caret < view.anchor, Redraw: true}
 }
 
 // No Editor is attached, even in read-only mode. Composition is refused before
@@ -355,6 +371,9 @@ func (state *model) largeTextInput(doc *document.Document, pane int) *app.TextIn
 				state.insertLarge(doc, event.Text, true)
 			case app.TextSetSelection:
 				view := state.largeView(doc, pane)
+				view.selectAll = false
+				state.clearLargeSelectionNotice()
+				state.cancelLargeCopy()
 				offset := func(index int) int {
 					i := 0
 					for range max(0, index) {
@@ -376,9 +395,7 @@ func (state *model) largeTextInput(doc *document.Document, pane int) *app.TextIn
 				case app.TextRedo:
 					state.historyLarge(doc, true)
 				case app.TextSelectAll:
-					view := state.largeView(doc, pane)
-					view.anchor, view.caret = 0, len(view.value)
-					state.notice = "Selected loaded large-file window only"
+					state.selectAllLarge(doc)
 				case app.TextDeleteBackward:
 					key = gfx.KeyBackspace
 				case app.TextDeleteForward:
