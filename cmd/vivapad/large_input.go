@@ -35,6 +35,7 @@ func (state *model) largeInputAllowed(doc *document.Document) bool {
 	default:
 		return true
 	}
+	state.cancelLargeComposition(doc)
 	return false
 }
 
@@ -141,13 +142,25 @@ func (state *model) insertLarge(doc *document.Document, value string, paste bool
 	if !state.largeInputAllowed(doc) {
 		return
 	}
+	value, ok := state.largeInputValue(doc, value, paste)
+	if !ok {
+		return
+	}
+	start, end, ok := state.largeEditRange(doc)
+	if ok {
+		state.replaceLarge(doc, start, end, value)
+	}
+}
+
+// Shared by ordinary input and IME results; only the caller chooses the range.
+func (state *model) largeInputValue(doc *document.Document, value string, paste bool) (string, bool) {
 	if len(value) > largeInputLimit {
 		state.notice = state.tr("Input exceeds the 16 MiB limit", "输入内容超过 16 MiB 上限")
-		return
+		return "", false
 	}
 	if !utf8.ValidString(value) {
 		state.notice = state.tr("Input is not valid UTF-8", "输入内容不是有效的 UTF-8")
-		return
+		return "", false
 	}
 	hadText := value != ""
 	value = strings.Map(func(r rune) rune {
@@ -162,16 +175,13 @@ func (state *model) insertLarge(doc *document.Document, value string, paste bool
 	}
 	if len(value) > largeInputLimit {
 		state.notice = state.tr("Input exceeds the 16 MiB limit after newline conversion", "换行转换后的输入内容超过 16 MiB 上限")
-		return
+		return "", false
 	}
 	// An empty native TextPaste deletes a cut selection. Filtered typing does not.
 	if value == "" && (!paste || hadText) {
-		return
+		return "", false
 	}
-	start, end, ok := state.largeEditRange(doc)
-	if ok {
-		state.replaceLarge(doc, start, end, value)
-	}
+	return value, true
 }
 
 func (state *model) deleteLarge(doc *document.Document, backward bool) {
@@ -261,6 +271,9 @@ func largeRuneDeletion(o *largefile.ObservedOverlay, off int64, backward bool) (
 }
 
 func (state *model) historyLarge(doc *document.Document, redo bool) {
+	if state.cancelLargeComposition(doc) {
+		return
+	}
 	if !state.largeInputAllowed(doc) {
 		return
 	}
@@ -344,24 +357,80 @@ func (state *model) largeInputCommand(doc *document.Document, command string) bo
 
 func (state *model) largeTextState(doc *document.Document, pane int) app.TextState {
 	view := state.largeView(doc, pane)
+	if view.preedit != nil {
+		next := app.TextStateOf(view.preedit.preview)
+		next.CompositionIdentity = view.imeOwner.TentativeCompositionIdentity()
+		next.Redraw = true
+		return next
+	}
 	start, end := view.selection()
-	return app.TextState{Value: view.value, Selection: app.TextRange{
+	next := app.TextState{Value: view.value, Selection: app.TextRange{
 		Start: utf8.RuneCountInString(view.value[:start]),
 		End:   utf8.RuneCountInString(view.value[:end]),
 	}, SelectionReversed: !view.selectAll && view.caret < view.anchor, Redraw: true}
+	if view.imeOwner != nil {
+		next.TentativeComposition = true
+		next.CompositionIdentity = view.imeOwner.TentativeCompositionIdentity()
+	}
+	return next
 }
 
-// No Editor is attached, even in read-only mode. Composition is refused before
-// dispatch, including stale callbacks and platforms which ignore DisableIME.
+// No document Editor is attached. Windows TSF and Linux IBus/fcitx use Viva's
+// existing bridge; their real input methods remain unverified.
 func (state *model) largeTextInput(doc *document.Document, pane int) *app.TextInput {
-	return &app.TextInput{DisableIME: true, NavigationKeys: true,
-		State: state.largeTextState(doc, pane), OnEvent: func(event app.TextEvent) (app.TextState, error) {
-			if event.CompositionPhase != text.CompositionNone || event.Kind == app.TextSetMarked || event.Kind == app.TextUnmark || event.Kind == app.TextCancelComposition {
-				state.notice = state.tr("Large-file editing does not support IME", "大文件编辑暂不支持输入法")
-				return state.largeTextState(doc, pane), nil
-			}
+	view := state.largeView(doc, pane)
+	// Resolving a provider must not turn a routine repaint into a gate notice.
+	notice := state.notice
+	allowed := state.largeInputAllowed(doc)
+	state.notice = notice
+	if !allowed {
+		view.imeOwner = nil
+	}
+	if allowed && view.imeOwner == nil {
+		view.imeOwner = text.NewEditor("")
+		view.imeOwner.EnableTentativeComposition()
+	}
+	owner := view.imeOwner
+	// The native surface is geometry/event ingress only, just like Viva's
+	// CodeEditor. Keep palette RGB but suppress its duplicate single-line text;
+	// our pane paints all glyphs and the semantic-color preedit underline.
+	color := state.palette().editorForeground
+	color.Alpha = 0
+	return &app.TextInput{DisableIME: !allowed, NavigationKeys: true,
+		Bounds: view.imeBounds(), FontSize: view.fontSize, Color: color, MonoFace: view.monoFace,
+		HideNativeOverlays: true,
+		State:              state.largeTextState(doc, pane), OnEvent: func(event app.TextEvent) (app.TextState, error) {
 			if state.paneDocument(pane) != doc {
 				return app.TextState{}, nil
+			}
+			if largeCompositionEvent(event) {
+				if !state.largeInputAllowed(doc) {
+					return state.largeTextState(doc, pane), nil
+				}
+				if owner == nil || view.imeOwner != owner {
+					return state.largeTextState(doc, pane), nil
+				}
+				state.activatePane(pane)
+				state.applyLargeComposition(doc, pane, event)
+				return state.largeTextState(doc, pane), nil
+			}
+			if view.preedit != nil {
+				if !state.largeInputAllowed(doc) {
+					return state.largeTextState(doc, pane), nil
+				}
+				if owner != view.imeOwner {
+					return state.largeTextState(doc, pane), nil
+				}
+				switch {
+				case event.Kind == app.TextInsert:
+					event.CompositionPhase = text.CompositionResult
+					state.applyLargeComposition(doc, pane, event)
+				case event.Kind == app.TextCommandEvent && (event.Command == app.TextUndo || event.Command == app.TextRedo):
+					state.cancelLargeComposition(doc)
+				case event.Kind == app.TextCommandEvent && event.Command == app.TextSelectAll:
+					state.selectAllLarge(doc)
+				}
+				return state.largeTextState(doc, pane), nil
 			}
 			state.activatePane(pane)
 			switch event.Kind {

@@ -88,6 +88,7 @@ func (state *model) confirmOverlayEditIndexed(progress largefile.Progress) {
 }
 
 func (state *model) startOverlaySave(doc *document.Document) {
+	state.cancelLargeComposition(doc)
 	if state.largeSave != nil {
 		state.notice = document.ErrOverlaySaveInProgress.Error()
 		return
@@ -196,7 +197,7 @@ func (state *model) paintOverlayDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(0, 0, 0, .25))
 	canvas.HitWithOptions(overlayBackdrop, gfx.Rect{Width: size.Width, Height: size.Height}, "Large file operation", gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	canvas.PushLayer(10)
-	width, height := min(float32(620), size.Width-24), float32(365)
+	width, height := min(float32(620), size.Width-24), float32(395)
 	x, y := (size.Width-width)/2, (size.Height-height)/2
 	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 5, 1, colors.border, colors.popup)
 	title := state.tr("Enable Large File Editing", "启用大文件编辑")
@@ -206,7 +207,9 @@ func (state *model) paintOverlayDialog(canvas *gfx.Canvas, size gfx.Size) {
 		state.tr("Saving rewrites the entire file and clears undo history.", "保存会重写整个文件并清空撤销历史，无法撤销保存。"),
 		state.tr("External changes cause saving to be refused.", "文件在磁盘上被外部修改后，将拒绝保存。"),
 		state.tr("Typing, deletion, Enter, Tab, paste, cut and undo/redo are supported.", "支持键入、删除、回车、Tab、粘贴、剪切与撤销/重做。"),
-		state.tr("IME, search/replace and Save As are not supported.", "仍不支持输入法、搜索替换和另存为。"),
+		state.tr("Chinese and other IMEs are experimental, unverified with real input methods.", "中文等输入法为实验性功能，尚未经真实输入法验证，"),
+		state.tr("Candidate placement or composition display may be incorrect; use paste instead.", "可能出现候选窗位置或组合显示异常；可用粘贴代替。"),
+		state.tr("Search/replace and Save As remain unavailable.", "搜索替换和另存为仍不可用。"),
 		state.tr("Each key is one undo step; typing is not grouped.", "每个按键是一步撤销，连续输入不会合并。"),
 	}
 	if job := state.largeSave; job != nil {

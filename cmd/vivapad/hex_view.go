@@ -610,6 +610,10 @@ func (state *model) hexTextInput(id gfx.ID) *app.TextInput {
 		if state.hexView != d {
 			return app.TextState{}, nil
 		}
+		if largeCompositionEvent(event) {
+			state.hexMessage(state.tr("IME is unavailable in Hex view", "Hex 视图不开放输入法"), false)
+			return app.TextState{Redraw: true}, nil
+		}
 		if event.Kind == app.TextInsert || event.Kind == app.TextPaste {
 			result := state.hexKey(gfx.KeyEvent{Target: hexGridID, Text: event.Text}, false)
 			return app.TextState{Redraw: result.Repaint}, nil

@@ -14,6 +14,15 @@ import (
 )
 
 func (state *model) command(command string) {
+	if doc := state.space.Current(); doc.LargeFile() != nil {
+		if view := state.largeView(doc, state.activePane); view.preedit != nil {
+			switch command {
+			case "Undo", "Redo", "Cut", "Paste":
+				state.cancelLargeComposition(doc)
+				return
+			}
+		}
+	}
 	if state.overlayModal() {
 		if doc := state.space.Current(); doc.LargeFile() != nil && state.textMutation(command) {
 			state.largeInputAllowed(doc)

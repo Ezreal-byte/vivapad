@@ -52,6 +52,7 @@ func (state *model) largeSelectionNotice(doc *document.Document) string {
 }
 
 func (state *model) selectAllLarge(doc *document.Document) {
+	state.cancelLargeComposition(doc)
 	state.cancelLargeEnd()
 	view := state.largeView(doc, state.activePane)
 	view.selectAll = true
@@ -115,6 +116,7 @@ func (state *model) revealLargeSelectionTail(doc *document.Document, column int)
 func (state *model) leaveLargeDocument(next *document.Document) {
 	for doc := range state.largeViews {
 		if doc != next {
+			state.cancelLargeComposition(doc)
 			state.clearLargeSelection(doc)
 		}
 	}

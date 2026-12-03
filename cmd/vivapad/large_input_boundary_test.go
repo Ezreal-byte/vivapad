@@ -176,27 +176,12 @@ func TestLargeInputGatesAndIME(t *testing.T) {
 	state, driver, doc := largeInputFixture(t, "base\r\n", false)
 	config := newConfig(state)
 	input := config.TextInput(app.TextInputContext{ID: editorID})
-	if input == nil || !input.DisableIME || input.Editor != nil {
-		t.Fatal("large input must disable IME and detach Editor")
+	if input == nil || input.DisableIME || input.Editor != nil {
+		t.Fatal("editable large input must enable experimental IME and detach Editor")
 	}
 	before := overlayBytes(t, doc)
 	for _, chinese := range []bool{false, true} {
 		state.chineseUI = chinese
-		for _, event := range []app.TextEvent{
-			{Kind: app.TextSetMarked, Text: "输入"},
-			{Kind: app.TextUnmark},
-			{Kind: app.TextCancelComposition},
-			{Kind: app.TextInsert, Text: "commit", CompositionPhase: text.CompositionUpdate},
-			{Kind: app.TextInsert, Text: "commit", CompositionPhase: text.CompositionCommit},
-		} {
-			state.notice = ""
-			if _, err := input.OnEvent(event); err != nil {
-				t.Fatal(err)
-			}
-			if state.notice != state.tr("Large-file editing does not support IME", "大文件编辑暂不支持输入法") || !bytes.Equal(before, overlayBytes(t, doc)) {
-				t.Fatal("composition accepted or lacked notice")
-			}
-		}
 		for _, gate := range []string{"readonly", "saving", "import", "recovery", "disabled"} {
 			var restore func()
 			switch gate {
@@ -222,6 +207,19 @@ func TestLargeInputGatesAndIME(t *testing.T) {
 				restore = func() { state.largeRecovery = nil }
 			case "disabled":
 				other := openOverlayTab(t, state)
+				disabled := config.TextInput(app.TextInputContext{ID: editorID})
+				if disabled == nil || !disabled.DisableIME {
+					t.Fatal("disabled overlay enabled IME")
+				}
+				for _, event := range []app.TextEvent{{Kind: app.TextSetMarked, Text: "pin"}, {Kind: app.TextInsert, Text: "拼", CompositionPhase: text.CompositionResult}} {
+					state.notice = ""
+					if _, err := disabled.OnEvent(event); err != nil {
+						t.Fatal(err)
+					}
+					if state.notice == "" || other.Dirty() || other.OverlayEditing() {
+						t.Fatal("disabled overlay accepted composition")
+					}
+				}
 				state.notice = ""
 				state.largeKey(other, gfx.KeyEvent{Text: "X"})
 				if state.notice == "" || other.Editor.String() != "" || other.OverlayEditing() {
@@ -229,6 +227,23 @@ func TestLargeInputGatesAndIME(t *testing.T) {
 				}
 				state.space.Select(state.documentIndex(doc))
 				continue
+			}
+			blocked := config.TextInput(app.TextInputContext{ID: editorID})
+			if blocked == nil || !blocked.DisableIME {
+				t.Fatalf("%s enabled IME", gate)
+			}
+			for _, event := range []app.TextEvent{
+				{Kind: app.TextSetMarked, Text: "输入"}, {Kind: app.TextUnmark}, {Kind: app.TextCancelComposition},
+				{Kind: app.TextInsert, Text: "commit", CompositionPhase: text.CompositionUpdate},
+				{Kind: app.TextInsert, Text: "commit", CompositionPhase: text.CompositionCommit},
+			} {
+				state.notice = ""
+				if _, err := blocked.OnEvent(event); err != nil {
+					t.Fatal(err)
+				}
+				if state.notice == "" || !bytes.Equal(before, overlayBytes(t, doc)) {
+					t.Fatal("gated composition accepted or lacked notice")
+				}
 			}
 			for _, event := range []app.TextEvent{{Kind: app.TextInsert, Text: "X"}, {Kind: app.TextPaste, Text: "Y"}, {Kind: app.TextCommandEvent, Command: app.TextDeleteForward}, {Kind: app.TextCommandEvent, Command: app.TextUndo}} {
 				state.notice = ""

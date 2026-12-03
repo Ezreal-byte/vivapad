@@ -275,6 +275,14 @@ func (state *model) resolveTextInput(context app.TextInputContext) *app.TextInpu
 // reconcileTextOwner tracks (editor,target). A document target resolves its
 // pane editor; any other target uses the input's editor or cancels ownership.
 func (state *model) reconcileTextOwner(target gfx.ID, input *app.TextInput) {
+	var largeDoc *document.Document
+	largePane := paneForTarget(target)
+	if input != nil && largePane >= 0 && (target == editorID || target == rightEditorID) {
+		if doc := state.paneDocument(largePane); doc != nil && doc.LargeFile() != nil {
+			largeDoc = doc
+		}
+	}
+	state.cancelLargeCompositionsExcept(largeDoc, largePane)
 	if input == nil {
 		state.reconcileCompositionOwner(target, nil)
 		return
@@ -337,6 +345,7 @@ func (state *model) cancelLegacyDocumentPreedit(doc *document.Document) {
 // A native file command can run after menu focus has detached the editor's
 // input provider. Settle the document directly before interacting with disk.
 func (state *model) cancelFileCommandComposition(doc *document.Document) {
+	state.cancelLargeComposition(doc)
 	state.cancelDocumentComposition(doc)
 	state.cancelLegacyDocumentPreedit(doc)
 }
@@ -352,6 +361,9 @@ func (state *model) cancelCompositionOwner() {
 }
 
 func (state *model) cancelLiveComposition() {
+	for doc := range state.largeViews {
+		state.cancelLargeComposition(doc)
+	}
 	if state.provisional.doc != nil {
 		state.cancelDocumentComposition(state.provisional.doc)
 		return
@@ -364,6 +376,8 @@ func (state *model) cancelLiveComposition() {
 // A shared editor's selection can change during the pointer dispatch, so
 // cancel any preedit that cannot follow the pointer before it reaches the pane.
 func (state *model) pointerCompositionAway(target gfx.ID) {
+	// Even a click in the same large pane cancels before changing its caret.
+	state.cancelLargeCompositionsExcept(nil, -1)
 	if state.compositionOwner.editor == nil || state.compositionOwner.target == target {
 		return
 	}

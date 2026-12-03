@@ -12,11 +12,19 @@ import (
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
 	"vivapad/internal/document"
 	"vivapad/internal/largefile"
 )
 
 type largeView struct {
+	preedit                                       *largePreedit
+	imeOwner                                      *text.Editor
+	textArea                                      gfx.Rect
+	cellWidth, fontSize, scrollX                  float32
+	monoFace                                      gfx.MonoFace
+	tabWidth                                      int
+	placement                                     *components.CodeEditor
 	top, rows, loadedTop, loadedRows, loadedLines int
 	loadedRevision                                uint64
 	contentAnchor                                 largefile.LineAnchor
@@ -294,6 +302,9 @@ func (state *model) refreshLargeWindow(doc *document.Document, pane int) largefi
 
 func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc *document.Document) {
 	view := state.largeView(doc, pane)
+	if view.preedit != nil {
+		state.largeInputAllowed(doc) // gate changes cancel before painting/native sync
+	}
 	palette, theme := state.palette(), state.editorTheme()
 	font := float32(state.paneFontSize(pane))
 	cell, height := canvas.MonoCellSize(font, 0)
@@ -315,12 +326,31 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 	body := gfx.Rect{X: bounds.X + numberWidth, Y: bounds.Y, Width: max(1, bounds.Width-numberWidth-scrollbarWidth), Height: bounds.Height}
 	code.SetScrollY(view.fraction)
 	selectionStart, selectionEnd := view.selection()
+	// This pane owns native placement below. Paint without CodeEditor's own hit
+	// so there is exactly one editor target and a stable, clamped caret rectangle.
 	code.Paint(canvas, theme, body, components.CodeEditorSnapshot{
-		ID: id, Label: state.largeViewLabel(doc), Value: view.value, ReadOnly: state.isReadOnly(doc),
+		Focused: canvas.Focused() == id, Label: state.largeViewLabel(doc), Value: view.value, ReadOnly: state.isReadOnly(doc),
 		ShowCaret: true, Caret: view.caret, SelectionStart: selectionStart, SelectionEnd: selectionEnd,
 		FontSize: font, TabWidth: state.tabWidth, HorizontalScrollbarID: horizontalID,
 	})
 	view.fraction = code.ScrollY()
+	view.cellWidth, view.fontSize, view.scrollX, view.monoFace = cell, font, code.ScrollX(), gfx.MonoSystem
+	view.tabWidth = state.tabWidth
+	if view.tabWidth <= 0 {
+		view.tabWidth = 4
+	}
+	view.tabWidth = min(16, view.tabWidth)
+	view.placement = code
+	inset := theme.Metrics.TextInsetX()
+	view.textArea = gfx.Rect{X: body.X + inset, Y: body.Y + 8, Width: max(1, body.Width-2*inset), Height: max(1, body.Height-28)}
+	// Override only the native placement, keeping CodeEditor's byte hit testing.
+	// Viva's self-placed native path prefers CaretBounds over TextInput.Bounds.
+	canvas.HitWithOptions(id, view.textArea, state.largeViewLabel(doc), gfx.HitOptions{
+		Role: gfx.RoleTextField, Cursor: gfx.PointerCursorText, Value: view.value, Multiline: true, ReadOnly: state.isReadOnly(doc),
+		HideNativeOverlays: true, NavigationKeys: true, Placement: view,
+		TextBounds: view.textArea, TextSize: font, TextColor: palette.editorForeground,
+	})
+	state.paintLargePreedit(canvas, view)
 	if numberWidth > 0 {
 		gutter := gfx.Rect{X: bounds.X, Y: bounds.Y, Width: numberWidth, Height: bounds.Height}
 		canvas.Fill(gutter, palette.gutter)
@@ -477,6 +507,12 @@ func (state *model) largeKey(doc *document.Document, event gfx.KeyEvent) gfx.Eve
 	}
 	view := state.largeView(doc, state.activePane)
 	result := gfx.EventResult{Handled: true, Repaint: true}
+	if view.preedit != nil {
+		if event.Key == gfx.KeyEscape {
+			state.cancelLargeComposition(doc)
+		}
+		return result
+	}
 	if event.Key == gfx.KeyEscape && (view.selectAll || state.largeCopy != nil) {
 		view.selectAll = false
 		view.anchor = view.caret

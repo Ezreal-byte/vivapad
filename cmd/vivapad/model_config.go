@@ -45,6 +45,10 @@ func newConfig(state *model) app.Config {
 		state.invalidator.Invalidate()
 	}
 	config.OnFullscreen = state.observeFullscreen
+	config.OnDeactivate = func() gfx.EventResult {
+		state.cancelLargeCompositionsExcept(nil, -1)
+		return gfx.EventResult{Repaint: true}
+	}
 	config.TextInput = func(context app.TextInputContext) *app.TextInput {
 		input := state.resolveTextInput(context)
 		state.reconcileTextOwner(context.ID, input)
@@ -52,6 +56,11 @@ func newConfig(state *model) app.Config {
 			return input
 		}
 		editor, generation := state.compositionOwner.editor, state.compositionGeneration
+		// Large inputs own an opaque identity and stale-callback guard themselves;
+		// there is deliberately no document Editor to snapshot here.
+		if editor == nil {
+			return input
+		}
 		onEvent := input.OnEvent
 		input.OnEvent = func(event app.TextEvent) (app.TextState, error) {
 			if event.CompositionPhase != text.CompositionNone &&
@@ -492,6 +501,9 @@ func newConfig(state *model) app.Config {
 		return gfx.EventResult{Handled: true, Repaint: event.Phase == gfx.FileDropDrop}
 	}
 	config.OnShortcut = func(event gfx.KeyEvent) gfx.EventResult {
+		if result, handled := state.largeCompositionKey(event); handled {
+			return result
+		}
 		if state.overlayModal() {
 			state.refuseLargeModalKey(event)
 			return gfx.EventResult{Handled: true, Repaint: true}
@@ -614,6 +626,9 @@ func newConfig(state *model) app.Config {
 		return state.dispatchShortcut(event)
 	}
 	config.OnKey = func(event gfx.KeyEvent) gfx.EventResult {
+		if result, handled := state.largeCompositionKey(event); handled {
+			return result
+		}
 		if state.overlayModal() {
 			state.refuseLargeModalKey(event)
 			return gfx.EventResult{Handled: true, Repaint: true}
