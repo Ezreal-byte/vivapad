@@ -39,8 +39,22 @@ func (state *model) canEnableOverlay(doc *document.Document) bool {
 
 func (state *model) requestOverlayEdit() {
 	doc := state.space.Current()
+	var progress largefile.Progress
+	if doc.LargeFile() != nil {
+		progress = doc.LargeFile().Progress()
+	}
+	state.requestOverlayEditIndexed(doc, progress)
+}
+
+// Accept a single index snapshot so the transition can be checked without
+// racing the index worker. Confirmation takes a fresh snapshot independently.
+func (state *model) requestOverlayEditIndexed(doc *document.Document, progress largefile.Progress) {
 	if !state.canEnableOverlay(doc) {
 		state.notice = state.tr("Large-file editing unavailable; stop monitoring and finish other operations first", "大文件编辑不可用；请先停止监控并完成其他操作")
+		return
+	}
+	if !progress.Done {
+		state.notice = state.tr("Index not complete; please try again later", "索引尚未完成，请稍候再试")
 		return
 	}
 	state.overlayEnableDoc = doc
@@ -48,10 +62,21 @@ func (state *model) requestOverlayEdit() {
 }
 
 func (state *model) confirmOverlayEdit() {
+	var progress largefile.Progress
+	if doc := state.overlayEnableDoc; doc != nil && doc.LargeFile() != nil {
+		progress = doc.LargeFile().Progress()
+	}
+	state.confirmOverlayEditIndexed(progress)
+}
+func (state *model) confirmOverlayEditIndexed(progress largefile.Progress) {
 	doc := state.overlayEnableDoc
 	state.overlayEnableDoc = nil
 	if state.documentIndex(doc) < 0 || !state.canEnableOverlay(doc) {
 		state.notice = document.ErrLargeFileReadOnly.Error()
+		return
+	}
+	if !progress.Done {
+		state.notice = state.tr("Index not complete; please try again later", "索引尚未完成，请稍候再试")
 		return
 	}
 	if err := state.enableOverlayJournal(doc); err != nil {
@@ -135,7 +160,7 @@ func (state *model) consumeOverlaySave() {
 			return
 		}
 		// Both panes must invalidate their windows even when the new index has
-		// the same revision/size as the old one. Reads remain on the base viewer.
+		// the same revision/size as the old one.
 		delete(state.largeViews, job.doc)
 		job.doc.LargeFile().SetWake(state.invalidator.Invalidate)
 		state.discardFileResults()
@@ -179,7 +204,7 @@ func (state *model) paintOverlayDialog(canvas *gfx.Canvas, size gfx.Size) {
 		state.tr("Edits are journaled for crash recovery (256 MiB max); the last few edits may be lost if the process is killed.", "修改会写入恢复日志（上限 256 MiB）；进程被强杀时最近几次修改可能丢失。"),
 		state.tr("Saving rewrites the entire file and clears undo history.", "保存会重写整个文件并清空撤销历史，无法撤销保存。"),
 		state.tr("External changes cause saving to be refused.", "文件在磁盘上被外部修改后，将拒绝保存。"),
-		state.tr("Viewport typing and IME are currently unavailable.", "暂未开放视口输入和输入法编辑。"),
+		state.tr("Typing and IME are unavailable; search reads the saved base.", "暂未开放输入和输入法编辑；搜索仍读取基底文件。"),
 	}
 	if job := state.largeSave; job != nil {
 		title = state.tr("Saving large file", "正在保存大文件")

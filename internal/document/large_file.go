@@ -45,8 +45,8 @@ func (doc *Document) Lightweight() bool { return doc.lightweight }
 func (doc *Document) LargeFile() *largefile.File { return doc.large }
 
 // EnableOverlayEdit is the sole opt-in switch. It never changes the viewer's
-// sparse line index or text.Editor. The application must first stop monitoring
-// and obtain confirmation; viewport editing is a separate integration step.
+// sparse base index or text.Editor. The application must first stop monitoring
+// and obtain confirmation. The base index must already be complete.
 func (doc *Document) EnableOverlayEdit() error {
 	return doc.EnableOverlayEditObserved(nil)
 }
@@ -61,7 +61,13 @@ func (doc *Document) EnableOverlayEditObserved(setup func(*largefile.ObservedOve
 		return ErrLargeFileReadOnly
 	}
 	if doc.overlay == nil {
+		if !doc.large.Progress().Done {
+			return largefile.ErrIndexIncomplete
+		}
 		observed := largefile.Observe(largefile.NewOverlay(doc.large))
+		if err := observed.EnableLineIndex(); err != nil {
+			return err
+		}
 		if setup != nil {
 			if err := setup(observed); err != nil {
 				return err
@@ -95,16 +101,17 @@ func (doc *Document) LargeContentLen() int64 {
 // While pending, Dirty/length use snapshots so painting never waits on Save's
 // exclusive overlay lock. Callers must not edit the overlay until Finish.
 type OverlaySave struct {
-	doc     *Document
-	overlay *largefile.ObservedOverlay
-	base    *largefile.File
-	next    *largefile.File
-	path    string
-	dirty   bool
-	length  int64
-	written bool
-	done    bool
-	err     error
+	doc      *Document
+	overlay  *largefile.ObservedOverlay
+	base     *largefile.File
+	next     *largefile.File
+	path     string
+	dirty    bool
+	length   int64
+	progress largefile.Progress
+	written  bool
+	done     bool
+	err      error
 }
 
 func (doc *Document) BeginOverlaySave() (*OverlaySave, error) {
@@ -115,7 +122,7 @@ func (doc *Document) BeginOverlaySave() (*OverlaySave, error) {
 		return nil, ErrLargeFileReadOnly
 	}
 	job := &OverlaySave{doc: doc, overlay: doc.overlay, base: doc.large, path: doc.Path,
-		dirty: doc.Dirty(), length: doc.overlay.Len(), written: doc.overlayRebasePending}
+		dirty: doc.Dirty(), length: doc.overlay.Len(), written: doc.overlayRebasePending, progress: doc.LargeProgress()}
 	doc.overlaySave = job
 	return job, nil
 }
@@ -187,4 +194,55 @@ func (doc *Document) Close() error {
 		return doc.large.Close()
 	}
 	return nil
+}
+
+// LargeLineCount and LargeWindow are the only content-mode switch. Read-only
+// callers delegate directly to File, preserving its partial-index behavior.
+func (doc *Document) LargeLineCount() int {
+	if doc.overlaySave != nil {
+		return doc.overlaySave.progress.Lines
+	}
+	if doc.overlay != nil {
+		return doc.overlay.LineCount()
+	}
+	if doc.large != nil {
+		return doc.large.Progress().Lines
+	}
+	return 0
+}
+func (doc *Document) LargeProgress() largefile.Progress { return doc.LargeViewProgress(nil, nil) }
+func (doc *Document) LargeViewProgress(top *int, anchor *largefile.LineAnchor) largefile.Progress {
+	if doc.overlaySave != nil {
+		return doc.overlaySave.progress
+	}
+	if doc.overlay == nil {
+		return doc.large.Progress()
+	}
+	p, err := doc.overlay.ViewProgress(context.Background(), top, anchor)
+	if err != nil {
+		p = largefile.Progress{Lines: doc.overlay.LineCount(), Size: doc.overlay.Len(), Done: true, Err: err}
+	}
+	return p
+}
+func (doc *Document) LargeWindow(first, count, focusLine int, focusOffset int64, focusEnd ...int64) ([]largefile.Line, error) {
+	if doc.overlay != nil {
+		return doc.overlay.Window(context.Background(), first, count, focusLine, focusOffset, focusEnd...)
+	}
+	return doc.large.Window(first, count, focusLine, focusOffset, focusEnd...)
+}
+
+// Overlay P1 hard-clips lines; existing read-only segment navigation is retained.
+func (doc *Document) LargeNavigableEnd(line largefile.Line) int64 {
+	if doc.overlay != nil {
+		return line.DisplayOffset + int64(len(line.Text))
+	}
+	return line.EndOffset
+}
+
+// LargeViewportWindow also binds a viewport anchor after navigation/clamping.
+func (doc *Document) LargeViewportWindow(anchor *largefile.LineAnchor, first, count, focusLine int, focusOffset int64, focusEnd ...int64) ([]largefile.Line, error) {
+	if doc.overlay != nil {
+		return doc.overlay.WindowAnchored(context.Background(), anchor, first, count)
+	}
+	return doc.large.Window(first, count, focusLine, focusOffset, focusEnd...)
 }

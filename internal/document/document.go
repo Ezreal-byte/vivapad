@@ -550,7 +550,7 @@ func (doc *Document) Position() (line, column int) {
 
 func (doc *Document) LineCount() int {
 	if doc.large != nil {
-		return doc.large.Progress().Lines
+		return doc.LargeLineCount()
 	}
 	return strings.Count(doc.Editor.String(), "\n") + 1
 }

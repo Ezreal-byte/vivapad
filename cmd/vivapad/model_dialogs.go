@@ -79,7 +79,7 @@ func (state *model) goToLine() {
 	value := strings.TrimSpace(state.goToField.String())
 	line, err := strconv.Atoi(value)
 	if doc := state.space.Current(); doc.LargeFile() != nil {
-		progress := doc.LargeFile().Progress()
+		progress := doc.LargeProgress()
 		switch strings.ToLower(value) {
 		case "first", "start":
 			line, err = 1, nil

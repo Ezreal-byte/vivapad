@@ -31,7 +31,8 @@ type overlayEdit struct {
 
 // Overlay is a byte-level piece table. The base remains caller-owned and must
 // stay open until Rebase or the overlay is discarded. Neither edits nor reads
-// depend on its asynchronous line index. Pieces and their exclusive end offsets
+// depend on its asynchronous line index. The optional line view requires a
+// complete base index before editing. Pieces and their exclusive end offsets
 // are ordered slices; locating a logical offset uses binary search.
 //
 // Each nonempty Insert/Delete/Replace call is exactly one undo step. There is
@@ -50,6 +51,7 @@ type Overlay struct {
 	state, serial, savedState uint64
 	savedLen                  int64
 	savedDigest               []byte
+	lines                     *overlayLines
 	// baseline samples the base content (size plus head and tail hashes) when
 	// the overlay is created or rebased. Timestamps alone cannot prove a file is
 	// unchanged on file systems with coarse granularity, so Save also compares
@@ -196,6 +198,10 @@ func (o *Overlay) Replace(start, end int64, data []byte) error {
 	if err != nil {
 		return err
 	}
+	lineChange, err := o.prepareLines(start, end)
+	if err != nil {
+		return err
+	}
 	edit := overlayEdit{start: start, oldLen: end - start, newLen: int64(len(data)),
 		removed: o.rangePieces(start, end), inserted: inserted, before: o.state, after: o.serial + 1}
 	// All validation precedes mutations, including discarding redo history.
@@ -207,7 +213,15 @@ func (o *Overlay) Replace(start, end int64, data []byte) error {
 		copy(added, o.added)
 		o.added = added
 	}
+	oldAdded := len(o.added)
 	o.added = append(o.added, data...)
+	oldPieces, oldEnds := o.pieces, o.ends
+	o.pieces, o.ends = pieces, ends
+	if err := o.applyLines(lineChange, start, end, int64(len(data))); err != nil {
+		o.pieces, o.ends = oldPieces, oldEnds
+		o.added = o.added[:oldAdded]
+		return err
+	}
 	clear(o.history[o.cursor:])
 	o.history = append(o.history[:o.cursor], edit)
 	o.cursor++
@@ -288,7 +302,17 @@ func (o *Overlay) Undo() bool {
 	if err != nil {
 		return false
 	}
-	o.pieces, o.ends, o.state = pieces, ends, e.before
+	change, err := o.prepareLines(e.start, e.start+e.newLen)
+	if err != nil {
+		return false
+	}
+	oldPieces, oldEnds := o.pieces, o.ends
+	o.pieces, o.ends = pieces, ends
+	if err := o.applyLines(change, e.start, e.start+e.newLen, e.oldLen); err != nil {
+		o.pieces, o.ends = oldPieces, oldEnds
+		return false
+	}
+	o.state = e.before
 	o.cursor--
 	return true
 }
@@ -304,7 +328,17 @@ func (o *Overlay) Redo() bool {
 	if err != nil {
 		return false
 	}
-	o.pieces, o.ends, o.state = pieces, ends, e.after
+	change, err := o.prepareLines(e.start, e.start+e.oldLen)
+	if err != nil {
+		return false
+	}
+	oldPieces, oldEnds := o.pieces, o.ends
+	o.pieces, o.ends = pieces, ends
+	if err := o.applyLines(change, e.start, e.start+e.oldLen, e.newLen); err != nil {
+		o.pieces, o.ends = oldPieces, oldEnds
+		return false
+	}
+	o.state = e.after
 	o.cursor++
 	return true
 }

@@ -190,6 +190,12 @@ func (o *Overlay) Rebase(newBase *File) error {
 	if err := newBase.verifyReplaceSource(ctx, next.info, next.revision, resolved, stamp); err != nil {
 		return err
 	}
+	// The committed bytes equal the logical content, so retain the complete
+	// overlay index while the newly opened base builds its own index.
+	if o.lines != nil {
+		o.lines.version++
+		clear(o.lines.anchors)
+	}
 	o.base, o.info, o.revision = next.base, next.info, next.revision
 	o.baseline, o.baselineErr = next.baseline, next.baselineErr
 	o.pieces, o.ends = next.pieces, next.ends

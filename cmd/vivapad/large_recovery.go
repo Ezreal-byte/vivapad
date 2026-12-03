@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -165,6 +166,13 @@ func (state *model) acceptLargeRecovery() {
 	if err != nil {
 		candidate.err = overlaylog.ErrBaseChanged
 		state.notice = state.largeRecoveryMessage(*candidate)
+		return
+	}
+	// This fresh handle has no viewer yet. Finish its index before publishing
+	// recovered edits; interactive Enable still refuses unfinished indexes.
+	if err = doc.LargeFile().WaitInitialIndex(context.Background()); err != nil {
+		_ = doc.Close()
+		state.notice = err.Error()
 		return
 	}
 	var writer *overlaylog.Writer

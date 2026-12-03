@@ -18,6 +18,7 @@ import (
 type largeView struct {
 	top, rows, loadedTop, loadedRows, loadedLines int
 	loadedRevision                                uint64
+	contentAnchor                                 largefile.LineAnchor
 	loadedBytes                                   int64
 	fraction, rowHeight                           float32
 	bar, thumb                                    gfx.Rect
@@ -136,6 +137,7 @@ func (view *largeView) bottom(lines int) int { return max(1, lines-view.rows+1) 
 
 func (view *largeView) move(top int) {
 	view.top, view.fraction, view.jump, view.end, view.preserveTop = top, 0, false, false, false
+	view.contentAnchor = largefile.LineAnchor{}
 	view.selectHit = false
 	view.hit = largefile.Match{}
 	view.windowFocus = largefile.Match{}
@@ -162,8 +164,8 @@ func (state *model) focusLargePosition(doc *document.Document, pane, line int, o
 }
 
 func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc *document.Document) {
-	file := doc.LargeFile()
-	view, progress := state.largeView(doc, pane), file.Progress()
+	view := state.largeView(doc, pane)
+	progress := doc.LargeViewProgress(&view.top, &view.contentAnchor)
 	palette, theme := state.palette(), state.editorTheme()
 	font := float32(state.paneFontSize(pane))
 	cell, height := canvas.MonoCellSize(font, 0)
@@ -195,7 +197,7 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 	updatedTail := view.loadedRevision != progress.Revision || view.loadedLines+view.loadedTop-1 >= progress.Lines && view.loadedBytes != progress.IndexedBytes
 	jumpReady := view.jump && view.targetLine <= progress.Lines
 	if firstLoaded || updatedTail || jumpReady {
-		lines, err := file.Window(view.top, rows, view.windowFocus.Line, view.windowFocus.Offset, view.windowFocus.End)
+		lines, err := doc.LargeViewportWindow(&view.contentAnchor, view.top, rows, view.windowFocus.Line, view.windowFocus.Offset, view.windowFocus.End)
 		if err != nil {
 			state.notice = "Large file read failed: " + err.Error()
 		} else {
@@ -392,7 +394,7 @@ func (state *model) advanceLargeSegment(doc *document.Document, pane int, direct
 	if line.DisplayOffset > line.Offset && view.windowFocus.Line == line.Number {
 		column = view.columnBase
 	}
-	if direction > 0 && code.ScrollX() >= code.MaxScrollX() && line.DisplayOffset+int64(len(line.Text)) < line.EndOffset {
+	if direction > 0 && code.ScrollX() >= code.MaxScrollX() && line.DisplayOffset+int64(len(line.Text)) < doc.LargeNavigableEnd(line) {
 		state.focusLargePosition(doc, pane, line.Number, line.DisplayOffset+int64(len(line.Text)), column+utf8.RuneCountInString(line.Text))
 		return true
 	}
@@ -476,19 +478,19 @@ func (state *model) largeKey(doc *document.Document, event gfx.KeyEvent) gfx.Eve
 					return result
 				}
 				target, nextColumn, reposition = current.Offset, 1, true
-			case event.Key == gfx.KeyEnd && current.DisplayOffset+int64(len(current.Text)) < current.EndOffset:
+			case event.Key == gfx.KeyEnd && current.DisplayOffset+int64(len(current.Text)) < doc.LargeNavigableEnd(current):
 				if extend {
 					view.caret = last
 					state.notice = "Selection stopped at loaded large-file segment"
 					return result
 				}
-				state.startLargeEnd(doc, view, state.activePane, line, column, absolute, current.EndOffset)
+				state.startLargeEnd(doc, view, state.activePane, line, column, absolute, doc.LargeNavigableEnd(current))
 				return result
-			case event.Key == gfx.KeyRight && view.caret == last && absolute < current.EndOffset:
-				target, err = doc.LargeFile().StepRune(absolute, current.Offset, current.EndOffset, false)
+			case event.Key == gfx.KeyRight && view.caret == last && absolute < doc.LargeNavigableEnd(current):
+				target, err = doc.LargeFile().StepRune(absolute, current.Offset, doc.LargeNavigableEnd(current), false)
 				nextColumn, reposition = column+1, true
 			case event.Key == gfx.KeyLeft && view.caret == first && absolute > current.Offset:
-				target, err = doc.LargeFile().StepRune(absolute, current.Offset, current.EndOffset, true)
+				target, err = doc.LargeFile().StepRune(absolute, current.Offset, doc.LargeNavigableEnd(current), true)
 				nextColumn, reposition = column-1, true
 			}
 			if err != nil {
@@ -536,7 +538,7 @@ func (state *model) copyLarge(doc *document.Document) {
 }
 
 func (state *model) largeStatus(doc *document.Document) string {
-	progress := doc.LargeFile().Progress()
+	progress := doc.LargeProgress()
 	line, column, _ := state.largeView(doc, state.activePane).position()
 	total := strconv.Itoa(progress.Lines)
 	if !progress.Done {
@@ -550,5 +552,5 @@ func (state *model) largeStatus(doc *document.Document) string {
 		}
 	}
 	return fmt.Sprintf("%s   %.1f MiB   Lines indexed: %d / %s   Ln: %d  Col: %d",
-		mode, float64(progress.Size)/(1<<20), progress.Lines, total, line, column)
+		mode, float64(doc.LargeContentLen())/(1<<20), progress.Lines, total, line, column)
 }
