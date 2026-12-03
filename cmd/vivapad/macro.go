@@ -118,6 +118,12 @@ func (state *model) startMacro() {
 		state.notice = "Close dialogs before recording a macro"
 		return
 	}
+	// Nothing can be typed into a read-only document, so a recording there would
+	// never capture a step and only confuse the user. Refuse up front, like playback.
+	if doc := state.space.Current(); doc == nil || state.isReadOnly(doc) {
+		state.notice = "Macro recording is unavailable for a read-only document"
+		return
+	}
 	pane := state.activePane
 	state.syncMultiSelection(pane, state.space.Current())
 	if state.multiSelections[pane].active {

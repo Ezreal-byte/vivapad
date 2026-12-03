@@ -125,7 +125,7 @@ func (state *model) paintProductivityMenu(canvas *gfx.Canvas, size gfx.Size, par
 			canvas.Fill(item, palette.hover)
 		}
 		labelWidth := max(0, item.Width-18)
-		smallLabel(canvas, canvas.FitLine(label, 11, gfx.WeightRegular, labelWidth), gfx.Rect{X: item.X + 9, Y: item.Y, Width: labelWidth, Height: item.Height}, palette.text, 11)
+		smallLabel(canvas, canvas.FitLine(state.preferenceText(label), 11, gfx.WeightRegular, labelWidth), gfx.Rect{X: item.X + 9, Y: item.Y, Width: labelWidth, Height: item.Height}, palette.text, 11)
 		canvas.HitWithOptions(id, item, label, gfx.HitOptions{Role: gfx.RoleMenuItem})
 		if canvas.Clicked(id) {
 			selected = label

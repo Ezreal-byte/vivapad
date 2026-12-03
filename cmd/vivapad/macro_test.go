@@ -327,3 +327,23 @@ func TestMacroCancelsOnUndoFromExistingDocumentHistory(t *testing.T) {
 		t.Fatalf("undo history was silently recorded: active=%v notice=%q", state.macroRecording, state.notice)
 	}
 }
+
+// Recording in a read-only document can never capture a step. It must be refused
+// with an explanation instead of showing "Recording macro" and then silently
+// ending with "No actions recorded".
+func TestMacroRecordingRefusedInReadOnlyDocument(t *testing.T) {
+	state, _ := startDriver(t)
+	doc := state.space.Current()
+	state.readOnly[doc] = true
+	state.command("Record Macro")
+	if state.macroRecording {
+		t.Fatal("recording started in a read-only document")
+	}
+	if state.notice != "Macro recording is unavailable for a read-only document" {
+		t.Fatalf("notice = %q", state.notice)
+	}
+	state.chineseUI = true
+	if got := state.statusMessage(state.notice); got == state.notice {
+		t.Fatalf("notice not translated: %q", got)
+	}
+}
