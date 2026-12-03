@@ -129,10 +129,12 @@ func (d *hexDialog) dispose() {
 	}
 }
 func (state *model) openHexView() {
+	state.openHexViewPath(state.space.Current().Path)
+}
+func (state *model) openHexViewPath(path string) {
 	if state.hexView != nil {
 		return
 	}
-	path := state.space.Current().Path
 	state.hexView = &hexDialog{path: text.NewEditor(path), offset: text.NewEditor(""), query: text.NewEditor(""), savePath: text.NewEditor(""), bytesPerRow: 16, visible: 1, focus: true}
 	state.menuOpen, state.menuOverflowOpen = -1, false
 	state.cancelLiveComposition()
@@ -175,6 +177,7 @@ func (state *model) loadHexPath() {
 	d.cursor, d.top, d.scrollX = 0, 0, 0
 	d.low, d.searched, d.saveAs, d.confirmClose = false, false, false, false
 	state.hexMessage(state.tr("Read-only", "只读"), false)
+	state.clearHexOfferPath(path)
 }
 func (state *model) closeHexView() bool {
 	d := state.hexView

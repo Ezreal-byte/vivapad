@@ -50,8 +50,10 @@ func (state *model) openDocumentBatch(paths []string, open func(string) error) (
 	for _, path := range paths {
 		if err := state.openIntoWorkspace(func() error { return open(path) }); err != nil {
 			state.notice = err.Error() + state.hexDecodeHint(err)
+			state.offerHexForDecodeError(err)
 		} else {
 			doc := state.space.Current()
+			state.clearHexOfferPath(doc.Path)
 			// Keep new tabs in the initiating pane until the batch is complete.
 			if _, owned := state.paneOwner[doc]; !owned {
 				state.showInActivePane(doc)
@@ -195,7 +197,9 @@ func (state *model) openArguments(paths []string, encodings map[string]string) {
 		}
 		if err := state.openRemembered(path, encodings); err != nil {
 			state.notice = err.Error()
+			state.offerHexForDecodeError(err)
 		} else {
+			state.clearHexOfferPath(state.space.Current().Path)
 			state.rememberRecent(state.space.Current())
 		}
 	}

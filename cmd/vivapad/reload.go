@@ -70,12 +70,14 @@ func (state *model) reloadDocumentWithHistory(index int, discard bool) (*documen
 		var decodeErr *document.DecodeError
 		if errors.As(oldErr, &decodeErr) {
 			state.notice = fmt.Sprintf("Reload failed: %v (%s)", decodeErr.Err, decodeErr.Path) + state.hexDecodeHint(oldErr)
+			state.offerHexForDecodeError(oldErr)
 		} else {
 			state.notice = "Reload failed: " + oldErr.Error()
 		}
 		return nil, nil
 	}
 	current := state.space.Documents[index]
+	state.clearHexOfferPath(current.Path)
 	state.rebindReloadedDocument(previous, current)
 	if current.Lightweight() || current.LargeFile() != nil {
 		state.notice = reloadedNotice(current.Name, nil)

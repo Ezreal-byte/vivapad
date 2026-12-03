@@ -154,6 +154,10 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 		state.paintExternalBar(canvas, gfx.Rect{Y: top, Width: size.Width, Height: externalBarHeight}, doc)
 		top += externalBarHeight
 	}
+	if state.hexOffer != nil {
+		state.paintHexOfferBar(canvas, gfx.Rect{Y: top, Width: size.Width, Height: externalBarHeight})
+		top += externalBarHeight
+	}
 	editorBounds := gfx.Rect{X: panelWidth, Y: top, Width: size.Width - panelWidth - mapWidth, Height: max(64, bottom-top)}
 	if panelWidth > 0 {
 		leftBounds := gfx.Rect{Y: editorBounds.Y, Width: panelWidth, Height: editorBounds.Height}
