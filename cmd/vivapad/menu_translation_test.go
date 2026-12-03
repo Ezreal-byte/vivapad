@@ -10,8 +10,12 @@ var untranslatedByDesign = map[string]bool{
 	"CSS": true, "HTML": true, "JSON": true, "JavaScript": true, "Markdown": true,
 	"Python": true, "SQL": true, "TypeScript": true, "Go": true,
 	"Unix (LF)": true, "Windows (CR LF)": true,
-	// Replaced at run time by a platform specific label that has its own text.
-	"File Read-Only Attribute": true,
+}
+
+// The read-only attribute command is named differently per platform and is given
+// its own Chinese text in preferenceText, so it is not looked up in the table.
+func untranslatedLabel(label string) bool {
+	return untranslatedByDesign[label] || label == fileReadOnlyLabel()
 }
 
 // Every command in the Tools sub-menus must have a Chinese label. They used to
@@ -19,7 +23,7 @@ var untranslatedByDesign = map[string]bool{
 func TestToolsSubMenusAreTranslated(t *testing.T) {
 	for _, parent := range []string{structuredToolsMenu, encodingToolsMenu, compareMenu} {
 		for _, label := range productivityCommands(parent) {
-			if untranslatedByDesign[label] {
+			if untranslatedLabel(label) {
 				continue
 			}
 			if _, ok := preferenceChinese[label]; !ok {
@@ -32,7 +36,7 @@ func TestToolsSubMenusAreTranslated(t *testing.T) {
 func TestEveryMenuCommandIsTranslated(t *testing.T) {
 	for i, items := range menuCommands {
 		for _, label := range items {
-			if label == "" || untranslatedByDesign[label] {
+			if label == "" || untranslatedLabel(label) {
 				continue
 			}
 			if _, ok := preferenceChinese[label]; !ok {
