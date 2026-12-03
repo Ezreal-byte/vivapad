@@ -369,3 +369,20 @@ func portableZIP(t *testing.T, name string, data []byte) []byte {
 	}
 	return buffer.Bytes()
 }
+
+// A signed, trusted feed that is not newer than the installed build must offer
+// nothing and must not download anything. Semantic ordering matters: 1.10.0 is
+// newer than 1.2.0, so a plain string comparison would get it wrong.
+func TestSignedUpdateDoesNotOfferDowngrade(t *testing.T) {
+	// The fixture serves a valid, trusted 1.1.0 feed; only the installed version changes.
+	for _, current := range []string{"1.1.0", "1.2.0", "1.10.0", "2.0.0"} {
+		t.Run(current, func(t *testing.T) {
+			fixture := newFixtureFor(t, "no patch", current, "1.1.0", "stable", "stable")
+			candidate, err := fixture.engine.Check(t.Context())
+			if err != nil || candidate != nil || fixture.downloads.Load() != 0 || fixture.deltaRequests.Load() != 0 {
+				t.Fatalf("current %s, feed 1.1.0: candidate = %v, error = %v, full requests = %d, delta requests = %d",
+					current, candidate, err, fixture.downloads.Load(), fixture.deltaRequests.Load())
+			}
+		})
+	}
+}
