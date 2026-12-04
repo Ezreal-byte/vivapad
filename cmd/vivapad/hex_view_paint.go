@@ -125,7 +125,7 @@ func (state *model) paintHexView(canvas *gfx.Canvas, size gfx.Size) {
 		focused := canvas.Focused() == id && !disabled
 		display := value
 		if !focused {
-			display = canvas.FitLine(value, theme.Metrics.FontSizeM, gfx.WeightRegular, bounds.Width-16)
+			display = canvas.FitLine(value, theme.Metrics.FontSizeM, gfx.WeightRegular, max(12, bounds.Width-28))
 		}
 		components.PaintInput(canvas, theme, bounds, components.InputSnapshot{
 			ID: id, Label: label, Placeholder: placeholder, Value: value, DisplayValue: display, Hint: value, Disabled: disabled, PlatformEditing: focused,
