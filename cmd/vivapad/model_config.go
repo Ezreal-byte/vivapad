@@ -142,6 +142,7 @@ func newConfig(state *model) app.Config {
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
 			state.prefsResizeMode = 0
+			state.persistLayoutSizes()
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 		if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary && state.preferencesOpen {
@@ -177,6 +178,7 @@ func newConfig(state *model) app.Config {
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
 			state.leftDockResizing = false
+			state.persistLayoutSizes()
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 		if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary && event.Target == leftDockSplitterID {
@@ -190,6 +192,7 @@ func newConfig(state *model) app.Config {
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
 			state.resultResizing = false
+			state.persistLayoutSizes()
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 		if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary && event.Target == resultsSplitterID {

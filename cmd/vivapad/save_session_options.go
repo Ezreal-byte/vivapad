@@ -44,7 +44,7 @@ func (state *model) paintSaveSessionOptions(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.PushLayer(4)
 	width, height := min(float32(420), size.Width-32), float32(180)
 	x, y := (size.Width-width)/2, (size.Height-height)/2
-	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 4, 1, palette.border, palette.popup)
+	state.paintDialogSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: height})
 	smallLabel(canvas, state.tr("Save Session", "保存会话"), gfx.Rect{X: x + 20, Y: y + 16, Width: width - 40, Height: 27}, palette.text, 15)
 	canvas.Fill(gfx.Rect{X: x + 1, Y: y + 52, Width: width - 2, Height: 1}, palette.border)
 	box := gfx.Rect{X: x + 22, Y: y + 71, Width: 17, Height: 17}

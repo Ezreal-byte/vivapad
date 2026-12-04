@@ -967,6 +967,7 @@ func (state *model) paintPane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc
 		CurrentLine: true, MatchBrackets: true,
 		ShowWhitespace: state.showWhitespace, ShowEOL: state.showEOL, ShowIndentGuides: state.showIndentGuides, ShowWrapSymbol: state.showWrapSymbol, InvisibleColor: palette.invisible,
 		Representations: representations,
+		MonoFace:        state.editorMonoFace(),
 		ScrollbarID:     barID, HorizontalScrollbarID: horizontalID,
 		Language: state.languageFor(doc), Highlight: state.syntax.Highlight,
 	}
@@ -1716,7 +1717,7 @@ func (state *model) paintReplaceConfirm(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.PushLayer(8)
 	width, height := min(560, size.Width-32), min(320, size.Height-32)
 	x, y := (size.Width-width)/2, (size.Height-height)/2
-	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 4, 1, palette.border, palette.popup)
+	state.paintDialogSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: height})
 	title := fmt.Sprintf("Replace %d matches in %d files?", plan.Replacements, len(plan.Changes))
 	if state.chineseUI {
 		title = fmt.Sprintf("替换 %d 个文件中的 %d 处匹配？", len(plan.Changes), plan.Replacements)
@@ -2483,7 +2484,7 @@ func (state *model) paintCloseDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.PushLayer(4)
 	width := float32(388)
 	x, y := (size.Width-width)/2, (size.Height-158)/2
-	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: 158}, 4, 1, palette.border, palette.popup)
+	state.paintDialogSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: 158})
 	state.interfaceLabel(canvas, fmt.Sprintf(state.tr("Save changes to %s?", "保存对 %s 的修改？"), state.space.Documents[state.pendingClose].Name), gfx.Rect{X: x + 20, Y: y + 18, Width: width - 40, Height: 30}, palette.text, 15)
 	state.interfaceLabel(canvas, state.tr("Your changes will be lost if you discard them.", "放弃后，未保存的修改将丢失。"), gfx.Rect{X: x + 20, Y: y + 56, Width: width - 40, Height: 25}, palette.muted, 12)
 	buttons := []struct {

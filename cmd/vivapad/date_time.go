@@ -102,7 +102,7 @@ func (state *model) paintDateTimeDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.PushLayer(4)
 	width := min(float32(420), size.Width-32)
 	x, y := (size.Width-width)/2, (size.Height-208)/2
-	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: 208}, 4, 1, palette.border, palette.popup)
+	state.paintDialogSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: 208})
 	smallLabel(canvas, state.tr("Date Time Format", "日期时间格式"), gfx.Rect{X: x + 20, Y: y + 15, Width: width - 40, Height: 26}, palette.text, 15)
 	theme := state.uiTheme()
 	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 30, 12, 2

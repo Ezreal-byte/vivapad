@@ -30,6 +30,10 @@ const (
 )
 
 var (
+	preferencesFontFamilyID   = tree.ID(page, "preferences-font-family")
+	preferencesAutoDetectID   = tree.ID(page, "preferences-auto-detect-lang")
+	preferencesEditorConfigID = tree.ID(page, "preferences-editorconfig")
+	preferencesRainbowCSVID   = tree.ID(page, "preferences-rainbow-csv")
 	preferencesGeneralID      = tree.ID(page, "preferences-general")
 	preferencesSessionID      = tree.ID(page, "preferences-session")
 	preferencesAboutID        = tree.ID(page, "preferences-about-updates")
@@ -270,15 +274,20 @@ var preferenceChinese = map[string]string{
 	"Normal text file":         "纯文本文件",
 	"Format Document is unavailable in large documents": "大文件不支持格式化文档",
 	"Format Document requires one continuous selection": "格式化文档不支持多选区或列块选区",
-	"Base64 Encode":        "Base64 编码",
-	"Base64 Decode":        "Base64 解码",
-	"URL Encode":           "URL 编码",
-	"URL Decode":           "URL 解码",
-	"HTML Escape":          "HTML 转义",
-	"HTML Unescape":        "HTML 反转义",
-	"Decode JWT":           "解码 JWT",
-	"Line Frequency Stats": "统计行频次",
-	"Convert Timestamp":    "转换时间戳",
+	"Base64 Encode":              "Base64 编码",
+	"Base64 Decode":              "Base64 解码",
+	"URL Encode":                 "URL 编码",
+	"URL Decode":                 "URL 解码",
+	"HTML Escape":                "HTML 转义",
+	"HTML Unescape":              "HTML 反转义",
+	"Decode JWT":                 "解码 JWT",
+	"Line Frequency Stats":       "统计行频次",
+	"Convert Timestamp":          "转换时间戳",
+	"Editor font":                "编辑器等宽字体",
+	"System Default":             "系统默认等宽",
+	"Auto-detect new tab syntax": "自动识别草稿语法",
+	"Follow .editorconfig":       "自动适配 .editorconfig",
+	"Rainbow CSV columns":        "CSV 彩虹列高亮",
 	"Open two different documents in Split View to compare them": "请在分栏视图中打开两个不同的文档再对比",
 	"Save this document before comparing it with disk":           "请先保存此文档，再与磁盘对比",
 	"Compare is unavailable for large documents":                 "大文件不支持对比",

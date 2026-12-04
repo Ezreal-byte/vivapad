@@ -101,7 +101,7 @@ func (state *model) paintRunDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.PushLayer(4)
 	width, height := min(float32(480), size.Width-32), float32(210)
 	x, y := (size.Width-width)/2, (size.Height-height)/2
-	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 4, 1, palette.border, palette.popup)
+	state.paintDialogSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: height})
 	title := state.tr("Run...", "运行...")
 	if state.runSaveMode {
 		title = state.tr("Save Run Command", "保存运行命令")

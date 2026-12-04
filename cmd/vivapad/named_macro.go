@@ -197,7 +197,7 @@ func (state *model) paintMacroDialog(canvas *gfx.Canvas, size gfx.Size) {
 		height = 260
 	}
 	x, y := (size.Width-width)/2, (size.Height-height)/2
-	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 4, 1, palette.border, palette.popup)
+	state.paintDialogSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: height})
 	theme := state.uiTheme()
 	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 30, 12, 2
 	theme.Border, theme.Ring = palette.border, palette.accent

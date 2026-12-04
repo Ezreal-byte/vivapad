@@ -15,7 +15,7 @@ func (state *model) paintColumnDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.PushLayer(4)
 	width, height := min(float32(520), size.Width-32), min(float32(340), size.Height-32)
 	x, y := (size.Width-width)/2, (size.Height-height)/2
-	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 4, 1, palette.border, palette.popup)
+	state.paintDialogSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: height})
 	smallLabel(canvas, state.tr("Column / Multi-Selection Editor", "列块 / 多选区编辑器"), gfx.Rect{X: x + 20, Y: y + 13, Width: width - 40, Height: 27}, palette.text, 15)
 	for _, mode := range []struct {
 		id     gfx.ID

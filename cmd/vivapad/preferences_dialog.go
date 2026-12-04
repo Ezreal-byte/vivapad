@@ -218,7 +218,7 @@ func (state *model) settingsRowLabel(canvas *gfx.Canvas, label string, row, cont
 }
 
 func (state *model) paintEditingPreferences(canvas *gfx.Canvas, body gfx.Rect, height float32) {
-	card := state.settingsCard(canvas, body, height*4)
+	card := state.settingsCard(canvas, body, height*7)
 	widths := []int{2, 4, 8}
 	widthLabels := []string{"2", "4", "8"}
 	widthHits := []string{"Tab width: 2", "Tab width: 4", "Tab width: 8"}
@@ -239,6 +239,18 @@ func (state *model) paintEditingPreferences(canvas *gfx.Canvas, body gfx.Rect, h
 	}
 	state.preferenceToggle(canvas, preferencesAutoIndentID, card.row(canvas, height*2, height), "Auto Indent", state.autoIndent, "Auto Indent")
 	state.preferenceToggle(canvas, preferencesPairBracketsID, card.row(canvas, height*3, height), "Pair Brackets", state.autoClose, "Pair Brackets")
+	if state.paintPreferenceToggle(canvas, preferencesAutoDetectID, card.row(canvas, height*4, height), state.preferenceText("Auto-detect new tab syntax"), state.preferenceText("Auto-detect new tab syntax"), state.autoDetectLanguage) {
+		state.autoDetectLanguage = !state.autoDetectLanguage
+		state.saveGeneralPreferences()
+	}
+	if state.paintPreferenceToggle(canvas, preferencesEditorConfigID, card.row(canvas, height*5, height), state.preferenceText("Follow .editorconfig"), state.preferenceText("Follow .editorconfig"), state.editorConfigEnabled) {
+		state.editorConfigEnabled = !state.editorConfigEnabled
+		state.saveGeneralPreferences()
+	}
+	if state.paintPreferenceToggle(canvas, preferencesRainbowCSVID, card.row(canvas, height*6, height), state.preferenceText("Rainbow CSV columns"), state.preferenceText("Rainbow CSV columns"), state.rainbowCSV) {
+		state.rainbowCSV = !state.rainbowCSV
+		state.saveGeneralPreferences()
+	}
 }
 
 func (state *model) paintViewPreferences(canvas *gfx.Canvas, body gfx.Rect, height float32) {
@@ -253,11 +265,21 @@ func (state *model) paintViewPreferences(canvas *gfx.Canvas, body gfx.Rect, heig
 	}
 	title := state.tr("Theme", "主题")
 	extra := state.settingsSegmentExtra(canvas, body, title, labels[:])
-	height = min(height, max(0, (body.Height-12-extra)/7))
-	appearance := state.settingsCard(canvas, body, height+extra)
+	height = min(height, max(0, (body.Height-12-extra)/8))
+	appearance := state.settingsCard(canvas, body, height*2+extra)
 	row, title := state.settingsSegmentRow(canvas, appearance, height, extra, title)
 	if index := state.settingsSegments(canvas, row, title, preferencesThemeScope, labels[:], hits[:], selected); index >= 0 {
 		state.command(themeOptions[index].command())
+	}
+	fontLabel := state.editorFontFamily
+	if fontLabel == "" {
+		fontLabel = state.preferenceText("System Default")
+	}
+	if state.settingsAction(canvas, appearance.row(canvas, height+extra, height), state.preferenceText("Editor font"), preferencesFontFamilyID, fontLabel) {
+		cur := slices.Index(editorFontPresets, state.editorFontFamily)
+		next := (cur + 1) % len(editorFontPresets)
+		state.editorFontFamily = editorFontPresets[next]
+		state.saveGeneralPreferences()
 	}
 	body.Y += appearance.bounds.Height + settingsCardGap
 	options := [...]struct {

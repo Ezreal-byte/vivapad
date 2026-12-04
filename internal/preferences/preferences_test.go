@@ -15,6 +15,8 @@ import (
 func TestPrivateSettingsRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "VivaPad", "settings.json")
 	want := State{Language: "system", UITextSize: "medium", Theme: ClassicLight, FontSize: 17, SubFontSize: 17, ZoomSync: true, TabWidth: 8, Wrap: true, LineNumbers: false, AutoIndent: false, AutoClose: true, IndentMode: "tabs", DateTimeFormat: "dd/MM/yyyy HH:mm", DateTimeReverseOrder: true, ShowWhitespace: true, ShowEOL: true, NPCMode: "abbreviation",
+		EditorFontFamily: "JetBrains Mono", RainbowCSV: true, AutoDetectLanguage: true, EditorConfigEnabled: true,
+		PrefsWidth: 820, PrefsHeight: 580, LeftDockWidth: 260, ResultPanelHeight: 190,
 		Print: printing.Settings{LineNumbers: false, ColorMode: printing.ColorBlackOnWhite, FormFeedPageBreak: true,
 			MarginMM: printing.Margins{Left: 9, Top: 12, Right: 10, Bottom: 13}, Header: printing.TextBand{Left: "$(FILE_NAME)", Right: "$(CURRENT_PRINTING_PAGE)"}, Footer: printing.TextBand{Middle: "$(SHORT_DATE)"},
 			HeaderFont: printing.BandFont{Size: 12, Bold: true}, FooterFont: printing.BandFont{Size: 8, Italic: true}}}
@@ -47,7 +49,7 @@ func TestMissingAndInvalidSettings(t *testing.T) {
 	}
 	for name, content := range map[string]string{
 		"invalid JSON":    "{",
-		"future version":  `{"version":12}`,
+		"future version":  `{"version":13}`,
 		"bad admin cache": `{"version":11,"font_size":13,"tab_width":4,"line_numbers":true,"auto_indent":true,"auto_close":true,"indent_mode":"language","admin_save_cache_minutes":2000}`,
 		"bad width":       `{"version":1,"font_size":13,"tab_width":0,"line_numbers":true,"auto_indent":true,"auto_close":true,"indent_mode":"language"}`,
 		"unknown field":   `{"version":1,"font_size":13,"tab_width":4,"line_numbers":true,"auto_indent":true,"auto_close":true,"indent_mode":"language","surprise":1}`,
@@ -223,6 +225,28 @@ func TestV10MigratesAdminSaveCacheDefaultAndPreservesZeroInV11(t *testing.T) {
 	reloaded, err := Load(path)
 	if err != nil || reloaded.AdminSaveCacheMinutes != 0 {
 		t.Fatalf("reloaded admin cache = %d, err=%v", reloaded.AdminSaveCacheMinutes, err)
+	}
+}
+
+func TestV11MigratesPillar1DefaultsAndPreservesCustomFontInV12(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	v11 := `{"version":11,"restore_previous_session":true,"admin_save_cache_minutes":15,"font_size":13,"sub_font_size":13,"tab_width":4,"line_numbers":true,"auto_indent":true,"auto_close":true,"indent_mode":"language","print_settings":{"line_numbers":true,"color_mode":1}}`
+	if err := os.WriteFile(path, []byte(v11), 0600); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := Load(path)
+	if err != nil || !stored.RainbowCSV || !stored.AutoDetectLanguage || !stored.EditorConfigEnabled {
+		t.Fatalf("v11 migration defaults = %+v, err=%v", stored, err)
+	}
+	stored.EditorFontFamily = "SF Mono"
+	stored.RainbowCSV = false
+	stored.PrefsWidth = 840
+	if err := Save(path, stored); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := Load(path)
+	if err != nil || reloaded.EditorFontFamily != "SF Mono" || reloaded.RainbowCSV || reloaded.PrefsWidth != 840 {
+		t.Fatalf("v12 reload = %+v, err=%v", reloaded, err)
 	}
 }
 

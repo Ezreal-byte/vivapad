@@ -254,7 +254,7 @@ func (state *model) paintLargeReplaceConfirm(canvas *gfx.Canvas, size gfx.Size) 
 	canvas.PushLayer(8)
 	width, height := min(float32(510), size.Width-32), float32(308)
 	x, y := (size.Width-width)/2, (size.Height-height)/2
-	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 4, 1, palette.border, palette.popup)
+	state.paintDialogSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: height})
 	verb := state.tr("Replace all in", "全部替换")
 	if request.one {
 		verb = state.tr("Replace match in", "替换一处匹配")

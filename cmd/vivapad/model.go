@@ -803,6 +803,10 @@ type model struct {
 	restoreTemporaryFiles         bool
 	adminSaveCacheMinutes         int
 	adminSaveCacheDraft           *text.Editor
+	editorFontFamily              string
+	rainbowCSV                    bool
+	autoDetectLanguage            bool
+	editorConfigEnabled           bool
 	autoCheckUpdates              bool
 	autoUpdate                    bool
 	updateChannel                 string
@@ -947,6 +951,7 @@ func newModel() *model {
 		printSettings:  printing.DefaultSettings(),
 		dateTimeFormat: datetime.DefaultFormat, clock: time.Now,
 		language: "system", uiTextSize: "medium", restorePreviousSession: true, adminSaveCacheMinutes: 10, adminSaveCacheDraft: text.NewEditor("10"), updateChannel: defaultUpdateChannel(),
+		rainbowCSV: true, autoDetectLanguage: true, editorConfigEnabled: true,
 		lastRecovery: recovery.State{Active: -1},
 	}
 	state.shortcuts, _ = shortcuts.Load("", state.shortcutCatalog())

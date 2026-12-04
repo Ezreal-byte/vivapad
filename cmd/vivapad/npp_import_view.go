@@ -38,7 +38,7 @@ func (state *model) paintNPPImport(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, palette.dock)
 	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, state.preferenceText(nppImportCommand), gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	canvas.PushLayer(6)
-	canvas.RoundedBorder(panel, 4, 1, palette.border, palette.popup)
+	state.paintDialogSurface(canvas, panel)
 	defer func() { canvas.PopLayer(); canvas.PopLayer(); canvas.PopFocusScope() }()
 	inner := panel.Inset(gfx.All(14))
 	left, top, right := inner.X, inner.Y, inner.X+inner.Width

@@ -47,14 +47,17 @@ func (state *model) openStyleConfigurator() {
 	theme := state.concreteStyleTheme()
 	colors := state.styles.For(theme)
 	size := state.paneFontSize(state.activePane)
-	dialog := state.openM5Dialog(styleConfiguratorCommand, 0, colors[:]...)
+	values := append(append([]string(nil), colors[:]...), state.editorFontFamily)
+	dialog := state.openM5Dialog(styleConfiguratorCommand, 0, values...)
 	dialog.theme, dialog.size = theme, size
 }
 
 func (dialog *m5Dialog) styleColors() preferences.StyleColors {
 	var colors preferences.StyleColors
-	for index, field := range dialog.fields {
-		colors[index] = strings.ToUpper(field.String())
+	for index := range colors {
+		if index < len(dialog.fields) {
+			colors[index] = strings.ToUpper(dialog.fields[index].String())
+		}
 	}
 	return colors
 }
@@ -103,16 +106,19 @@ func (state *model) paintStyleConfigurator(canvas *gfx.Canvas, bounds gfx.Rect, 
 	styleZh := [...]string{"背景", "前景", "关键字", "字符串", "注释", "数字", "函数"}
 	left, top, width := bounds.X, bounds.Y, bounds.Width
 	smallLabel(canvas, state.tr("Style Configurator", "配色与样式配置")+"  /  "+label, gfx.Rect{X: left, Y: top, Width: width, Height: 24}, palette.text, 15)
-	smallLabel(canvas, fmt.Sprintf(state.tr("Editor font size: %d", "编辑器字号：%d"), dialog.size), gfx.Rect{X: left, Y: top + 31, Width: 144, Height: 25}, palette.text, 12)
-	if palette.m5Button(canvas, styleSizeDownID, gfx.Rect{X: left + 144, Y: top + 31, Width: 28, Height: 25}, "-", dialog.size <= 9) {
+	smallLabel(canvas, fmt.Sprintf(state.tr("Editor font size: %d", "编辑器字号：%d"), dialog.size), gfx.Rect{X: left, Y: top + 31, Width: 122, Height: 25}, palette.text, 12)
+	if palette.m5Button(canvas, styleSizeDownID, gfx.Rect{X: left + 124, Y: top + 31, Width: 26, Height: 25}, "-", dialog.size <= 9) {
 		dialog.size--
 		state.invalidator.Invalidate()
 	}
-	if palette.m5Button(canvas, styleSizeUpID, gfx.Rect{X: left + 176, Y: top + 31, Width: 28, Height: 25}, "+", dialog.size >= 24) {
+	if palette.m5Button(canvas, styleSizeUpID, gfx.Rect{X: left + 154, Y: top + 31, Width: 26, Height: 25}, "+", dialog.size >= 24) {
 		dialog.size++
 		state.invalidator.Invalidate()
 	}
-	state.paintStyleSample(canvas, gfx.Rect{X: left + 218, Y: top + 28, Width: width - 218, Height: 34}, dialog.size)
+	if len(dialog.fields) > 7 {
+		state.paintM5Field(canvas, gfx.Rect{X: left + 188, Y: top + 30, Width: 136, Height: 27}, 7, state.tr("Font family", "字体名称"), state.tr("System Mono", "系统默认等宽"), false)
+	}
+	state.paintStyleSample(canvas, gfx.Rect{X: left + 332, Y: top + 28, Width: width - 332, Height: 34}, dialog.size, dialog)
 	columnWidth := (width - 14) / 2
 	colors := dialog.styleColors()
 	defaultPlaceholder := state.tr("Default", "默认")
@@ -163,11 +169,14 @@ func (state *model) paintStyleConfigurator(canvas *gfx.Canvas, bounds gfx.Rect, 
 		state.invalidator.Invalidate()
 	}
 	if palette.m5Button(canvas, styleApplyID, gfx.Rect{X: left + width - 156, Y: bottom, Width: 74, Height: 29}, state.tr("Save", "保存"), validation != nil) {
-		previous, main, sub := state.styles, state.fontSize, state.subFontSize
+		previous, main, sub, prevFont := state.styles, state.fontSize, state.subFontSize, state.editorFontFamily
 		*state.styles.ForTheme(dialog.theme) = colors
 		state.fontSize, state.subFontSize = dialog.size, dialog.size
+		if len(dialog.fields) > 7 {
+			state.editorFontFamily = strings.TrimSpace(dialog.fields[7].String())
+		}
 		if err := state.savePreferences(); err != nil {
-			state.styles, state.fontSize, state.subFontSize = previous, main, sub
+			state.styles, state.fontSize, state.subFontSize, state.editorFontFamily = previous, main, sub, prevFont
 			dialog.message = state.statusMessage(state.notice)
 		} else {
 			state.notice = "Editor style saved"
@@ -176,12 +185,20 @@ func (state *model) paintStyleConfigurator(canvas *gfx.Canvas, bounds gfx.Rect, 
 	}
 }
 
-func (state *model) paintStyleSample(canvas *gfx.Canvas, bounds gfx.Rect, fontSize int) {
+func (state *model) paintStyleSample(canvas *gfx.Canvas, bounds gfx.Rect, fontSize int, dialog *m5Dialog) {
 	palette := state.palette()
 	canvas.Border(bounds, 1, palette.border, palette.editorBackground)
 	canvas.Clip(bounds.Inset(gfx.All(2)))
 	defer canvas.Unclip()
 	colors := syntax.StyleTokenColors()
+	face := state.editorMonoFace()
+	if dialog != nil && len(dialog.fields) > 7 {
+		if custom := strings.TrimSpace(dialog.fields[7].String()); custom != "" {
+			face = gfx.MonoFamily(custom)
+		} else {
+			face = gfx.MonoSystem
+		}
+	}
 	segments := [...]struct {
 		value string
 		token int
@@ -192,7 +209,7 @@ func (state *model) paintStyleSample(canvas *gfx.Canvas, bounds gfx.Rect, fontSi
 		if segment.token >= 0 {
 			color = state.runStyleColor(colors[segment.token])
 		}
-		style := gfx.TextStyle{Size: float32(fontSize), Color: color, Mono: true}
+		style := gfx.TextStyle{Size: float32(fontSize), Color: color, Mono: true, MonoFace: face}
 		width := canvas.TextWidthStyle(segment.value, style)
 		canvas.Label(segment.value, gfx.Rect{X: x, Y: bounds.Y, Width: width + 1, Height: bounds.Height}, style)
 		x += width

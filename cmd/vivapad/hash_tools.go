@@ -173,7 +173,7 @@ func (state *model) paintHashDialog(canvas *gfx.Canvas, size gfx.Size) {
 	width := min(float32(500), size.Width-32)
 	height := min(float32(310), size.Height-24)
 	x, y := (size.Width-width)/2, (size.Height-height)/2
-	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 4, 1, palette.border, palette.popup)
+	state.paintDialogSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: height})
 	smallLabel(canvas, state.tr("Generate ", "生成 ")+state.hashAlgorithm.String(), gfx.Rect{X: x + 20, Y: y + 13, Width: width - 40, Height: 28}, palette.text, 15)
 	theme := state.uiTheme()
 	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 28, 12, 2

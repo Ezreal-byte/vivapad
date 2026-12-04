@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"unicode/utf8"
 
 	"vivapad/internal/datetime"
 	"vivapad/internal/printing"
@@ -16,7 +17,7 @@ import (
 
 const (
 	maxSize = 64 << 10
-	version = 11
+	version = 12
 )
 
 type Theme string
@@ -67,13 +68,21 @@ type State struct {
 	ShowWrapSymbol         bool   `json:"show_wrap_symbol,omitempty"`
 	// ChangeHistoryView selects how the change history is drawn: "margin"
 	// (default lane), "indicator" (in-text marks only), "both", or "off".
-	ChangeHistoryView  string            `json:"change_history_view,omitempty"`
-	ShowNonPrinting    bool              `json:"show_non_printing,omitempty"`
-	ShowControls       bool              `json:"show_controls,omitempty"`
-	NPCMode            string            `json:"npc_mode,omitempty"`
-	NPCIncludeControls bool              `json:"npc_include_controls,omitempty"`
-	Print              printing.Settings `json:"print_settings"`
-	WebSearch          websearch.Config  `json:"web_search,omitzero"`
+	ChangeHistoryView   string            `json:"change_history_view,omitempty"`
+	ShowNonPrinting     bool              `json:"show_non_printing,omitempty"`
+	ShowControls        bool              `json:"show_controls,omitempty"`
+	NPCMode             string            `json:"npc_mode,omitempty"`
+	NPCIncludeControls  bool              `json:"npc_include_controls,omitempty"`
+	EditorFontFamily    string            `json:"editor_font_family,omitempty"`
+	RainbowCSV          bool              `json:"rainbow_csv"`
+	AutoDetectLanguage  bool              `json:"auto_detect_language"`
+	EditorConfigEnabled bool              `json:"editorconfig_enabled"`
+	PrefsWidth          int               `json:"prefs_width,omitempty"`
+	PrefsHeight         int               `json:"prefs_height,omitempty"`
+	LeftDockWidth       int               `json:"left_dock_width,omitempty"`
+	ResultPanelHeight   int               `json:"result_panel_height,omitempty"`
+	Print               printing.Settings `json:"print_settings"`
+	WebSearch           websearch.Config  `json:"web_search,omitzero"`
 }
 
 type diskState struct {
@@ -82,7 +91,16 @@ type diskState struct {
 }
 
 func Default() State {
-	return State{Language: "system", UITextSize: "medium", RestorePreviousSession: true, AdminSaveCacheMinutes: 10, Theme: ClassicLight, FontSize: 13, SubFontSize: 13, TabWidth: 4, LineNumbers: true, AutoIndent: true, AutoClose: true, IndentMode: "language", DateTimeFormat: datetime.DefaultFormat, ShowIndentGuides: true, ShowControls: true, NPCMode: "abbreviation", ChangeHistoryView: "margin", Print: printing.DefaultSettings()}
+	return State{
+		Language: "system", UITextSize: "medium",
+		RestorePreviousSession: true, AdminSaveCacheMinutes: 10,
+		Theme: ClassicLight, FontSize: 13, SubFontSize: 13, TabWidth: 4,
+		LineNumbers: true, AutoIndent: true, AutoClose: true, IndentMode: "language",
+		DateTimeFormat: datetime.DefaultFormat, ShowIndentGuides: true, ShowControls: true,
+		NPCMode: "abbreviation", ChangeHistoryView: "margin",
+		RainbowCSV: true, AutoDetectLanguage: true, EditorConfigEnabled: true,
+		Print: printing.DefaultSettings(),
+	}
 }
 
 func (state *State) defaultGeneral() {
@@ -140,6 +158,19 @@ func (state State) validate() error {
 	}
 	if err := datetime.ValidatePattern(state.DateTimeFormat); err != nil {
 		return err
+	}
+	if utf8.RuneCountInString(state.EditorFontFamily) > 128 {
+		return fmt.Errorf("editor font family exceeds 128 characters")
+	}
+	for _, r := range state.EditorFontFamily {
+		if r < 0x20 || r == 0x7f {
+			return fmt.Errorf("invalid control character in editor font family")
+		}
+	}
+	for _, dim := range []int{state.PrefsWidth, state.PrefsHeight, state.LeftDockWidth, state.ResultPanelHeight} {
+		if dim < 0 || dim > 4000 {
+			return fmt.Errorf("invalid remembered layout dimension %d", dim)
+		}
 	}
 	if err := state.Print.Validate(); err != nil {
 		return err
@@ -200,6 +231,11 @@ func Load(path string) (State, error) {
 	}
 	if stored.Version < 11 {
 		stored.State.AdminSaveCacheMinutes = 10
+	}
+	if stored.Version < 12 {
+		stored.State.RainbowCSV = true
+		stored.State.AutoDetectLanguage = true
+		stored.State.EditorConfigEnabled = true
 	}
 	if stored.State.DateTimeFormat == "" {
 		stored.State.DateTimeFormat = datetime.DefaultFormat

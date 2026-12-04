@@ -124,7 +124,7 @@ func (state *model) paintTrashDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.PushLayer(4)
 	width, height := min(float32(440), size.Width-32), float32(184)
 	x, y := (size.Width-width)/2, (size.Height-height)/2
-	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 4, 1, palette.border, palette.popup)
+	state.paintDialogSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: height})
 	smallLabel(canvas, state.tr("Move to Recycle Bin?", "确定移到回收站？"), gfx.Rect{X: x + 20, Y: y + 16, Width: width - 40, Height: 28}, palette.text, 15)
 	name := canvas.FitLine(request.doc.Name, 13, gfx.WeightRegular, width-40)
 	smallLabel(canvas, name, gfx.Rect{X: x + 20, Y: y + 52, Width: width - 40, Height: 22}, palette.text, 13)

@@ -140,7 +140,7 @@ func (state *model) paintRenameDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.PushLayer(4)
 	width := min(float32(388), size.Width-32)
 	x, y := (size.Width-width)/2, (size.Height-158)/2
-	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: 158}, 4, 1, palette.border, palette.popup)
+	state.paintDialogSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: 158})
 	if state.renameDoc != nil {
 		smallLabel(canvas, state.tr("Rename Current Tab", "重命名当前标签页"), gfx.Rect{X: x + 20, Y: y + 16, Width: width - 40, Height: 30}, palette.text, 15)
 		theme := state.uiTheme()

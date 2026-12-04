@@ -69,7 +69,7 @@ func (state *model) paintM5Dialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.Fill(viewport, gfx.RGBA(0, 0, 0, .3))
 	canvas.HitWithOptions(dialogBackdropID, viewport, state.preferenceText(dialog.kind), gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	canvas.PushLayer(6)
-	canvas.RoundedBorder(panel, 4, 1, palette.border, palette.popup)
+	state.paintDialogSurface(canvas, panel)
 	inner := panel.Inset(gfx.All(16))
 	switch dialog.kind {
 	case styleConfiguratorCommand:
@@ -110,7 +110,7 @@ func (palette *themePalette) m5Button(canvas *gfx.Canvas, id gfx.ID, bounds gfx.
 	} else if canvas.Hovered() == id || canvas.FocusVisible() == id {
 		background = palette.hover
 	}
-	canvas.Border(bounds, 1, palette.border, background)
+	canvas.RoundedBorder(bounds, 6, 1, palette.border, background)
 	canvas.LabelCenter(canvas.FitLine(label, 11, gfx.WeightRegular, bounds.Width-6), bounds, gfx.TextStyle{Size: 11, Color: ink})
 	canvas.HitWithOptions(id, bounds, label, gfx.HitOptions{Role: gfx.RoleButton, Disabled: disabled})
 	return !disabled && canvas.Clicked(id)

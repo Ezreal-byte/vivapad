@@ -177,7 +177,7 @@ func (state *model) paintReloadDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.PushLayer(4)
 	width := float32(388)
 	x, y := (size.Width-width)/2, (size.Height-158)/2
-	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: 158}, 4, 1, palette.border, palette.popup)
+	state.paintDialogSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: 158})
 	name := state.space.Documents[state.pendingReload].Name
 	title := canvas.FitLine(fmt.Sprintf(state.tr("Reload %s from disk?", "从磁盘重新加载 %s？"), name), 15, gfx.WeightRegular, width-40)
 	smallLabel(canvas, title, gfx.Rect{X: x + 20, Y: y + 18, Width: width - 40, Height: 30}, palette.text, 15)

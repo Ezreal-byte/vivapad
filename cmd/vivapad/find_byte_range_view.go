@@ -12,7 +12,7 @@ func (state *model) paintByteRangeDialog(canvas *gfx.Canvas, size gfx.Size) {
 	width, height := min(float32(470), size.Width-32), float32(270)
 	x, y := size.Width-width-16, min(float32(100), size.Height-height-statusHeight-4)
 	panel := gfx.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.RoundedBorder(panel, 4, 1, palette.border, palette.popup)
+	state.paintDialogSurface(canvas, panel)
 	canvas.HitWithOptions(byteRangePanelID, panel, state.tr("Find characters in range", "按字节范围查找字符"), gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	smallLabel(canvas, state.tr("Find Characters in Range", "查找字符范围"), gfx.Rect{X: x + 20, Y: y + 15, Width: width - 40, Height: 27}, palette.text, 15)
 	canvas.Fill(gfx.Rect{X: x + 1, Y: y + 52, Width: width - 2, Height: 1}, palette.border)

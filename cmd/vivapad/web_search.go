@@ -123,7 +123,7 @@ func (state *model) paintWebSearchSettings(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.PushLayer(4)
 	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(0, 0, 0, 0.25))
 	panel := gfx.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.RoundedBorder(panel, 4, 1, palette.border, palette.popup)
+	state.paintDialogSurface(canvas, panel)
 	canvas.HitWithOptions(webSearchDialogID, panel, title, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	smallLabel(canvas, title, gfx.Rect{X: x + 18, Y: y + 10, Width: width - 36, Height: 30}, palette.text, 15)
 	choiceWidth := (width - 48) / 3

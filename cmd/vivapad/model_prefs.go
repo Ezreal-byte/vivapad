@@ -3,12 +3,39 @@ package main
 import (
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"vivapad/internal/preferences"
 	"vivapad/internal/privilegedsave"
 )
+
+var editorFontPresets = []string{
+	"",
+	"SF Mono",
+	"JetBrains Mono",
+	"Cascadia Code",
+	"Consolas",
+	"Menlo",
+	"Fira Code",
+	"DejaVu Sans Mono",
+}
+
+func (state *model) editorMonoFace() gfx.MonoFace {
+	family := strings.TrimSpace(state.editorFontFamily)
+	if family == "" {
+		return gfx.MonoSystem
+	}
+	return gfx.MonoFamily(family)
+}
+
+func (state *model) persistLayoutSizes() {
+	if state.preferencesPath != "" {
+		_ = state.savePreferences()
+	}
+}
 
 func (state *model) syncAdminSaveCacheDraft() {
 	state.adminSaveCacheDraft = text.NewEditor(strconv.Itoa(state.adminSaveCacheMinutes))
@@ -43,6 +70,14 @@ func (state *model) applyPreferences(stored preferences.State) {
 		stored.ChangeHistoryView = "margin"
 	}
 	state.changeHistoryView = stored.ChangeHistoryView
+	state.editorFontFamily = stored.EditorFontFamily
+	state.rainbowCSV = stored.RainbowCSV
+	state.autoDetectLanguage = stored.AutoDetectLanguage
+	state.editorConfigEnabled = stored.EditorConfigEnabled
+	state.prefsCustomWidth = float32(stored.PrefsWidth)
+	state.prefsCustomHeight = float32(stored.PrefsHeight)
+	state.leftDockCustomWidth = float32(stored.LeftDockWidth)
+	state.resultCustomHeight = float32(stored.ResultPanelHeight)
 }
 
 func (state *model) savePreferences() error {
@@ -75,8 +110,16 @@ func (state *model) currentPreferences() preferences.State {
 		ShowWhitespace: state.showWhitespace, ShowEOL: state.showEOL, ShowIndentGuides: state.showIndentGuides, ShowWrapSymbol: state.showWrapSymbol,
 		ShowNonPrinting: state.showNonPrinting, ShowControls: state.showControls,
 		NPCMode: state.npcMode, NPCIncludeControls: state.npcIncludeControls,
-		ChangeHistoryView: state.changeHistoryView,
-		Print:             state.printSettings,
-		WebSearch:         state.webSearch,
+		ChangeHistoryView:   state.changeHistoryView,
+		EditorFontFamily:    state.editorFontFamily,
+		RainbowCSV:          state.rainbowCSV,
+		AutoDetectLanguage:  state.autoDetectLanguage,
+		EditorConfigEnabled: state.editorConfigEnabled,
+		PrefsWidth:          int(state.prefsCustomWidth),
+		PrefsHeight:         int(state.prefsCustomHeight),
+		LeftDockWidth:       int(state.leftDockCustomWidth),
+		ResultPanelHeight:   int(state.resultCustomHeight),
+		Print:               state.printSettings,
+		WebSearch:           state.webSearch,
 	}
 }

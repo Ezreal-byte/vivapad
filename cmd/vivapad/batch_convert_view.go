@@ -41,7 +41,7 @@ func (state *model) paintBatchConvert(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.Fill(viewport, gfx.RGBA(0, 0, 0, .3))
 	canvas.HitWithOptions(dialogBackdropID, viewport, title, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	canvas.PushLayer(6)
-	canvas.RoundedBorder(panel, 4, 1, palette.border, palette.popup)
+	state.paintDialogSurface(canvas, panel)
 	defer func() {
 		canvas.PopLayer()
 		canvas.PopLayer()

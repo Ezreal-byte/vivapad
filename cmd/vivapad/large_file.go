@@ -309,7 +309,8 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 	}
 	palette, theme := state.palette(), state.editorTheme()
 	font := float32(state.paneFontSize(pane))
-	cell, height := canvas.MonoCellSize(font, 0)
+	monoFace := state.editorMonoFace()
+	cell, height := canvas.MonoCellSize(font, monoFace)
 	view.rowHeight = max(height, float32(int(font*1.5+0.5)), 1)
 	view.rows = min(396, max(1, int((bounds.Height-28)/view.rowHeight)))
 	progress := state.refreshLargeWindow(doc, pane)
@@ -333,10 +334,10 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 	code.Paint(canvas, theme, body, components.CodeEditorSnapshot{
 		Focused: canvas.Focused() == id, Label: state.largeViewLabel(doc), Value: view.value, ReadOnly: state.isReadOnly(doc),
 		ShowCaret: true, Caret: view.caret, SelectionStart: selectionStart, SelectionEnd: selectionEnd,
-		FontSize: font, TabWidth: state.tabWidth, HorizontalScrollbarID: horizontalID,
+		FontSize: font, MonoFace: monoFace, TabWidth: state.tabWidth, HorizontalScrollbarID: horizontalID,
 	})
 	view.fraction = code.ScrollY()
-	view.cellWidth, view.fontSize, view.scrollX, view.monoFace = cell, font, code.ScrollX(), gfx.MonoSystem
+	view.cellWidth, view.fontSize, view.scrollX, view.monoFace = cell, font, code.ScrollX(), monoFace
 	view.tabWidth = state.tabWidth
 	if view.tabWidth <= 0 {
 		view.tabWidth = 4

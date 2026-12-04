@@ -13,7 +13,7 @@ func (state *model) paintMarkDialog(canvas *gfx.Canvas, size gfx.Size) {
 	x := (size.Width - width) / 2
 	y := max(float32(28), min(float32(72), size.Height-statusHeight-height-8))
 	panel := gfx.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.RoundedBorder(panel, 4, 1, palette.border, palette.popup)
+	state.paintDialogSurface(canvas, panel)
 	canvas.HitWithOptions(markPanelID, panel, state.preferenceText("Mark"), gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	state.interfaceLabel(canvas, state.preferenceText("Mark"), gfx.Rect{X: x + 18, Y: y + 9, Width: width - 36, Height: 28}, palette.text, 15)
 	canvas.Fill(gfx.Rect{X: x + 1, Y: y + 42, Width: width - 2, Height: 1}, palette.border)
