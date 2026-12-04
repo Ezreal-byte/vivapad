@@ -938,6 +938,7 @@ func (state *model) interfaceChoices(canvas *gfx.Canvas, row gfx.Rect, title str
 	if index := state.settingsSegments(canvas, row, title, scope, labels, labels, slices.Index(values, *current)); index >= 0 {
 		*current = values[index]
 		state.resolveInterfaceLanguage()
+		state.syncNativeMenuBar()
 		state.saveGeneralPreferences()
 	}
 }

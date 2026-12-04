@@ -15,6 +15,12 @@ func Register() error {
 	if err := writeEntries(extensionlessEntries(program)); err != nil {
 		return err
 	}
+	if err := writeEntries(explorerContextEntries(program)); err != nil {
+		return err
+	}
+	if err := writeEntries(devExtensionEntries(program)); err != nil {
+		return err
+	}
 	windowShell := windows.NewLazySystemDLL("shell32.dll")
 	changeNotify := windowShell.NewProc("SHChangeNotify")
 	if err := changeNotify.Find(); err != nil {

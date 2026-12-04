@@ -206,4 +206,99 @@ func TestAllDialogsAndPanelsLocalizedInChinese(t *testing.T) {
 			assertLocalized(t, modalSnapshotStrings(driver.Snapshot()), tc.want, tc.forbid)
 		})
 	}
+
+	// Verify newly added v0.5/v0.6 workbenches & popovers are localized in Simplified Chinese.
+	allStrings := func(snap app.Snapshot) []string {
+		var out []string
+		for _, txt := range snap.Texts {
+			if txt.Value != "" {
+				out = append(out, txt.Value)
+			}
+		}
+		for _, hit := range snap.Hits {
+			if scope := hit.ID.Scope(); scope == tabCloseScope || scope == tabPinScope || hit.ID == editorID || hit.ID == rightEditorID {
+				continue
+			}
+			if hit.Label != "" {
+				out = append(out, hit.Label)
+			}
+		}
+		return out
+	}
+
+	workbenchCases := []struct {
+		name   string
+		setup  func(state *model)
+		want   []string
+		forbid []string
+	}{
+		{
+			name: "Extensions Manager",
+			setup: func(state *model) {
+				state.command(extensionsCommand)
+			},
+			want:   []string{"外部扩展管理", "安装示例扩展", "导入…", "最近输出 / 错误日志", "关闭"},
+			forbid: []string{"External Extensions", "Install Samples", "Import...", "Last Output / Log", "Close"},
+		},
+		{
+			name: "Outline Panel",
+			setup: func(state *model) {
+				state.space.Current().Editor.Insert(`{"key":"value"}`)
+				state.command(outlinePanelCommand)
+			},
+			want:   []string{"结构大纲", "复制路径"},
+			forbid: []string{"Copy Path", "Open a JSON or XML document"},
+		},
+		{
+			name: "Markdown Preview",
+			setup: func(state *model) {
+				doc := state.space.Current()
+				doc.Editor.Insert("# Hello\n\nBody\n")
+				state.languages[doc] = ".md"
+				state.command(markdownPreviewCommand)
+			},
+			want:   []string{"Markdown 实时预览"},
+			forbid: []string{"Empty Markdown document"},
+		},
+		{
+			name: "Smart Pill & Selection Decode",
+			setup: func(state *model) {
+				doc := state.space.Current()
+				doc.Editor.Insert(`{"a":1,"b":2,"c":"long enough minified payload for smart pill localization check","d":[1,2,3,4],"color":"#315ca7"}`)
+				raw := doc.Editor.String()
+				at := strings.Index(raw, "#315ca7")
+				doc.Editor.SetSelection(text.Range{Start: at, End: at + 7})
+			},
+			want:   []string{"检测到压缩 JSON", "格式化", "颜色预览", "复制", "替换"},
+			forbid: []string{"Minified JSON", "To YAML", "Replace"},
+		},
+		{
+			name: "Compare Bar Controls",
+			setup: func(state *model) {
+				d1 := state.space.Current()
+				d1.Editor.Insert("left\n")
+				d2 := state.space.NewDocument()
+				d2.Editor.Insert("right\n")
+				state.command(compareSplitCommand)
+			},
+			want:   []string{"空白", "大小写", "换行", "上一处", "下一处", "退出"},
+			forbid: []string{"Space", "Case", "EOL", "Exit"},
+		},
+	}
+
+	for _, tc := range workbenchCases {
+		t.Run(tc.name, func(t *testing.T) {
+			state, driver := startDriver(t)
+			state.chineseUI = true
+			if err := driver.Resize(1280, 800); err != nil {
+				t.Fatal(err)
+			}
+			tc.setup(state)
+			state.invalidator.Invalidate()
+			if err := driver.Pump(); err != nil {
+				t.Fatal(err)
+			}
+			assertLocalized(t, allStrings(driver.Snapshot()), tc.want, tc.forbid)
+		})
+	}
 }

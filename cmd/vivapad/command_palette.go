@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -61,6 +62,7 @@ var paletteCommands = [...]struct{ command, english, chinese string }{
 	// File & Tab workflow
 	{"Save As...", "File: Save As", "文件：另存为"},
 	{"Save All", "File: Save All", "文件：全部保存"},
+	{administratorWindowCommand, "File: Open as Administrator", "文件：以管理员身份打开"},
 	{"Close", "File: Close Tab", "文件：关闭标签页"},
 	{"Close Other Tabs", "File: Close Other Tabs", "文件：关闭其他标签页"},
 	{"Reload from Disk", "File: Reload from Disk", "文件：从磁盘重新加载"},
@@ -188,6 +190,9 @@ func (state *model) openCommandPalette(mode string, returnFocus gfx.ID) {
 	state.commandPalette = palette
 	for _, command := range paletteCommands {
 		if command.command == enableLargeEditCommand && !state.canEnableOverlay(state.space.Current()) {
+			continue
+		}
+		if command.command == administratorWindowCommand && runtime.GOOS != "windows" {
 			continue
 		}
 		entry := paletteEntry{command: command.command,

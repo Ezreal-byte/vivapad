@@ -6,7 +6,7 @@ icon = "assets/vivapad-icon.png"
 
 [[app.file_types]]
 name = "Plain text"
-extensions = ["txt"]
+extensions = ["txt", "log", "ini", "conf", "cfg", "env"]
 mime = "text/plain"
 uti = "public.plain-text"
 
@@ -17,10 +17,16 @@ mime = "text/markdown"
 uti = "net.daringfireball.markdown"
 
 [[app.file_types]]
-name = "JSON"
-extensions = ["json"]
+name = "Structured Data & Config"
+extensions = ["json", "json5", "jsonc", "yaml", "yml", "xml", "toml", "csv", "tsv"]
 mime = "application/json"
 uti = "public.json"
+
+[[app.file_types]]
+name = "Source Code"
+extensions = ["go", "py", "js", "ts", "jsx", "tsx", "html", "css", "sql", "sh"]
+mime = "text/plain"
+uti = "public.source-code"
 
 [mac]
 min_system = "12.0"

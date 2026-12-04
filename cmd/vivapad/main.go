@@ -73,6 +73,8 @@ func main() {
 		if err != nil {
 			return err
 		}
+		state.application = application
+		state.syncNativeMenuBar()
 		state.closeWindow = func() { config.OnCloseRequest(window.Close) }
 		state.bindWindowModeControls(window)
 		state.postBrowserResult = application.Post

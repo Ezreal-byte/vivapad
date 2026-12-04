@@ -434,6 +434,7 @@ type model struct {
 	mapper                        *shortcutMapper
 	statusPopup                   statusPopup
 	invalidator                   app.Invalidator
+	application                   *app.Application
 	largeViews                    map[*document.Document][2]*largeView
 	largeDragDoc                  *document.Document
 	largeDrag, largeDragPane      int

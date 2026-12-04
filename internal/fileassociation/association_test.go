@@ -22,3 +22,20 @@ func TestExtensionlessCandidateDoesNotTakeOverDefault(t *testing.T) {
 		t.Fatalf("extensionless candidate = %+v", entries[1])
 	}
 }
+
+func TestExplorerContextAndDevExtensionsDoNotHijackDefaults(t *testing.T) {
+	exe := `C:\Program Files\VivaPad\vivapad.exe`
+	ctx := explorerContextEntries(exe)
+	if len(ctx) != 3 || ctx[0].Value != "Edit with VivaPad" || ctx[2].Value != `"`+exe+`" "%1"` {
+		t.Fatalf("explorerContextEntries = %+v", ctx)
+	}
+	devs := devExtensionEntries(exe)
+	if len(devs) < 20 {
+		t.Fatalf("expected expanded dev extensions, got %d entries", len(devs))
+	}
+	for _, entry := range devs {
+		if entry.Name == "" && strings.HasPrefix(entry.Path, `Software\Classes\.`) && !strings.Contains(entry.Path, `OpenWithProgids`) {
+			t.Fatalf("must not overwrite default association for %q", entry.Path)
+		}
+	}
+}
