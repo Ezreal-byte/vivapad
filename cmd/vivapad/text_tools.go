@@ -12,10 +12,11 @@ import (
 )
 
 const (
-	structuredToolsMenu   = "JSON / XML"
-	encodingToolsMenu     = "Encode / Convert"
-	timestampCommand      = "Convert Timestamp"
-	formatDocumentCommand = "Format Document"
+	structuredToolsMenu        = "JSON / XML"
+	encodingToolsMenu          = "Encode / Convert"
+	timestampCommand           = "Convert Timestamp"
+	formatDocumentCommand      = "Format Document"
+	extractRegexMatchesCommand = "Extract Regex Matches"
 )
 
 type textTransform func(string) (string, error)
@@ -30,6 +31,8 @@ var structuredTools = []textTool{
 	{"Format JSON (4 Spaces)", func(src string) (string, error) { return texttools.FormatJSON(src, "    ") }},
 	{"Minify JSON", texttools.MinifyJSON},
 	{"Sort JSON Keys", func(src string) (string, error) { return texttools.SortJSONKeys(src, "  ") }},
+	{"JSON to YAML", texttools.JSONToYAML},
+	{"YAML to JSON", texttools.YAMLToJSON},
 	{"Format XML", func(src string) (string, error) { return texttools.FormatXML(src, "  ") }},
 }
 
@@ -37,7 +40,34 @@ var encodingTools = []textTool{
 	{"Base64 Encode", plainTextTransform(texttools.Base64Encode)}, {"Base64 Decode", texttools.Base64Decode},
 	{"URL Encode", plainTextTransform(texttools.URLEncode)}, {"URL Decode", texttools.URLDecode},
 	{"HTML Escape", plainTextTransform(texttools.HTMLEscape)}, {"HTML Unescape", plainTextTransform(texttools.HTMLUnescape)},
+	{"Decode JWT", texttools.DecodeJWT},
+	{"Line Frequency Stats", func(src string) (string, error) { return texttools.LineFrequency(src), nil }},
 	{timestampCommand, func(src string) (string, error) { return texttools.ConvertTimestamp(src, nil) }},
+}
+
+func (state *model) extractRegexMatchesToNewTab() {
+	doc := state.space.Current()
+	if doc.LargeFile() != nil || doc.Lightweight() {
+		state.notice = state.tr("Extract Regex Matches is unavailable in large documents", "大文件暂不支持正则提取到新标签页")
+		return
+	}
+	pattern := state.query.String()
+	if pattern == "" {
+		state.notice = state.tr("Enter a regex pattern in the Find box first", "请先在查找框中输入正则表达式")
+		return
+	}
+	extracted, err := texttools.ExtractRegexMatches(doc.Editor.String(), pattern)
+	if err != nil {
+		state.notice = err.Error()
+		return
+	}
+	created := state.space.NewDocument()
+	created.Editor.Insert(extracted)
+	created.Editor.ClearHistory()
+	state.showInActivePane(created)
+	msg := state.tr("Extracted regex matches to new tab", "已将正则匹配结果提取到新标签页")
+	state.notice = msg
+	state.showToast(msg)
 }
 
 var toolLineEndings = strings.NewReplacer("\r\n", "\n", "\r", "\n")
@@ -54,7 +84,7 @@ func findTextTool(command string) (textTool, bool) {
 	}
 	for _, tool := range encodingTools {
 		if tool.command == command {
-			return tool, false
+			return tool, command == "Line Frequency Stats"
 		}
 	}
 	return textTool{}, false

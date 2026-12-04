@@ -619,6 +619,7 @@ type model struct {
 	resultsOpen                   bool
 	fileResults                   searchfiles.Result
 	logFilter                     *logFilterState
+	extensions                    *extensionUIState
 	resultRowIDs                  []gfx.ID
 	resultNextRowID               int
 	resultDocument                *document.Document

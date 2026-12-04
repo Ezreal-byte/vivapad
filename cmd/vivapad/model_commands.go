@@ -1000,6 +1000,10 @@ func (state *model) command(command string) {
 		state.filesReplaceMode = false
 	case filterLinesCommand:
 		state.openLogFilter()
+	case extractRegexMatchesCommand:
+		state.extractRegexMatchesToNewTab()
+	case extensionsCommand:
+		state.openExtensionsDialog()
 	case "Replace in Files...":
 		state.openFilesDialog()
 		state.filesReplaceMode = true

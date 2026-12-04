@@ -1503,6 +1503,7 @@ func newConfig(state *model) app.Config {
 		state.consumeFileSearch()
 		state.consumeLargeSearch()
 		state.consumeLogFilter()
+		state.consumeExtensionResult()
 		state.consumeLargeEnd()
 		state.consumeLargeCopy()
 		state.consumeLargeReplace()
@@ -1514,6 +1515,7 @@ func newConfig(state *model) app.Config {
 	}
 	config.OnClosed = func() {
 		state.cancelLogFilterJob()
+		state.closeExtensionsRuntime()
 		state.shutdownOverlayJournals()
 		closingSave := state.largeSave
 		state.largeSave, state.overlayEnableDoc = nil, nil

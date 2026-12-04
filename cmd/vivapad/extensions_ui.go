@@ -1,0 +1,553 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"github.com/vivaui/viva/gfx"
+	"vivapad/internal/document"
+	"vivapad/internal/extension"
+	"vivapad/internal/external"
+)
+
+const extensionsCommand = "Extensions..."
+
+var (
+	extensionsPanelID  = tree.ID(page, "extensions-panel")
+	extensionsCloseID  = tree.ID(page, "extensions-close")
+	extReloadID        = tree.ID(page, "extensions-reload")
+	extOpenFolderID    = tree.ID(page, "extensions-open-folder")
+	extResetGrantsID   = tree.ID(page, "extensions-reset-grants")
+	extRunScope        = tree.Sub(page, tree.Name("extensions-run"))
+	extConsentOnceID   = tree.ID(page, "extensions-consent-once")
+	extConsentAlwaysID = tree.ID(page, "extensions-consent-always")
+	extConsentDenyID   = tree.ID(page, "extensions-consent-deny")
+)
+
+type extConsentRequest struct {
+	ext extension.LoadedExtension
+	cmd extension.CommandSpec
+}
+
+type extRunJob struct {
+	doc         *document.Document
+	ext         extension.LoadedExtension
+	cmd         extension.CommandSpec
+	inputKind   string
+	inputStart  int
+	inputEnd    int
+	snapshotDoc string
+	docEOL      string
+	cancel      context.CancelFunc
+	reply       chan extRunReply
+}
+
+type extRunReply struct {
+	result extension.InvokeResult
+	stderr string
+	err    error
+}
+
+type extensionUIState struct {
+	open     bool
+	extDir   string
+	runner   *extension.Runner
+	grants   *extension.GrantStore
+	exts     []extension.LoadedExtension
+	loadErrs []extension.LoadError
+	pending  *extConsentRequest
+	job      *extRunJob
+	offset   int
+	notice   string
+}
+
+type extRow struct {
+	ext     *extension.LoadedExtension
+	cmd     *extension.CommandSpec
+	loadErr *extension.LoadError
+	title   string
+	detail  string
+}
+
+func (state *model) ensureExtensions() *extensionUIState {
+	if state.extensions == nil {
+		configDir := ""
+		if state.preferencesPath != "" {
+			configDir = filepath.Dir(state.preferencesPath)
+		}
+		extDir := ""
+		grantsPath := ""
+		if configDir != "" {
+			extDir = filepath.Join(configDir, "extensions")
+			grantsPath = filepath.Join(configDir, "extension-grants.json")
+		}
+		grants, _ := extension.LoadGrants(grantsPath)
+		state.extensions = &extensionUIState{
+			extDir: extDir,
+			runner: extension.NewRunner(),
+			grants: grants,
+		}
+	}
+	return state.extensions
+}
+
+func (state *model) openExtensionsDialog() {
+	es := state.ensureExtensions()
+	es.open = true
+	es.pending = nil
+	state.reloadExtensions()
+	state.invalidator.Invalidate()
+}
+
+func (state *model) closeExtensionsDialog() {
+	if state.extensions == nil {
+		return
+	}
+	state.extensions.open = false
+	state.extensions.pending = nil
+	state.requestEditorCommandFocus()
+	state.invalidator.Invalidate()
+}
+
+func (state *model) closeExtensionsRuntime() {
+	if state.extensions == nil {
+		return
+	}
+	if state.extensions.job != nil {
+		state.extensions.job.cancel()
+		state.extensions.job = nil
+	}
+	if state.extensions.runner != nil {
+		state.extensions.runner.Close()
+	}
+}
+
+func (state *model) reloadExtensions() {
+	es := state.ensureExtensions()
+	es.exts, es.loadErrs = extension.Discover(es.extDir)
+	es.offset = 0
+}
+
+func (state *model) runExtensionOrPrompt(ext extension.LoadedExtension, cmd extension.CommandSpec) {
+	es := state.ensureExtensions()
+	if es.job != nil {
+		es.notice = state.tr("An extension is already running", "已有扩展正在运行中")
+		return
+	}
+	if len(cmd.Permissions) > 0 && !es.grants.Check(ext, cmd.ID) {
+		es.pending = &extConsentRequest{ext: ext, cmd: cmd}
+		state.invalidator.Invalidate()
+		return
+	}
+	state.startExtensionJob(ext, cmd)
+}
+
+func (state *model) grantAndRunExtension(always bool) {
+	es := state.ensureExtensions()
+	if es.pending == nil {
+		return
+	}
+	ext, cmd := es.pending.ext, es.pending.cmd
+	es.pending = nil
+	if always {
+		if err := es.grants.GrantAlways(ext, cmd); err != nil {
+			es.notice = state.tr("Could not save permission grant: ", "无法保存授权：") + err.Error()
+			return
+		}
+	} else {
+		es.grants.GrantOnce(ext, cmd.ID)
+	}
+	state.startExtensionJob(ext, cmd)
+}
+
+func (state *model) denyExtensionConsent() {
+	es := state.ensureExtensions()
+	es.pending = nil
+	es.notice = state.tr("Extension permission denied", "已拒绝扩展授权")
+	state.invalidator.Invalidate()
+}
+
+func (state *model) startExtensionJob(ext extension.LoadedExtension, cmd extension.CommandSpec) {
+	es := state.ensureExtensions()
+	doc := state.space.Current()
+	if doc.LargeFile() != nil || doc.Lightweight() {
+		es.notice = state.tr("Extensions are unavailable for large files", "大文件暂不支持外部扩展")
+		es.grants.ConsumeOnce(ext, cmd.ID)
+		return
+	}
+	if state.isReadOnly(doc) && (cmd.HasPermission("write_selection") || cmd.HasPermission("write_document")) {
+		es.notice = state.preferenceText("Read-only document")
+		es.grants.ConsumeOnce(ext, cmd.ID)
+		return
+	}
+	value := doc.Editor.String()
+	sel := doc.Editor.Selection()
+	start, end := doc.Editor.ByteOffset(sel.Start), doc.Editor.ByteOffset(sel.End)
+	eolStr := docEOLString(doc.LineEnding())
+	eolName := "lf"
+	switch doc.LineEnding() {
+	case document.CRLF:
+		eolName = "crlf"
+	case document.CR:
+		eolName = "cr"
+	}
+
+	inputKind := "none"
+	inputText := ""
+	inStart, inEnd := 0, len(value)
+	canReadSel := cmd.HasPermission("read_selection")
+	canReadDoc := cmd.HasPermission("read_document")
+
+	switch {
+	case cmd.Input == "document" && canReadDoc:
+		inputKind = "document"
+		inputText = strings.ReplaceAll(value, "\n", eolStr)
+	case start != end && canReadSel:
+		inputKind = "selection"
+		inputText = strings.ReplaceAll(value[start:end], "\n", eolStr)
+		inStart, inEnd = start, end
+	case canReadDoc:
+		inputKind = "document"
+		inputText = strings.ReplaceAll(value, "\n", eolStr)
+	case canReadSel && cmd.Input == "selection_or_document":
+		// If selection empty but only read_selection allowed, pass empty selection.
+		inputKind = "selection"
+		inStart, inEnd = start, end
+	}
+
+	ctxPath := ""
+	if cmd.HasPermission("read_path") {
+		ctxPath = doc.Path
+	}
+
+	req := extension.InvokeRequest{
+		V:       extension.ProtocolVersion,
+		Type:    "invoke",
+		ID:      fmt.Sprintf("call-%d", doc.Editor.RuneCount()),
+		Command: cmd.ID,
+		Context: extension.InvokeContext{
+			AppVersion: buildVersionLabel(),
+			Platform:   runtime.GOOS,
+			Language:   state.languageFor(doc),
+			EOL:        eolName,
+			Encoding:   "utf-8",
+			Path:       ctxPath,
+		},
+		Input: extension.InvokeInput{
+			Kind:  inputKind,
+			Text:  inputText,
+			Start: inStart,
+			End:   inEnd,
+		},
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	job := &extRunJob{
+		doc:         doc,
+		ext:         ext,
+		cmd:         cmd,
+		inputKind:   inputKind,
+		inputStart:  inStart,
+		inputEnd:    inEnd,
+		snapshotDoc: value,
+		docEOL:      eolStr,
+		cancel:      cancel,
+		reply:       make(chan extRunReply, 1),
+	}
+	es.job = job
+	es.notice = state.tr("Running extension: ", "正在运行扩展：") + cmd.Title.Display(state.chineseUI)
+	wake := state.invalidator.Invalidate
+
+	go func() {
+		res, stderr, err := es.runner.Invoke(ctx, ext, cmd, req)
+		job.reply <- extRunReply{result: res, stderr: stderr, err: err}
+		wake()
+	}()
+	state.invalidator.Invalidate()
+}
+
+func docEOLString(eol document.LineEnding) string {
+	switch eol {
+	case document.CRLF:
+		return "\r\n"
+	case document.CR:
+		return "\r"
+	default:
+		return "\n"
+	}
+}
+
+func buildVersionLabel() string {
+	return "v0.6.0"
+}
+
+func (state *model) consumeExtensionResult() {
+	es := state.extensions
+	if es == nil || es.job == nil {
+		return
+	}
+	job := es.job
+	select {
+	case reply := <-job.reply:
+		es.job = nil
+		job.cancel()
+		es.grants.ConsumeOnce(job.ext, job.cmd.ID)
+
+		if reply.err != nil {
+			msg := reply.err.Error()
+			if tail := extension.SanitizeMessage(reply.stderr); tail != "" {
+				msg += " (" + tail + ")"
+			}
+			es.notice = msg
+			state.notice = msg
+			state.invalidator.Invalidate()
+			return
+		}
+
+		if state.documentIndex(job.doc) < 0 {
+			es.notice = state.tr("Target document was closed", "目标文档已关闭")
+			state.invalidator.Invalidate()
+			return
+		}
+		if job.doc.Editor.String() != job.snapshotDoc {
+			msg := state.tr("Document changed while extension was running; retry", "扩展运行期间文档已修改，请重试")
+			es.notice = msg
+			state.notice = msg
+			state.invalidator.Invalidate()
+			return
+		}
+
+		if job.cmd.HasPermission("write_selection") || job.cmd.HasPermission("write_document") {
+			sourceSlice := job.snapshotDoc[job.inputStart:job.inputEnd]
+			physicalSource := strings.ReplaceAll(sourceSlice, "\n", job.docEOL)
+			updated, changed, err := extension.ApplyEdits(physicalSource, reply.result, job.docEOL)
+			if err != nil {
+				es.notice = err.Error()
+				state.notice = err.Error()
+				state.invalidator.Invalidate()
+				return
+			}
+			if changed {
+				title := job.cmd.Title.Display(state.chineseUI)
+				applied, err := applyToolReplacement(job.doc, title, job.snapshotDoc, job.inputStart, job.inputEnd, updated)
+				if err != nil {
+					es.notice = err.Error()
+					state.notice = err.Error()
+					state.invalidator.Invalidate()
+					return
+				}
+				es.notice = applied
+			}
+		}
+
+		if msg := extension.SanitizeMessage(reply.result.Message); msg != "" {
+			es.notice = msg
+			state.notice = msg
+			state.showToast(msg)
+		} else if reply.result.Status == "noop" {
+			es.notice = state.tr("No changes", "内容无变化")
+		}
+		es.open = false
+		state.requestEditorCommandFocus()
+		state.invalidator.Invalidate()
+	default:
+	}
+}
+
+func (state *model) buildExtensionRows() []extRow {
+	es := state.ensureExtensions()
+	var rows []extRow
+	for i := range es.exts {
+		ext := &es.exts[i]
+		for j := range ext.Manifest.Commands {
+			cmd := &ext.Manifest.Commands[j]
+			rows = append(rows, extRow{
+				ext:    ext,
+				cmd:    cmd,
+				title:  cmd.Title.Display(state.chineseUI),
+				detail: ext.Manifest.Name + " · v" + ext.Manifest.Version,
+			})
+		}
+	}
+	for i := range es.loadErrs {
+		le := &es.loadErrs[i]
+		rows = append(rows, extRow{
+			loadErr: le,
+			title:   filepath.Base(le.Dir),
+			detail:  le.Err.Error(),
+		})
+	}
+	return rows
+}
+
+func (state *model) paintExtensionsDialog(canvas *gfx.Canvas, size gfx.Size) {
+	es := state.ensureExtensions()
+	if !es.open {
+		return
+	}
+	palette := state.palette()
+	canvas.PushLayer(3)
+	viewport := gfx.Rect{Width: size.Width, Height: size.Height}
+	canvas.Fill(viewport, gfx.RGBA(0, 0, 0, 0.30))
+	canvas.HitWithOptions(dialogBackdropID, viewport, state.tr("Extensions", "扩展管理"), gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
+	canvas.PushLayer(4)
+	canvas.PushFocusScope(extensionsPanelID)
+	canvas.TrapFocus(extensionsPanelID)
+
+	if es.pending != nil {
+		state.paintExtensionConsentDialog(canvas, size, palette)
+		canvas.PopFocusScope()
+		canvas.PopLayer()
+		canvas.PopLayer()
+		return
+	}
+
+	canvas.SetEscapeTarget(extensionsCloseID)
+	width, height := min(float32(660), max(0, size.Width-24)), min(float32(470), max(0, size.Height-32))
+	x, y := (size.Width-width)/2, (size.Height-height)/2
+	shell := gfx.Rect{X: x, Y: y, Width: width, Height: height}
+	canvas.Elevate(shell, 10, gfx.ShadowLG)
+	canvas.RoundedBorder(shell, 10, 1, palette.border, palette.popup)
+
+	state.interfaceLabel(canvas, state.tr("External Extensions", "外部扩展管理"), gfx.Rect{X: x + 20, Y: y + 14, Width: width - 120, Height: 26}, palette.text, 15)
+
+	rx := x + 20
+	reloadLabel := state.tr("Reload", "刷新")
+	reloadW := state.settingsButtonWidth(canvas, reloadLabel)
+	if state.settingsButton(canvas, extReloadID, gfx.Rect{X: rx, Y: y + 48, Width: reloadW, Height: 26}, reloadLabel, false) {
+		state.reloadExtensions()
+	}
+	rx += reloadW + 8
+
+	folderLabel := state.tr("Open Folder", "打开扩展目录")
+	folderW := state.settingsButtonWidth(canvas, folderLabel)
+	if state.settingsButton(canvas, extOpenFolderID, gfx.Rect{X: rx, Y: y + 48, Width: folderW, Height: 26}, folderLabel, false) {
+		if es.extDir != "" {
+			_ = os.MkdirAll(es.extDir, 0700)
+			_ = external.OpenFolder(es.extDir)
+		}
+	}
+	rx += folderW + 8
+
+	resetLabel := state.tr("Reset Grants", "重置授权")
+	resetW := state.settingsButtonWidth(canvas, resetLabel)
+	if state.settingsButton(canvas, extResetGrantsID, gfx.Rect{X: rx, Y: y + 48, Width: resetW, Height: 26}, resetLabel, false) {
+		_ = es.grants.ResetAll()
+		es.notice = state.tr("Extension permission grants reset", "已重置所有扩展授权")
+	}
+
+	listY := y + 84
+	listH := max(60, height-136)
+	rows := state.buildExtensionRows()
+	if len(rows) == 0 {
+		empty := state.tr("No extensions installed under config extensions/", "配置目录 extensions/ 下暂无外部扩展")
+		state.interfaceLabel(canvas, empty, gfx.Rect{X: x + 20, Y: listY + 12, Width: width - 40, Height: 24}, palette.muted, 12)
+	} else {
+		rowH := float32(34)
+		visible := max(1, int(listH/rowH))
+		es.offset = min(es.offset, max(0, len(rows)-visible))
+		runLabel := state.tr("Run", "运行")
+		runW := state.settingsButtonWidth(canvas, runLabel)
+		for row := 0; row < visible && es.offset+row < len(rows); row++ {
+			idx := es.offset + row
+			item := rows[idx]
+			ry := listY + float32(row)*rowH
+			bounds := gfx.Rect{X: x + 16, Y: ry, Width: width - 32, Height: rowH - 2}
+			canvas.Rounded(bounds, 6, palette.dock)
+			textW := bounds.Width - runW - 24
+			if item.loadErr != nil {
+				state.interfaceLabel(canvas, item.title+": "+item.detail, gfx.Rect{X: bounds.X + 10, Y: bounds.Y + 4, Width: bounds.Width - 20, Height: 24}, palette.danger, 11)
+				continue
+			}
+			canvas.Label(canvas.FitLine(item.title, 12, gfx.WeightMedium, textW), gfx.Rect{X: bounds.X + 10, Y: bounds.Y + 2, Width: textW, Height: 16}, gfx.TextStyle{Size: 12, Weight: gfx.WeightMedium, Color: palette.text})
+			canvas.Label(canvas.FitLine(item.detail, 10, gfx.WeightRegular, textW), gfx.Rect{X: bounds.X + 10, Y: bounds.Y + 17, Width: textW, Height: 14}, gfx.TextStyle{Size: 10, Color: palette.muted})
+			runRect := gfx.Rect{X: bounds.X + bounds.Width - runW - 8, Y: bounds.Y + 3, Width: runW, Height: 26}
+			if state.settingsButton(canvas, extRunScope.At(idx), runRect, runLabel, true) {
+				state.runExtensionOrPrompt(*item.ext, *item.cmd)
+			}
+		}
+	}
+
+	footerY := y + height - 42
+	canvas.Fill(gfx.Rect{X: x + 1, Y: footerY - 6, Width: width - 2, Height: 1}, palette.border)
+	closeLabel := state.tr("Close", "关闭")
+	closeW := state.settingsButtonWidth(canvas, closeLabel)
+	noticeW := width - closeW - 52
+	if es.notice != "" && noticeW > 40 {
+		state.interfaceLabel(canvas, es.notice, gfx.Rect{X: x + 20, Y: footerY, Width: noticeW, Height: 26}, palette.muted, 11)
+	}
+	if state.settingsButton(canvas, extensionsCloseID, gfx.Rect{X: x + width - closeW - 20, Y: footerY, Width: closeW, Height: 28}, closeLabel, false) {
+		state.closeExtensionsDialog()
+	}
+
+	canvas.PopFocusScope()
+	canvas.PopLayer()
+	canvas.PopLayer()
+}
+
+func (state *model) paintExtensionConsentDialog(canvas *gfx.Canvas, size gfx.Size, palette *themePalette) {
+	es := state.extensions
+	req := es.pending
+	canvas.SetEscapeTarget(extConsentDenyID)
+
+	width, height := min(float32(560), max(0, size.Width-24)), float32(310)
+	x, y := (size.Width-width)/2, (size.Height-height)/2
+	shell := gfx.Rect{X: x, Y: y, Width: width, Height: height}
+	canvas.Elevate(shell, 10, gfx.ShadowLG)
+	canvas.RoundedBorder(shell, 10, 1, palette.border, palette.popup)
+
+	title := state.tr("Authorize Extension Execution", "确认扩展权限")
+	state.interfaceLabel(canvas, title, gfx.Rect{X: x + 20, Y: y + 14, Width: width - 40, Height: 24}, palette.text, 15)
+	meta := fmt.Sprintf("%s (v%s) — %s", req.ext.Manifest.Name, req.ext.Manifest.Version, req.cmd.Title.Display(state.chineseUI))
+	state.interfaceLabel(canvas, meta, gfx.Rect{X: x + 20, Y: y + 42, Width: width - 40, Height: 20}, palette.text, 12)
+	state.interfaceLabel(canvas, req.ext.Executable, gfx.Rect{X: x + 20, Y: y + 64, Width: width - 40, Height: 18}, palette.muted, 10)
+
+	permY := y + 92
+	for i, perm := range req.cmd.Permissions {
+		if i >= 5 {
+			break
+		}
+		color := palette.text
+		suffix := ""
+		if extension.IsHighRiskPermission(perm) {
+			color = palette.danger
+			suffix = state.tr(" (high risk)", "（高风险）")
+		}
+		state.interfaceLabel(canvas, "• "+perm+suffix, gfx.Rect{X: x + 24, Y: permY + float32(i)*22, Width: width - 48, Height: 20}, color, 11)
+	}
+
+	warn := state.tr(
+		"Note: VivaPad enforces document data permissions at protocol level; OS network/process/disk access is not sandboxed.",
+		"说明：VivaPad 仅在协议层限制文档数据传递；系统层不对联网、子进程或磁盘访问做强制沙箱隔离。",
+	)
+	for i, line := range canvas.WrapLines(nil, warn, 11, gfx.WeightRegular, width-40, 2) {
+		state.interfaceLabel(canvas, line, gfx.Rect{X: x + 20, Y: y + height - 92 + float32(i)*17, Width: width - 40, Height: 17}, palette.warning, 11)
+	}
+
+	denyLabel := state.tr("Deny", "拒绝")
+	onceLabel := state.tr("Allow Once", "仅本次允许")
+	alwaysLabel := state.tr("Always Allow", "始终允许")
+	denyW := state.settingsButtonWidth(canvas, denyLabel)
+	onceW := state.settingsButtonWidth(canvas, onceLabel)
+	alwaysW := state.settingsButtonWidth(canvas, alwaysLabel)
+
+	bx := x + width - 20 - denyW
+	if state.settingsButton(canvas, extConsentDenyID, gfx.Rect{X: bx, Y: y + height - 42, Width: denyW, Height: 28}, denyLabel, false) {
+		state.denyExtensionConsent()
+		return
+	}
+	bx -= 8 + onceW
+	if state.settingsButton(canvas, extConsentOnceID, gfx.Rect{X: bx, Y: y + height - 42, Width: onceW, Height: 28}, onceLabel, false) {
+		state.grantAndRunExtension(false)
+		return
+	}
+	bx -= 8 + alwaysW
+	if state.settingsButton(canvas, extConsentAlwaysID, gfx.Rect{X: bx, Y: y + height - 42, Width: alwaysW, Height: 28}, alwaysLabel, true) {
+		state.grantAndRunExtension(true)
+		return
+	}
+}

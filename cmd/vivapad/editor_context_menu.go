@@ -248,5 +248,10 @@ func (state *model) editorSmartSelectionAction(doc *document.Document, readonly,
 			return "Format JSON (2 Spaces)", state.tr("Format Selected JSON", "格式化选中 JSON")
 		}
 	}
+	if strings.Count(trimmed, ".") == 2 {
+		if _, err := texttools.DecodeJWT(trimmed); err == nil {
+			return "Decode JWT", state.tr("Decode Selected JWT", "解码选中 JWT")
+		}
+	}
 	return "", ""
 }

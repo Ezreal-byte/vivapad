@@ -83,12 +83,18 @@ var paletteCommands = [...]struct{ command, english, chinese string }{
 	// Developer Text Tools & Hash
 	{"Minify JSON", "JSON: Minify", "JSON：压缩"},
 	{"Sort JSON Keys", "JSON: Sort Keys", "JSON：按键名排序"},
+	{"JSON to YAML", "Convert: JSON to YAML", "转换：JSON 转 YAML"},
+	{"YAML to JSON", "Convert: YAML to JSON", "转换：YAML 转 JSON"},
 	{"Base64 Encode", "Encode: Base64 Encode", "编码：Base64 编码"},
 	{"Base64 Decode", "Encode: Base64 Decode", "编码：Base64 解码"},
 	{"URL Encode", "Encode: URL Encode", "编码：URL 编码"},
 	{"URL Decode", "Encode: URL Decode", "编码：URL 解码"},
 	{"HTML Escape", "Encode: HTML Escape", "编码：HTML 实体转义"},
 	{"HTML Unescape", "Encode: HTML Unescape", "编码：HTML 实体反转义"},
+	{"Decode JWT", "Encode: Decode JWT", "编码：解码 JWT"},
+	{"Line Frequency Stats", "Lines: Frequency Statistics", "行操作：统计行频次"},
+	{extractRegexMatchesCommand, "Tools: Extract Regex Matches to Tab", "工具：提取正则匹配到新标签"},
+	{extensionsCommand, "Extensions: Manage Extensions", "扩展：管理外部扩展"},
 	{timestampCommand, "Convert: Unix Timestamp", "转换：Unix 时间戳互转"},
 	{"Generate...", "Hash: Generate Digest (MD5/SHA)", "哈希：生成摘要 (MD5/SHA)"},
 	// Editing & Line Operations
