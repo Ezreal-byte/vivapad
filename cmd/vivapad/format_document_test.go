@@ -155,6 +155,7 @@ func TestFormatDocumentShortcutPaletteToolsMenuAndLanguages(t *testing.T) {
 func TestFormatDocumentUnsupportedReadOnlyLargeAndErrors(t *testing.T) {
 	state, driver := startDriver(t)
 	state.chineseUI = true
+	state.autoDetectLanguage = false
 	doc := state.space.Current()
 	doc.Editor.Insert(`{"a":1}`)
 	if err := driver.Pump(); err != nil {
