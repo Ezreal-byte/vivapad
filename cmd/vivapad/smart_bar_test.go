@@ -101,3 +101,32 @@ func TestSmartSelectionDecodeDetectsAndReplaces(t *testing.T) {
 		t.Fatalf("decode replace did not update text: %q", doc.Editor.String())
 	}
 }
+
+func TestSmartContextualPillXMLJWTAndJSONL(t *testing.T) {
+	state, _ := startDriver(t)
+	state.chineseUI = true
+
+	// Minified single-line XML
+	xmlDoc := state.space.NewDocument()
+	xmlDoc.Editor.Insert(`<root><service name="vivapad" version="0.6.0"><feature id="smart-pill">XML formatting ready</feature></service></root>`)
+	spec, ok := state.detectSmartPill(xmlDoc, xmlDoc.Editor.String())
+	if !ok || spec.kind != "minified-xml" {
+		t.Fatalf("XML detectSmartPill = %+v, %t; want minified-xml", spec, ok)
+	}
+
+	// Single-line JWT
+	jwtDoc := state.space.NewDocument()
+	jwtDoc.Editor.Insert("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IlZpdmFQYWQifQ.sig")
+	spec, ok = state.detectSmartPill(jwtDoc, jwtDoc.Editor.String())
+	if !ok || spec.kind != "jwt" {
+		t.Fatalf("JWT detectSmartPill = %+v, %t; want jwt", spec, ok)
+	}
+
+	// JSON Lines
+	jsonlDoc := state.space.NewDocument()
+	jsonlDoc.Editor.Insert("{\"ts\":\"2026-01-01T00:00:00Z\",\"level\":\"INFO\",\"msg\":\"boot\"}\n{\"ts\":\"2026-01-01T00:00:01Z\",\"level\":\"WARN\",\"msg\":\"slow\"}\n")
+	spec, ok = state.detectSmartPill(jsonlDoc, jsonlDoc.Editor.String())
+	if !ok || spec.kind != "jsonl" {
+		t.Fatalf("JSONL detectSmartPill = %+v, %t; want jsonl", spec, ok)
+	}
+}

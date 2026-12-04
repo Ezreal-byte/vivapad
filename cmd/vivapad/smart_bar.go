@@ -119,6 +119,53 @@ func (state *model) detectSmartPill(doc *document.Document, value string) (smart
 			}
 		}
 	}
+	// 2b. Minified single-line XML (>= 80 bytes).
+	if (lang == ".xml" || (strings.HasPrefix(strings.TrimSpace(value), "<") && strings.Contains(value, "</"))) && !doc.Lightweight() && doc.LargeFile() == nil {
+		trimmed := strings.TrimSpace(value)
+		if len(trimmed) >= 80 && !strings.Contains(trimmed, "\n") && strings.HasPrefix(trimmed, "<") && strings.HasSuffix(trimmed, ">") {
+			if formatted, err := texttools.FormatXML(trimmed, "  "); err == nil && formatted != trimmed && dismissed != "minified-xml" {
+				return smartPillSpec{
+					kind:  "minified-xml",
+					badge: state.tr("Minified XML", "检测到压缩 XML"),
+					act1:  state.tr("Format XML", "格式化 XML"),
+					cmd1:  func(s *model, _ *document.Document) { s.command("Format XML") },
+					act2:  state.tr("Outline", "大纲"),
+					cmd2: func(s *model, _ *document.Document) {
+						if !s.outlineVisible {
+							s.command(outlinePanelCommand)
+						}
+					},
+				}, true
+			}
+		}
+	}
+	// 2c. Single-line JWT token pasted into editor.
+	if !doc.Lightweight() && doc.LargeFile() == nil {
+		trimmed := strings.TrimSpace(value)
+		if len(trimmed) >= 20 && !strings.Contains(trimmed, "\n") && strings.Count(trimmed, ".") == 2 {
+			if _, err := texttools.DecodeJWT(trimmed); err == nil && dismissed != "jwt" {
+				return smartPillSpec{
+					kind:  "jwt",
+					badge: state.tr("JWT Token", "检测到 JWT 令牌"),
+					act1:  state.tr("Decode JWT", "解码 JWT"),
+					cmd1:  func(s *model, _ *document.Document) { s.command("Decode JWT") },
+				}, true
+			}
+		}
+	}
+	// 2d. JSON Lines (multi-line JSON objects).
+	if !state.isLogDocument(doc) && !state.logFilterVisible() && !doc.Lightweight() && doc.LargeFile() == nil && looksLikeJSONLines(value) {
+		if dismissed != "jsonl" {
+			return smartPillSpec{
+				kind:  "jsonl",
+				badge: state.tr("JSON Lines", "检测到 JSON Lines"),
+				act1:  state.tr("Filter Lines", "日志工作台"),
+				cmd1:  func(s *model, _ *document.Document) { s.command(filterLinesCommand) },
+				act2:  state.tr("Line Stats", "频次统计"),
+				cmd2:  func(s *model, _ *document.Document) { s.command("Line Frequency Stats") },
+			}, true
+		}
+	}
 	// 3. Log file workbench entry.
 	if state.isLogDocument(doc) && !state.logFilterVisible() {
 		if dismissed != "log" {
@@ -157,6 +204,27 @@ func (state *model) detectSmartPill(doc *document.Document, value string) (smart
 		}
 	}
 	return smartPillSpec{}, false
+}
+
+func looksLikeJSONLines(value string) bool {
+	if !strings.Contains(value, "\n") {
+		return false
+	}
+	checked := 0
+	for _, raw := range strings.Split(value, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		if len(line) < 2 || line[0] != '{' || line[len(line)-1] != '}' || !json.Valid([]byte(line)) {
+			return false
+		}
+		checked++
+		if checked >= 5 {
+			break
+		}
+	}
+	return checked >= 2
 }
 
 func (state *model) probeDocumentGBK(doc *document.Document) bool {

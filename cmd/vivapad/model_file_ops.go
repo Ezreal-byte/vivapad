@@ -145,6 +145,7 @@ func (state *model) save(index int, saveAs bool) bool {
 		return false
 	}
 	state.notice = "Saved " + filepath.Base(doc.Path)
+	state.recordLocalHistory(doc, "save")
 	state.applyEditorConfigForDoc(doc)
 	state.showToast(state.statusMessage(state.notice))
 	state.stopMonitorAfterPathChange(doc)

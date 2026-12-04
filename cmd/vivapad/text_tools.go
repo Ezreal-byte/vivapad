@@ -93,6 +93,9 @@ func findTextTool(command string) (textTool, bool) {
 }
 
 func (state *model) applyTextTool(doc *document.Document, tool textTool, wholeDocument bool) {
+	if wholeDocument {
+		state.recordLocalHistory(doc, "format")
+	}
 	result, err := state.runTextTool(doc, tool, wholeDocument)
 	if err != nil {
 		state.notice = err.Error()
@@ -120,6 +123,7 @@ func (state *model) canFormatDocument(doc *document.Document) bool {
 }
 
 func (state *model) applyFormatDocument(doc *document.Document) {
+	state.recordLocalHistory(doc, "format")
 	result, err := state.runFormatDocument(doc)
 	if err != nil {
 		state.notice = err.Error()

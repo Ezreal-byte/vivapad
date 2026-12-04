@@ -1,0 +1,279 @@
+package main
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/vivaui/viva/gfx"
+	"vivapad/internal/document"
+	"vivapad/internal/localhistory"
+)
+
+const localHistoryCommand = "Local History..."
+
+var (
+	localHistoryPanelID   = tree.ID(page, "local-history-panel")
+	localHistoryListID    = tree.ID(page, "local-history-list")
+	localHistoryCompareID = tree.ID(page, "local-history-compare")
+	localHistoryRestoreID = tree.ID(page, "local-history-restore")
+	localHistoryCloseID   = tree.ID(page, "local-history-close")
+	localHistoryRowScope  = tree.Sub(page, tree.Name("local-history-rows"))
+)
+
+type localHistoryUIState struct {
+	open     bool
+	doc      *document.Document
+	entries  []localhistory.Entry
+	selected int
+	offset   int
+	visible  int
+	preview  string
+}
+
+func (state *model) ensureLocalHistoryStore() *localhistory.Store {
+	if state.localHistoryStore != nil {
+		return state.localHistoryStore
+	}
+	if state.sessionPath != "" {
+		state.localHistoryStore = localhistory.NewStore(filepath.Join(filepath.Dir(state.sessionPath), "history"))
+	} else if state.preferencesPath != "" {
+		state.localHistoryStore = localhistory.NewStore(filepath.Join(filepath.Dir(state.preferencesPath), "history"))
+	}
+	return state.localHistoryStore
+}
+
+func (state *model) recordLocalHistory(doc *document.Document, reason string) {
+	if doc == nil || doc.Path == "" || doc.LargeFile() != nil || doc.Editor == nil {
+		return
+	}
+	store := state.ensureLocalHistoryStore()
+	if store == nil {
+		return
+	}
+	_, _, _ = store.Record(doc.Path, []byte(doc.Editor.String()), reason)
+}
+
+func (state *model) openLocalHistoryDialog() {
+	doc := state.space.Current()
+	if state.splitEnabled {
+		doc = state.paneDocument(state.activePane)
+	}
+	if doc == nil || doc.Path == "" {
+		state.notice = state.tr("Save the file first to browse Local History", "请先保存文件后再查看本地历史记录")
+		return
+	}
+	store := state.ensureLocalHistoryStore()
+	if store == nil {
+		state.notice = state.tr("Local History storage is unavailable", "本地历史存储不可用")
+		return
+	}
+	entries, err := store.List(doc.Path)
+	if err != nil {
+		state.notice = err.Error()
+		return
+	}
+	ui := &localHistoryUIState{
+		open:     true,
+		doc:      doc,
+		entries:  entries,
+		selected: -1,
+	}
+	if len(entries) > 0 {
+		ui.selected = 0
+		if raw, err := store.Read(doc.Path, entries[0].ID); err == nil {
+			ui.preview = string(raw)
+		}
+	}
+	state.localHistoryUI = ui
+	state.invalidator.Invalidate()
+}
+
+func (state *model) closeLocalHistoryDialog() {
+	if state.localHistoryUI != nil {
+		state.localHistoryUI.open = false
+	}
+	state.requestEditorCommandFocus()
+	state.invalidator.Invalidate()
+}
+
+func (state *model) selectLocalHistoryEntry(idx int) {
+	ui := state.localHistoryUI
+	if ui == nil || idx < 0 || idx >= len(ui.entries) {
+		return
+	}
+	ui.selected = idx
+	store := state.ensureLocalHistoryStore()
+	if store != nil && ui.doc != nil {
+		if raw, err := store.Read(ui.doc.Path, ui.entries[idx].ID); err == nil {
+			ui.preview = string(raw)
+		}
+	}
+}
+
+func (state *model) paintLocalHistoryDialog(canvas *gfx.Canvas, size gfx.Size) {
+	ui := state.localHistoryUI
+	if ui == nil || !ui.open {
+		return
+	}
+	palette := state.palette()
+	surface := state.settingsColors()
+	canvas.SetEscapeTarget(localHistoryCloseID)
+	canvas.PushLayer(3)
+	viewport := gfx.Rect{Width: size.Width, Height: size.Height}
+	canvas.Fill(viewport, gfx.RGBA(0, 0, 0, 0.30))
+	canvas.HitWithOptions(dialogBackdropID, viewport, state.tr("Local History", "本地历史记录"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+	canvas.PushLayer(4)
+	canvas.PushFocusScope(localHistoryPanelID)
+	canvas.TrapFocus(localHistoryPanelID)
+
+	width, height := min(float32(780), max(0, size.Width-28)), min(float32(520), max(0, size.Height-36))
+	x, y := (size.Width-width)/2, (size.Height-height)/2
+	shell := gfx.Rect{X: x, Y: y, Width: width, Height: height}
+	canvas.Elevate(shell, 12, gfx.ShadowLG)
+	canvas.RoundedBorder(shell, 12, 1, surface.border, surface.canvas)
+	canvas.HitWithOptions(localHistoryPanelID, shell, state.tr("Local History", "本地历史记录"), gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
+
+	title := state.tr("Local History", "本地历史记录")
+	if ui.doc != nil {
+		title += " — " + ui.doc.Name
+	}
+	state.settingsLabel(canvas, title, gfx.Rect{X: x + 20, Y: y + 14, Width: width - 40, Height: 24}, palette.text, 16, gfx.WeightSemibold)
+
+	bodyTop := y + 48
+	bodyH := max(80, height-104)
+	listW := min(float32(250), max(160, width*0.33))
+	listBox := gfx.Rect{X: x + 16, Y: bodyTop, Width: listW, Height: bodyH}
+	previewBox := gfx.Rect{X: listBox.X + listW + 12, Y: bodyTop, Width: max(80, width-32-listW-12), Height: bodyH}
+
+	canvas.RoundedBorder(listBox, 9, 1, surface.border, surface.card)
+	canvas.RoundedBorder(previewBox, 9, 1, surface.border, palette.editorBackground)
+	canvas.HitWithOptions(localHistoryListID, listBox, state.tr("Snapshots", "历史快照"), gfx.HitOptions{Role: gfx.RoleGroup})
+
+	if len(ui.entries) == 0 {
+		state.interfaceLabel(canvas, state.tr("No snapshots recorded yet", "暂无历史快照记录"), listBox.Inset(gfx.All(14)), palette.muted, 11.5)
+	} else {
+		rowH := float32(42)
+		ui.visible = max(1, int((listBox.Height-8)/rowH))
+		ui.offset = min(ui.offset, max(0, len(ui.entries)-ui.visible))
+		canvas.Clip(listBox.Inset(gfx.All(4)))
+		for i := 0; i < ui.visible && ui.offset+i < len(ui.entries); i++ {
+			idx := ui.offset + i
+			entry := ui.entries[idx]
+			id := localHistoryRowScope.At(idx)
+			row := gfx.Rect{X: listBox.X + 4, Y: listBox.Y + 4 + float32(i)*rowH, Width: listBox.Width - 8, Height: rowH - 2}
+			if idx == ui.selected {
+				canvas.Rounded(row, 6, surface.navActive)
+			} else if canvas.Hovered() == id {
+				canvas.Rounded(row, 6, surface.navHover)
+			}
+			ts := entry.Timestamp.Local().Format("01-02 15:04:05")
+			reason := state.localHistoryReasonLabel(entry.Reason)
+			state.settingsLabel(canvas, ts, gfx.Rect{X: row.X + 10, Y: row.Y + 4, Width: row.Width - 20, Height: 17}, palette.text, 12, gfx.WeightMedium)
+			meta := fmt.Sprintf("%s · %d 行 · %d B", reason, entry.Lines, entry.Bytes)
+			if !state.chineseUI {
+				meta = fmt.Sprintf("%s · %dL · %d B", reason, entry.Lines, entry.Bytes)
+			}
+			state.interfaceLabel(canvas, meta, gfx.Rect{X: row.X + 10, Y: row.Y + 21, Width: row.Width - 20, Height: 15}, palette.muted, 10)
+			canvas.HitWithOptions(id, row, ts, gfx.HitOptions{Role: gfx.RoleButton, Selected: idx == ui.selected})
+			if canvas.Clicked(id) {
+				state.selectLocalHistoryEntry(idx)
+			}
+		}
+		canvas.Unclip()
+	}
+
+	if ui.selected >= 0 && ui.selected < len(ui.entries) {
+		canvas.Clip(previewBox.Inset(gfx.All(8)))
+		lines := strings.Split(strings.ReplaceAll(ui.preview, "\r\n", "\n"), "\n")
+		lineH := float32(17)
+		maxLines := min(len(lines), int((previewBox.Height-16)/lineH))
+		for i := 0; i < maxLines; i++ {
+			lr := gfx.Rect{X: previewBox.X + 10, Y: previewBox.Y + 8 + float32(i)*lineH, Width: previewBox.Width - 20, Height: lineH}
+			canvas.Label(canvas.FitLine(lines[i], 11, gfx.WeightRegular, lr.Width), lr, gfx.TextStyle{Size: 11, Color: palette.editorForeground, Mono: true})
+		}
+		canvas.Unclip()
+	}
+
+	// Footer actions
+	footerY := y + height - 46
+	canvas.Fill(gfx.Rect{X: x + 1, Y: footerY, Width: width - 2, Height: 1}, surface.border)
+	canAct := ui.selected >= 0 && ui.selected < len(ui.entries) && ui.doc != nil && ui.doc.LargeFile() == nil && !state.isReadOnly(ui.doc)
+
+	rx := x + width - 16
+	closeLabel := state.tr("Close", "关闭")
+	closeW := state.settingsButtonWidth(canvas, closeLabel)
+	closeBtn := gfx.Rect{X: rx - closeW, Y: footerY + 9, Width: closeW, Height: 28}
+	rx = closeBtn.X - 8
+
+	restoreLabel := state.tr("Restore Version", "恢复此版本")
+	restoreW := state.settingsButtonWidth(canvas, restoreLabel)
+	restoreBtn := gfx.Rect{X: rx - restoreW, Y: footerY + 9, Width: restoreW, Height: 28}
+	rx = restoreBtn.X - 8
+
+	compareLabel := state.tr("Compare with Current", "与当前版本对比")
+	compareW := state.settingsButtonWidth(canvas, compareLabel)
+	compareBtn := gfx.Rect{X: rx - compareW, Y: footerY + 9, Width: compareW, Height: 28}
+
+	if state.paintDialogButton(canvas, localHistoryCompareID, compareBtn, compareLabel, false, ui.selected < 0 || ui.doc == nil) {
+		state.closeLocalHistoryDialog()
+		snapDoc := state.space.NewDocument()
+		snapDoc.Name = fmt.Sprintf("%s @ %s", ui.doc.Name, ui.entries[ui.selected].Timestamp.Local().Format("15:04:05"))
+		snapDoc.Editor.Insert(ui.preview)
+		snapDoc.Editor.ClearHistory()
+		state.splitEnabled = true
+		state.paneDocs[0] = ui.doc
+		state.paneDocs[1] = snapDoc
+		state.activePane = 0
+		state.space.Select(state.documentIndex(ui.doc))
+		state.command(compareSplitCommand)
+	}
+	if state.paintDialogButton(canvas, localHistoryRestoreID, restoreBtn, restoreLabel, true, !canAct) {
+		state.recordLocalHistory(ui.doc, "restore")
+		if err := replaceDocumentText(ui.doc, ui.preview); err != nil {
+			state.notice = err.Error()
+		} else {
+			state.notice = state.tr("Restored snapshot to active document", "已恢复所选历史快照（支持 Ctrl/Cmd+Z 撤销）")
+		}
+		state.showToast(state.notice)
+		state.closeLocalHistoryDialog()
+	}
+	if state.paintDialogButton(canvas, localHistoryCloseID, closeBtn, closeLabel, false, false) {
+		state.closeLocalHistoryDialog()
+	}
+
+	canvas.PopFocusScope()
+	canvas.PopLayer()
+	canvas.PopLayer()
+}
+
+func replaceDocumentText(doc *document.Document, next string) error {
+	if doc == nil || doc.Editor == nil {
+		return nil
+	}
+	cur := doc.Editor.String()
+	if cur == next {
+		return nil
+	}
+	batch, err := doc.PrepareTargetEdits([]document.ReplacementEdit{{Start: 0, End: len(cur), Text: next}})
+	if err != nil {
+		return err
+	}
+	return batch.Apply()
+}
+
+func (state *model) localHistoryReasonLabel(reason string) string {
+	if !state.chineseUI {
+		return reason
+	}
+	switch reason {
+	case "save":
+		return "保存"
+	case "format":
+		return "格式化"
+	case "restore":
+		return "恢复前备份"
+	default:
+		return reason
+	}
+}

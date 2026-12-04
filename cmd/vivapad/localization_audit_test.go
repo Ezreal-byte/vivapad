@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -239,6 +240,21 @@ func TestAllDialogsAndPanelsLocalizedInChinese(t *testing.T) {
 			},
 			want:   []string{"外部扩展管理", "安装示例扩展", "导入…", "最近输出 / 错误日志", "关闭"},
 			forbid: []string{"External Extensions", "Install Samples", "Import...", "Last Output / Log", "Close"},
+		},
+		{
+			name: "Local History",
+			setup: func(state *model) {
+				tmp := t.TempDir()
+				state.sessionPath = filepath.Join(tmp, "session.json")
+				doc := state.space.Current()
+				doc.Path = filepath.Join(tmp, "notes.txt")
+				doc.Name = "notes.txt"
+				doc.Editor.Insert("hello history")
+				state.recordLocalHistory(doc, "save")
+				state.command(localHistoryCommand)
+			},
+			want:   []string{"本地历史记录", "恢复此版本", "与当前版本对比", "关闭"},
+			forbid: []string{"Local History", "Restore Version", "Compare with Current", "Close"},
 		},
 		{
 			name: "Outline Panel",

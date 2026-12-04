@@ -550,6 +550,15 @@ func newConfig(state *model) app.Config {
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
 		}
+		if state.localHistoryUI != nil && state.localHistoryUI.open &&
+			(event.Target == localHistoryListID || event.Target.Scope() == localHistoryRowScope) {
+			step := 1
+			if event.StepY(42) < 0 {
+				step = -1
+			}
+			state.localHistoryUI.offset = min(max(0, state.localHistoryUI.offset+step), max(0, len(state.localHistoryUI.entries)-max(1, state.localHistoryUI.visible)))
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
 		if state.documentMapVisible && event.Target == documentMapID {
 			result := state.codeEditor().Scroll(event)
 			state.syncScrollFrom(state.activePane)
@@ -1005,6 +1014,13 @@ func newConfig(state *model) app.Config {
 				state.saveWebSearchSettings()
 			default:
 				return gfx.EventResult{}
+			}
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		if state.localHistoryUI != nil && state.localHistoryUI.open {
+			if event.Key == gfx.KeyEscape && !event.Release {
+				state.closeLocalHistoryDialog()
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: state.commandEditorFocusID()}
 			}
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
@@ -1518,6 +1534,11 @@ func newConfig(state *model) app.Config {
 		}
 		if state.preferencesOpen {
 			state.notice = "Close Preferences before exiting"
+			state.invalidator.Invalidate()
+			return
+		}
+		if state.localHistoryUI != nil && state.localHistoryUI.open {
+			state.notice = state.tr("Close Local History before exiting", "请先关闭本地历史记录窗口后再退出")
 			state.invalidator.Invalidate()
 			return
 		}

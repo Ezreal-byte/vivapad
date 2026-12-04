@@ -819,6 +819,10 @@ func (state *model) command(command string) {
 	case stickyScrollCommand:
 		state.stickyScroll = !state.stickyScroll
 		state.savePreferences()
+	case localHistoryCommand:
+		state.openLocalHistoryDialog()
+	case installCLICommand:
+		state.installCLICommandAction()
 	case "Word Wrap":
 		state.wrap = !state.wrap
 		state.savePreferences()

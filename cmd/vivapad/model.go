@@ -16,6 +16,7 @@ import (
 	"vivapad/internal/external"
 	"vivapad/internal/foldertree"
 	"vivapad/internal/hashops"
+	"vivapad/internal/localhistory"
 	"vivapad/internal/macro"
 	"vivapad/internal/outline"
 	"vivapad/internal/preferences"
@@ -668,6 +669,8 @@ type model struct {
 	fileResults                   searchfiles.Result
 	logFilter                     *logFilterState
 	csvTables                     map[*document.Document]*csvTableState
+	localHistoryStore             *localhistory.Store
+	localHistoryUI                *localHistoryUIState
 	extensions                    *extensionUIState
 	resultRowIDs                  []gfx.ID
 	resultNextRowID               int

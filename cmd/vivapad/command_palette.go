@@ -45,6 +45,8 @@ var paletteCommands = [...]struct{ command, english, chinese string }{
 	{"Word Wrap", "Toggle Word Wrap", "切换自动换行"},
 	{"Show Line Numbers", "Toggle Line Numbers", "切换行号"},
 	{stickyScrollCommand, "View: Toggle Sticky Scroll", "视图：切换粘性吸顶上下文"},
+	{localHistoryCommand, "File: Local History", "文件：本地历史记录"},
+	{installCLICommand, "Settings: Install 'vp' CLI Command", "设置：安装 vp 命令行工具"},
 	{"Split View", "Toggle Split View", "切换分屏视图"},
 	{"Theme: Classic Light", "Switch Theme: Classic Light", "切换主题：经典浅色"},
 	{"Theme: Modern Dark", "Switch Theme: Modern Dark", "切换主题：现代深色"},

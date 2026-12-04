@@ -45,12 +45,23 @@ func main() {
 	if independent {
 		args = args[1:]
 	}
-	paths, help := parseLaunchArguments(args)
-	if help {
+	plan := parseLaunchPlan(args, fileExistsOnDisk)
+	if plan.help {
 		if err := writeLaunchUsage(); err != nil {
 			log.Fatal(err)
 		}
 		return
+	}
+	var (
+		piped          string
+		pipedTruncated bool
+	)
+	if plan.readStdin || (len(plan.targets) == 0 && stdinIsPiped()) {
+		var stdinErr error
+		piped, pipedTruncated, stdinErr = readPipedStdin(os.Stdin, maxPipedStdinBytes)
+		if stdinErr != nil {
+			log.Printf("failed to read piped stdin: %v", stdinErr)
+		}
 	}
 	if err := fileassociation.Register(); err != nil {
 		log.Printf("file association registration unavailable: %v", err)
@@ -63,7 +74,8 @@ func main() {
 	if err != nil {
 		log.Printf("session storage unavailable: %v", err)
 	}
-	state := newStartupModelMode(paths, sessionPath, independent)
+	state := newStartupModelMode(plan.paths(), sessionPath, independent)
+	state.applyLaunchPlan(plan, piped, pipedTruncated)
 	defer privilegedsave.CloseSession()
 	state.systemLanguages = app.PreferredLanguages
 	state.resolveInterfaceLanguage()
