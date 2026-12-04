@@ -216,7 +216,7 @@ func (state *model) clearCloseSnapshot() {
 
 func (state *model) continueWindowClose(allow func()) {
 	for index, doc := range state.space.Documents {
-		if doc.Dirty() && !state.updates.approved[doc] {
+		if doc.Dirty() && !state.updates.approved[doc] && !state.willStoreInSession(doc) {
 			state.pendingClose, state.allowClose = index, allow
 			state.invalidator.Invalidate()
 			return
@@ -226,6 +226,19 @@ func (state *model) continueWindowClose(allow func()) {
 		state.finishUpdateInstall(allow)
 		return
 	}
-	state.persistSession()
+	if index, ok := state.overflowSessionDraftIndex(); ok {
+		state.notice = state.tr(
+			"Session drafts exceed 32 MiB; save or discard tabs to close",
+			"会话草稿超过 32 MiB 上限；请保存或放弃部分标签页后再关闭",
+		)
+		state.pendingClose, state.allowClose = index, allow
+		state.invalidator.Invalidate()
+		return
+	}
+	if !state.persistSession() {
+		state.clearCloseSnapshot()
+		state.invalidator.Invalidate()
+		return
+	}
 	allow()
 }
