@@ -197,7 +197,7 @@ func (view *compareView) refresh() bool {
 		}
 	}
 	view.values = values
-	view.options, view.lastOptions, view.forceRefresh = view.options, view.options, false
+	view.lastOptions, view.forceRefresh = view.options, false
 	view.result = compare.DiffLinesWithOptions(values[0], values[1], view.options)
 	for side, value := range values {
 		starts := append(view.starts[side][:0], 0)
