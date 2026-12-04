@@ -68,21 +68,22 @@ type State struct {
 	ShowWrapSymbol         bool   `json:"show_wrap_symbol,omitempty"`
 	// ChangeHistoryView selects how the change history is drawn: "margin"
 	// (default lane), "indicator" (in-text marks only), "both", or "off".
-	ChangeHistoryView   string            `json:"change_history_view,omitempty"`
-	ShowNonPrinting     bool              `json:"show_non_printing,omitempty"`
-	ShowControls        bool              `json:"show_controls,omitempty"`
-	NPCMode             string            `json:"npc_mode,omitempty"`
-	NPCIncludeControls  bool              `json:"npc_include_controls,omitempty"`
-	EditorFontFamily    string            `json:"editor_font_family,omitempty"`
-	RainbowCSV          bool              `json:"rainbow_csv"`
-	AutoDetectLanguage  bool              `json:"auto_detect_language"`
-	EditorConfigEnabled bool              `json:"editorconfig_enabled"`
-	PrefsWidth          int               `json:"prefs_width,omitempty"`
-	PrefsHeight         int               `json:"prefs_height,omitempty"`
-	LeftDockWidth       int               `json:"left_dock_width,omitempty"`
-	ResultPanelHeight   int               `json:"result_panel_height,omitempty"`
-	Print               printing.Settings `json:"print_settings"`
-	WebSearch           websearch.Config  `json:"web_search,omitzero"`
+	ChangeHistoryView    string            `json:"change_history_view,omitempty"`
+	ShowNonPrinting      bool              `json:"show_non_printing,omitempty"`
+	ShowControls         bool              `json:"show_controls,omitempty"`
+	NPCMode              string            `json:"npc_mode,omitempty"`
+	NPCIncludeControls   bool              `json:"npc_include_controls,omitempty"`
+	EditorFontFamily     string            `json:"editor_font_family,omitempty"`
+	RainbowCSV           bool              `json:"rainbow_csv"`
+	AutoDetectLanguage   bool              `json:"auto_detect_language"`
+	EditorConfigEnabled  bool              `json:"editorconfig_enabled"`
+	StickyScrollDisabled bool              `json:"sticky_scroll_disabled,omitempty"`
+	PrefsWidth           int               `json:"prefs_width,omitempty"`
+	PrefsHeight          int               `json:"prefs_height,omitempty"`
+	LeftDockWidth        int               `json:"left_dock_width,omitempty"`
+	ResultPanelHeight    int               `json:"result_panel_height,omitempty"`
+	Print                printing.Settings `json:"print_settings"`
+	WebSearch            websearch.Config  `json:"web_search,omitzero"`
 }
 
 type diskState struct {

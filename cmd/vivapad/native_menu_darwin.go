@@ -268,6 +268,7 @@ func (state *model) syncNativeMenuBar() {
 				sep(),
 				prefItem("Word Wrap"),
 				prefItem("Show Line Numbers"),
+				prefItem(stickyScrollCommand),
 				listSub("Show Symbol", symbolCommands[:]),
 				sub(state.tr("Fold", "代码折叠"), foldItems),
 				sep(),

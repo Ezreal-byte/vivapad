@@ -43,6 +43,7 @@ var paletteCommands = [...]struct{ command, english, chinese string }{
 	{formatDocumentCommand, "Format Document", "格式化文档"},
 	{"Word Wrap", "Toggle Word Wrap", "切换自动换行"},
 	{"Show Line Numbers", "Toggle Line Numbers", "切换行号"},
+	{stickyScrollCommand, "View: Toggle Sticky Scroll", "视图：切换粘性吸顶上下文"},
 	{"Split View", "Toggle Split View", "切换分屏视图"},
 	{"Theme: Classic Light", "Switch Theme: Classic Light", "切换主题：经典浅色"},
 	{"Theme: Modern Dark", "Switch Theme: Modern Dark", "切换主题：现代深色"},
@@ -563,6 +564,7 @@ func (state *model) paintCommandPalette(canvas *gfx.Canvas, size gfx.Size) {
 	state.consumePaletteIndex()
 	palette.refresh(state.tr)
 	colors := state.palette()
+	surface := state.settingsColors()
 	const rowHeight = 30
 	footerHeight := float32(0)
 	if size.Height >= 220 {
@@ -591,8 +593,8 @@ func (state *model) paintCommandPalette(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.Fill(viewport, gfx.RGBA(0, 0, 0, .22))
 	canvas.HitWithOptions(paletteDismissID, viewport, title, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	canvas.PushLayer(6)
-	canvas.Rounded(gfx.Rect{X: x - 2, Y: y + 4, Width: width + 4, Height: height + 3}, 14, gfx.RGBA(0, 0, 0, .14))
-	canvas.RoundedBorder(panel, 12, 1, colors.border, colors.popup)
+	canvas.Elevate(panel, 12, gfx.ShadowLG)
+	canvas.RoundedBorder(panel, 12, 1, surface.border, surface.card)
 	canvas.HitWithOptions(palettePanelID, panel, title, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	state.interfaceLabel(canvas, title, gfx.Rect{X: x + 14, Y: y + 7, Width: width - 28, Height: 23}, colors.muted, 12)
 	theme := state.uiTheme()
@@ -618,10 +620,10 @@ func (state *model) paintCommandPalette(canvas *gfx.Canvas, size gfx.Size) {
 		row := gfx.Rect{X: x + 8, Y: y + 74 + float32(index-palette.offset)*rowHeight, Width: width - 16, Height: rowHeight}
 		id := paletteRowScope.At(entry.position)
 		if index == palette.selected {
-			canvas.Rounded(row, 6, colors.selectedRow)
+			canvas.Rounded(row, 6, surface.navActive)
 			canvas.Rounded(gfx.Rect{X: row.X + 2, Y: row.Y + 7, Width: 2, Height: row.Height - 14}, 1, colors.accent)
 		} else if canvas.Hovered() == id {
-			canvas.Rounded(row, 6, colors.hover)
+			canvas.Rounded(row, 6, surface.navHover)
 		}
 		label := gfx.Rect{X: row.X + 12, Y: row.Y, Width: row.Width - 24, Height: row.Height}
 		if entry.command != "" {

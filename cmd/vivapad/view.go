@@ -29,7 +29,7 @@ var menuCommands = [...][]string{
 		"Replace in Files...", "Find All in Current Document", "Find All in Open Documents", "Replace All in Open Documents",
 		"Clear Marks", "Next Change", "Previous Change", "Clear Change History",
 	},
-	{"Show Line Numbers", "Word Wrap", "Zoom In", "Zoom Out", "Restore Default Zoom", "Split View", "Move to Other View", "Clone to Other View", "Folder as Workspace", "Show Symbol", "Tab", "Fold All", "Unfold All", "Fold Current Level", "Unfold Current Level", "Fold Level", "Unfold Level", "Document Map", "Function List", "Document List", "Synchronize Vertical Scrolling", "Synchronize Horizontal Scrolling", textDirectionRTL, textDirectionLTR, "Summary...", "Monitoring (tail -f)", "Focus on Another View", "Hide Lines", "Always on Top", "Toggle Full Screen Mode", "Synchronize Zoom Across Views", distractionFreeCommand, namedBrowserMenuCommand, postItCommand, compareMenu, projectPanelCommand, outlinePanelCommand, markdownPreviewCommand, hexViewCommand, themeMenuCommand},
+	{"Show Line Numbers", "Word Wrap", "Zoom In", "Zoom Out", "Restore Default Zoom", "Split View", "Move to Other View", "Clone to Other View", "Folder as Workspace", "Show Symbol", "Tab", "Fold All", "Unfold All", "Fold Current Level", "Unfold Current Level", "Fold Level", "Unfold Level", "Document Map", "Function List", "Document List", "Synchronize Vertical Scrolling", "Synchronize Horizontal Scrolling", textDirectionRTL, textDirectionLTR, "Summary...", "Monitoring (tail -f)", "Focus on Another View", "Hide Lines", "Always on Top", "Toggle Full Screen Mode", "Synchronize Zoom Across Views", distractionFreeCommand, namedBrowserMenuCommand, postItCommand, compareMenu, projectPanelCommand, outlinePanelCommand, markdownPreviewCommand, hexViewCommand, themeMenuCommand, stickyScrollCommand},
 	{"Unix (LF)", "Windows (CR LF)", "UTF-8", "UTF-8 BOM", "UTF-16 LE", "UTF-16 BE", "GB18030", "Windows-1252", "Character sets", batchConvertCommand},
 	{"Normal Text", "Go", "JavaScript", "TypeScript", "Python", "JSON", "HTML", "CSS", "Markdown", "SQL"},
 	{"Preferences...", "Tab Width: 2", "Tab Width: 4", "Tab Width: 8", "Indent: Language Default", "Indent: Tabs", "Indent: Spaces", "Auto Indent", "Pair Brackets", "Date Time Format...", "Change History: Margin", "Change History: Indicator", "Change History: Both", "Change History: Off", shortcutMapperCommand, styleConfiguratorCommand, nppImportCommand},
@@ -1372,6 +1372,7 @@ func (state *model) paintPane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc
 		view.decorate(&snapshot, pane, palette)
 	}
 	state.codeEditorForPane(pane).Paint(canvas, theme, bounds, snapshot)
+	state.paintStickyScroll(canvas, bounds, pane, doc, value)
 	for _, marker := range snapshot.FoldMarkers {
 		if !canvas.Clicked(marker.ID) && !canvas.Clicked(marker.PlaceholderID) {
 			continue
@@ -1448,20 +1449,22 @@ func (state *model) paintModernCheckbox(canvas *gfx.Canvas, palette *themePalett
 
 func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 	palette := state.palette()
+	surface := state.settingsColors()
 	panelH := state.searchPanelHeight()
-	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: panelH}, palette.tabs)
-	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: 1}, palette.chromeLine)
-	card := gfx.Rect{X: 6, Y: y + 4, Width: max(40, width-12), Height: max(32, panelH-8)}
-	canvas.RoundedBorder(card, 9, 1, palette.chromeLine, palette.popup)
+	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: panelH}, surface.sidebar)
+	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: 1}, surface.border)
+	card := gfx.Rect{X: 8, Y: y + 4, Width: max(40, width-16), Height: max(32, panelH-8)}
+	canvas.Elevate(card, 9, gfx.ShadowXS)
+	canvas.RoundedBorder(card, 9, 1, surface.border, surface.card)
 	fieldWidth := min(330, max(170, width-380))
 	fieldTheme := state.uiTheme()
 	fieldTheme.Metrics.ControlHeight, fieldTheme.Metrics.FontSizeM, fieldTheme.Metrics.RadiusControl = 26, 12, 6
-	fieldTheme.Border, fieldTheme.Ring = palette.border, palette.accent
+	fieldTheme.Border, fieldTheme.Ring = surface.btnBorder, palette.accent
 	fieldTheme.Background, fieldTheme.Foreground = palette.inputBackground, palette.text
 	paintField := func(id gfx.ID, editorValue string, row float32, label string) {
 		label = state.preferenceText(label)
-		state.interfaceLabel(canvas, label, gfx.Rect{X: 12, Y: y + row, Width: 58, Height: 26}, palette.text, 12)
-		components.PaintInput(canvas, fieldTheme, gfx.Rect{X: 68, Y: y + row, Width: fieldWidth, Height: 25}, components.InputSnapshot{
+		state.interfaceLabel(canvas, label, gfx.Rect{X: 14, Y: y + row, Width: 56, Height: 26}, palette.text, 12)
+		components.PaintInput(canvas, fieldTheme, gfx.Rect{X: 70, Y: y + row, Width: fieldWidth, Height: 25}, components.InputSnapshot{
 			ID: id, Label: label, Value: editorValue, PlatformEditing: canvas.Focused() == id,
 		})
 	}
@@ -1471,19 +1474,23 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 		canvas.RequestFocus(queryID)
 		state.searchFocusPending = false
 	}
-	x := 76 + fieldWidth
+	x := 78 + fieldWidth
 	searchAction := func(id gfx.ID, label string, top float32, buttonWidth float32, primary bool) bool {
 		label = state.preferenceText(label)
 		bounds := gfx.Rect{X: x, Y: y + top, Width: buttonWidth, Height: 25}
-		background, borderColor, textColor := palette.toolbar, palette.border, palette.text
+		background, borderColor, textColor, weight := surface.btnBg, surface.btnBorder, surface.btnText, gfx.WeightRegular
 		if primary {
-			background, borderColor, textColor = palette.toolbarSelected, palette.accent, palette.accent
+			background, borderColor, textColor, weight = surface.primaryBg, surface.primaryBg, surface.primaryText, gfx.WeightMedium
 		}
 		if canvas.Hovered() == id {
-			background = palette.hover
+			if primary {
+				background = surface.primaryHoverBg
+			} else {
+				background = surface.btnHoverBg
+			}
 		}
-		canvas.RoundedBorder(bounds, 6, 1, borderColor, background)
-		canvas.LabelCenter(canvas.FitLine(label, 11, gfx.WeightRegular, bounds.Width-8), bounds, gfx.TextStyle{Size: 11, Color: textColor})
+		canvas.RoundedBorder(bounds, 7, 1, borderColor, background)
+		canvas.LabelCenter(canvas.FitLine(label, 11, weight, bounds.Width-8), bounds, gfx.TextStyle{Size: 11, Weight: weight, Color: textColor})
 		x += buttonWidth + 5
 		return hitButton(canvas, id, bounds, label)
 	}
@@ -1513,7 +1520,7 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 			canvas.LabelCenter(canvas.FitLine(countText, 11, gfx.WeightRegular, badgeWidth-8), badgeBounds, gfx.TextStyle{Size: 11, Color: countColor})
 		}
 	}
-	x = 76 + fieldWidth
+	x = 78 + fieldWidth
 	if searchAction(replaceID, "Replace", 38, 70, false) {
 		doc := state.space.Current()
 		if doc.LargeFile() != nil {
@@ -2475,6 +2482,8 @@ func (state *model) menuSelected(command string) bool {
 		return state.outlineVisible
 	case markdownPreviewCommand:
 		return state.markdownPreviewOpen
+	case stickyScrollCommand:
+		return state.stickyScroll
 	case characterPanelCommand:
 		return state.characterVisible
 	case "Synchronize Vertical Scrolling":

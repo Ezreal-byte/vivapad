@@ -808,6 +808,7 @@ type model struct {
 	noChangeNoticeDoc             *document.Document
 	noChangeNoticeRevision        uint64
 	showLineNumbers               bool
+	stickyScroll                  bool
 	changeHistoryView             string
 	showWhitespace                bool
 	showEOL                       bool
@@ -998,7 +999,7 @@ func newModel() *model {
 		replacement: text.NewEditor(""), goToField: text.NewEditor(""),
 		filesRoot: text.NewEditor(workingDirectory), filesPattern: text.NewEditor("*"),
 		filesRecursive: true,
-		menuOpen:       -1, pendingClose: -1, pendingReload: -1, resultSelected: -1, showLineNumbers: true, changeHistoryView: "margin", showIndentGuides: true, showControls: true, markWrap: true, markMode: "normal", fontSize: 13, subFontSize: 13,
+		menuOpen:       -1, pendingClose: -1, pendingReload: -1, resultSelected: -1, showLineNumbers: true, stickyScroll: true, changeHistoryView: "margin", showIndentGuides: true, showControls: true, markWrap: true, markMode: "normal", fontSize: 13, subFontSize: 13,
 		tabWidth: 4, indentMode: "language", autoIndent: true, autoClose: true, npcMode: "abbreviation",
 		printSettings:  printing.DefaultSettings(),
 		dateTimeFormat: datetime.DefaultFormat, clock: time.Now,

@@ -816,6 +816,9 @@ func (state *model) command(command string) {
 	case "Show Line Numbers":
 		state.showLineNumbers = !state.showLineNumbers
 		state.savePreferences()
+	case stickyScrollCommand:
+		state.stickyScroll = !state.stickyScroll
+		state.savePreferences()
 	case "Word Wrap":
 		state.wrap = !state.wrap
 		state.savePreferences()
