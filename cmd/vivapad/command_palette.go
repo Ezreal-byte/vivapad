@@ -69,6 +69,7 @@ var paletteCommands = [...]struct{ command, english, chinese string }{
 	// Search, Bookmarks & Compare
 	{"Replace...", "Search: Replace in Document", "搜索：在文档中替换"},
 	{"Find in Files...", "Search: Find in Files", "搜索：在文件中查找"},
+	{filterLinesCommand, "Search: Filter Lines (Log Filter)", "搜索：过滤日志行"},
 	{"Replace in Files...", "Search: Replace in Files", "搜索：在文件中替换"},
 	{"Incremental Search", "Search: Incremental Search", "搜索：增量查找"},
 	{"Go to Matching Brace", "Search: Go to Matching Brace", "搜索：跳转到匹配括号"},

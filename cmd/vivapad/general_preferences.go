@@ -128,7 +128,7 @@ var preferenceChinese = map[string]string{
 	pasteSpecialCommand: "选择性粘贴", characterPanelCommand: "字符面板",
 
 	// Search menu
-	"Find": "查找", "Find...": "查找…", "Find in Files...": "在文件中查找…", "Find Next": "查找下一个",
+	"Find": "查找", "Find...": "查找…", "Find in Files...": "在文件中查找…", filterLinesCommand: "过滤日志行…", "Find Next": "查找下一个",
 	"Find Previous": "查找上一个", "Selected Text Search": "搜索选中文本", "Replace...": "替换…",
 	"Incremental Search": "增量搜索", "Search Results Window": "搜索结果窗口",
 	"Next Search Result": "下一个搜索结果", "Previous Search Result": "上一个搜索结果",

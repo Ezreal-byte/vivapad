@@ -110,6 +110,7 @@ type OverlaySave struct {
 	base     *largefile.File
 	next     *largefile.File
 	path     string
+	saveAs   bool
 	dirty    bool
 	length   int64
 	progress largefile.Progress
@@ -131,10 +132,33 @@ func (doc *Document) BeginOverlaySave() (*OverlaySave, error) {
 	return job, nil
 }
 
+// BeginOverlaySaveAs starts a background streaming save-as into targetPath.
+func (doc *Document) BeginOverlaySaveAs(targetPath string) (*OverlaySave, error) {
+	if doc.OverlaySaving() {
+		return nil, ErrOverlaySaveInProgress
+	}
+	if doc.large == nil || doc.overlay == nil || targetPath == "" {
+		return nil, ErrLargeFileReadOnly
+	}
+	abs, err := filepath.Abs(targetPath)
+	if err != nil {
+		return nil, err
+	}
+	job := &OverlaySave{doc: doc, overlay: doc.overlay, base: doc.large, path: abs, saveAs: true,
+		dirty: doc.Dirty(), length: doc.overlay.Len(), progress: doc.LargeProgress()}
+	doc.overlaySave = job
+	return job, nil
+}
+
 func (job *OverlaySave) Run(ctx context.Context) {
 	defer func() { job.done = true }()
 	if !job.written {
-		if job.err = job.overlay.Overlay.Save(ctx); job.err != nil {
+		if job.saveAs {
+			job.err = job.overlay.Overlay.SaveAs(ctx, job.path)
+		} else {
+			job.err = job.overlay.Overlay.Save(ctx)
+		}
+		if job.err != nil {
 			return
 		}
 		job.written = true
@@ -161,6 +185,10 @@ func (doc *Document) FinishOverlaySave(job *OverlaySave) error {
 		return job.err
 	}
 	doc.large = job.next
+	if job.saveAs {
+		doc.Path = job.path
+		doc.Name = filepath.Base(job.path)
+	}
 	doc.recovered = false
 	// Rebase verified the new handle's size, identity and digest and refreshed
 	// its info. Close the old base only after adoption, using the existing

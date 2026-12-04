@@ -33,7 +33,7 @@ var menuCommands = [...][]string{
 	{"Unix (LF)", "Windows (CR LF)", "UTF-8", "UTF-8 BOM", "UTF-16 LE", "UTF-16 BE", "GB18030", "Windows-1252", "Character sets", batchConvertCommand},
 	{"Normal Text", "Go", "JavaScript", "TypeScript", "Python", "JSON", "HTML", "CSS", "Markdown", "SQL"},
 	{"Preferences...", "Tab Width: 2", "Tab Width: 4", "Tab Width: 8", "Indent: Language Default", "Indent: Tabs", "Indent: Spaces", "Auto Indent", "Pair Brackets", "Date Time Format...", "Change History: Margin", "Change History: Indicator", "Change History: Both", "Change History: Off", shortcutMapperCommand, styleConfiguratorCommand, nppImportCommand},
-	{"MD5", "SHA-1", "SHA-256", "SHA-512", structuredToolsMenu, encodingToolsMenu, compareMenu, formatDocumentCommand, enableLargeEditCommand},
+	{"MD5", "SHA-1", "SHA-256", "SHA-512", structuredToolsMenu, encodingToolsMenu, compareMenu, formatDocumentCommand, filterLinesCommand, enableLargeEditCommand},
 	{"Record Macro", "Stop Recording", "Playback Macro", "Save Current Recorded Macro...", "Run a Macro Multiple Times...", "Playback 5 Times", "Clear Macro", "Saved Macros"},
 	{"Run..."},
 	{},
@@ -133,10 +133,14 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 	}
 	bottom := size.Height - status
 	showResults := state.fileResultsVisible()
-	resultsH := float32(0)
+	showLogFilter := state.logFilterVisible() && !showResults
+	resultsH, filterH := float32(0), float32(0)
 	if showResults {
 		resultsH = state.activeResultPaneHeight(size.Height)
 		bottom -= resultsH
+	} else if showLogFilter {
+		filterH = state.logFilterPanelHeight(size.Height)
+		bottom -= filterH
 	}
 	if state.searchOpen {
 		bottom -= state.searchPanelHeight()
@@ -215,6 +219,8 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 	}
 	if showResults {
 		state.paintFileResults(canvas, size.Width, size.Height-status-resultsH, resultsH)
+	} else if showLogFilter {
+		state.paintLogFilterPanel(canvas, size.Width, size.Height-status-filterH, filterH)
 	}
 	if !state.distractionFree && !postIt {
 		state.paintStatus(canvas, size.Width, size.Height-statusHeight)

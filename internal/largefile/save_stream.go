@@ -42,6 +42,10 @@ func (o *Overlay) Save(ctx context.Context) error {
 		return os.ErrClosed
 	}
 	defer file.work.Done()
+	return o.saveLocked(ctx, file)
+}
+
+func (o *Overlay) saveLocked(ctx context.Context, file *File) error {
 	if err := file.replaceCanceled(ctx); err != nil {
 		return err
 	}
@@ -82,51 +86,11 @@ func (o *Overlay) Save(ctx context.Context) error {
 	if err := verify(); err != nil {
 		return err
 	}
-	temp, err := createSaveTemp(filepath.Dir(file.path), ".vivapad-*")
+	tempPath, digest, err := o.streamToTemp(ctx, file, filepath.Dir(file.path), o.info.Mode().Perm())
 	if err != nil {
 		return err
 	}
-	defer os.Remove(temp.Name())
-	defer temp.Close()
-	digest := sha256.New()
-	output := io.MultiWriter(temp, digest)
-	for _, p := range o.pieces {
-		if !p.added {
-			if err := file.copyReplaceRange(ctx, output, p.off, p.off+p.length); err != nil {
-				return err
-			}
-			continue
-		}
-		for off, end := p.off, p.off+p.length; off < end; {
-			if err := file.replaceCanceled(ctx); err != nil {
-				return err
-			}
-			next := off + min(int64(128<<10), end-off)
-			chunk := o.added[off:next]
-			if n, err := output.Write(chunk); err != nil {
-				return err
-			} else if n != len(chunk) {
-				return io.ErrShortWrite
-			}
-			off = next
-		}
-	}
-	if err := temp.Chmod(o.info.Mode().Perm()); err != nil {
-		return err
-	}
-	if err := temp.Sync(); err != nil {
-		return err
-	}
-	info, err := temp.Stat()
-	if err != nil {
-		return err
-	}
-	if info.Size() != size {
-		return io.ErrShortWrite
-	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
+	defer os.Remove(tempPath)
 	if err := verify(); err != nil {
 		return err
 	}
@@ -140,11 +104,125 @@ func (o *Overlay) Save(ctx context.Context) error {
 	if err := verify(); err != nil {
 		return err
 	}
-	if err := commitSaveReplacement(temp.Name(), file.path); err != nil {
+	if err := commitSaveReplacement(tempPath, file.path); err != nil {
 		return err
 	}
-	o.savedState, o.savedLen, o.savedDigest = o.state, size, digest.Sum(nil)
+	o.savedState, o.savedLen, o.savedDigest = o.state, size, digest
 	return nil
+}
+
+// SaveAs streams the active overlay to targetPath, checking free space at the
+// destination and delegating to Save semantics if targetPath refers to the base file.
+func (o *Overlay) SaveAs(ctx context.Context, targetPath string) error {
+	if targetPath == "" || !filepath.IsAbs(targetPath) {
+		return errors.New("save-as requires an absolute target path")
+	}
+	targetPath = filepath.Clean(targetPath)
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	file := o.base
+	if file == nil || o.info == nil {
+		return ErrChanged
+	}
+	if !file.begin() {
+		return os.ErrClosed
+	}
+	defer file.work.Done()
+	if destInfo, err := os.Lstat(targetPath); err == nil && os.SameFile(destInfo, o.info) {
+		return o.saveLocked(ctx, file)
+	}
+	if err := file.replaceCanceled(ctx); err != nil {
+		return err
+	}
+	if err := o.verifyBaseContentLocked(); err != nil {
+		return err
+	}
+	size := o.length()
+	destDir := filepath.Dir(targetPath)
+	available, err := saveFreeBytes(destDir)
+	if err != nil && !errors.Is(err, errDiskSpaceUnknown) {
+		return err
+	}
+	needed := uint64(size) + saveSpaceMargin
+	if err == nil && available < needed {
+		return fmt.Errorf("%w: need %d bytes, available %d bytes", ErrInsufficientSpace, needed, available)
+	}
+	tempPath, digest, err := o.streamToTemp(ctx, file, destDir, o.info.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tempPath)
+	if err := o.verifyBaseContentLocked(); err != nil {
+		return err
+	}
+	if _, statErr := os.Lstat(targetPath); statErr == nil {
+		if err := commitSaveReplacement(tempPath, targetPath); err != nil {
+			return err
+		}
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		return statErr
+	} else if err := os.Rename(tempPath, targetPath); err != nil {
+		return err
+	}
+	o.savedState, o.savedLen, o.savedDigest = o.state, size, digest
+	return nil
+}
+
+func (o *Overlay) streamToTemp(ctx context.Context, file *File, dir string, perm os.FileMode) (string, []byte, error) {
+	size := o.length()
+	temp, err := createSaveTemp(dir, ".vivapad-*")
+	if err != nil {
+		return "", nil, err
+	}
+	tempPath := temp.Name()
+	cleanup := true
+	defer func() {
+		_ = temp.Close()
+		if cleanup {
+			_ = os.Remove(tempPath)
+		}
+	}()
+	digest := sha256.New()
+	output := io.MultiWriter(temp, digest)
+	for _, p := range o.pieces {
+		if !p.added {
+			if err := file.copyReplaceRange(ctx, output, p.off, p.off+p.length); err != nil {
+				return "", nil, err
+			}
+			continue
+		}
+		for off, end := p.off, p.off+p.length; off < end; {
+			if err := file.replaceCanceled(ctx); err != nil {
+				return "", nil, err
+			}
+			next := off + min(int64(128<<10), end-off)
+			chunk := o.added[off:next]
+			if n, err := output.Write(chunk); err != nil {
+				return "", nil, err
+			} else if n != len(chunk) {
+				return "", nil, io.ErrShortWrite
+			}
+			off = next
+		}
+	}
+	if err := temp.Chmod(perm); err != nil {
+		return "", nil, err
+	}
+	if err := temp.Sync(); err != nil {
+		return "", nil, err
+	}
+	info, err := temp.Stat()
+	if err != nil {
+		return "", nil, err
+	}
+	if info.Size() != size {
+		return "", nil, io.ErrShortWrite
+	}
+	if err := temp.Close(); err != nil {
+		return "", nil, err
+	}
+	cleanup = false
+	return tempPath, digest.Sum(nil), nil
 }
 
 // Rebase adopts a newly opened saved file, clearing the append buffer and undo

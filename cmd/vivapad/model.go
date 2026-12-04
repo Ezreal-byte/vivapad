@@ -618,6 +618,7 @@ type model struct {
 	replacePlan                   *searchfiles.ReplacePlan
 	resultsOpen                   bool
 	fileResults                   searchfiles.Result
+	logFilter                     *logFilterState
 	resultRowIDs                  []gfx.ID
 	resultNextRowID               int
 	resultDocument                *document.Document

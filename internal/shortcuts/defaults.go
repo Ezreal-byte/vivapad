@@ -46,6 +46,7 @@ func Defaults() []Command {
 		{ID: "Find...", Default: Chord{Primary, "F"}},
 		{ID: "Replace...", Default: Chord{Primary, "H"}},
 		{ID: "Find in Files...", Default: Chord{Primary | Shift, "F"}},
+		{ID: "Filter Lines...", Default: Chord{Alt | Shift, "L"}, OptionalDefault: true},
 		{ID: "Incremental Search", Default: Chord{Primary | Alt, "I"}},
 		{ID: "Go to Line...", Default: Chord{Primary, "G"}},
 		{ID: "Go to Matching Brace", Default: Chord{Primary, "B"}},

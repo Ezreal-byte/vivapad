@@ -15,6 +15,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"vivapad/internal/document"
 	"vivapad/internal/largefile"
+	"vivapad/internal/logfilter"
 	"vivapad/internal/syntax"
 )
 
@@ -354,6 +355,7 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 	state.paintLargePreedit(canvas, view)
 	if numberWidth > 0 {
 		caretLine, _, _ := view.position()
+		isLog := state.isLogDocument(doc)
 		gutter := gfx.Rect{X: bounds.X, Y: bounds.Y, Width: numberWidth, Height: bounds.Height}
 		canvas.Fill(gutter, palette.gutter)
 		canvas.Clip(gfx.Rect{X: gutter.X, Y: gutter.Y + 8, Width: gutter.Width, Height: max(0, gutter.Height-28)})
@@ -367,6 +369,14 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 				label += "*"
 			}
 			color, weight := palette.muted, gfx.WeightRegular
+			if isLog {
+				if lvlColor := state.logLevelColor(logfilter.DetectLevel(line.Text), palette); lvlColor != (gfx.Color{}) {
+					canvas.Rounded(gfx.Rect{X: gutter.X + 1, Y: y + 2, Width: 3, Height: max(4, view.rowHeight-4)}, 1.5, lvlColor)
+					if lvlColor == palette.danger || lvlColor == palette.warning {
+						color = lvlColor
+					}
+				}
+			}
 			if line.Number == caretLine {
 				color, weight = palette.editorForeground, gfx.WeightSemibold
 			}

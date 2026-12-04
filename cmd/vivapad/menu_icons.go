@@ -188,7 +188,7 @@ func menuCommandIcon(command string) (gfx.Icon, bool) {
 	case "Indent Lines", "Unindent Lines", "Line Operations", "Convert Case", "Blank Operations", "Comment/Uncomment", "EOL Conversion", "Insert", "Auto-Completion", "Character sets", enableLargeEditCommand, formatDocumentCommand, structuredToolsMenu, encodingToolsMenu:
 		return codeIcon, true
 
-	case "Find...", "Find in Files...", "Selected Text Search", "Incremental Search", "Search Results Window", "Find All in Current Document", "Find All in Open Documents", "Find characters in range...":
+	case "Find...", "Find in Files...", filterLinesCommand, "Selected Text Search", "Incremental Search", "Search Results Window", "Find All in Current Document", "Find All in Open Documents", "Find characters in range...":
 		return searchIcon, true
 	case "Replace...", "Replace in Files...", "Replace All in Open Documents":
 		return replaceIcon, true

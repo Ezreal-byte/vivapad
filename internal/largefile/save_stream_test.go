@@ -464,3 +464,39 @@ func TestOverlaySave200MiBMemory(t *testing.T) {
 	}
 	assertNoReplaceTemp(t, filepath.Dir(path))
 }
+
+func TestOverlaySaveAsWritesNewFileAndChecksDiskSpace(t *testing.T) {
+	o, origPath := openOverlay(t, []byte("alpha\nbeta\n"))
+	if err := o.Insert(0, []byte("header\n")); err != nil {
+		t.Fatal(err)
+	}
+	destDir := t.TempDir()
+	destPath := filepath.Join(destDir, "copy.log")
+	if err := o.SaveAs(context.Background(), destPath); err != nil {
+		t.Fatalf("SaveAs failed: %v", err)
+	}
+	if string(readSaved(t, destPath)) != "header\nalpha\nbeta\n" {
+		t.Fatalf("dest content = %q", readSaved(t, destPath))
+	}
+	if string(readSaved(t, origPath)) != "alpha\nbeta\n" {
+		t.Fatalf("original altered: %q", readSaved(t, origPath))
+	}
+	if o.Dirty() {
+		t.Fatal("overlay should be clean after SaveAs")
+	}
+
+	// Insufficient disk space check rejects without leaving artifacts.
+	if err := o.Insert(0, []byte("more\n")); err != nil {
+		t.Fatal(err)
+	}
+	prevFree := saveFreeBytes
+	saveFreeBytes = func(string) (uint64, error) { return 1024, nil }
+	t.Cleanup(func() { saveFreeBytes = prevFree })
+	destLow := filepath.Join(destDir, "low.log")
+	if err := o.SaveAs(context.Background(), destLow); !errors.Is(err, ErrInsufficientSpace) {
+		t.Fatalf("expected ErrInsufficientSpace, got %v", err)
+	}
+	if _, err := os.Stat(destLow); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("low-space target should not exist: %v", err)
+	}
+}

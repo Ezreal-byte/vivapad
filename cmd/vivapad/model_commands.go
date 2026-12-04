@@ -998,6 +998,8 @@ func (state *model) command(command string) {
 	case "Find in Files...":
 		state.openFilesDialog()
 		state.filesReplaceMode = false
+	case filterLinesCommand:
+		state.openLogFilter()
 	case "Replace in Files...":
 		state.openFilesDialog()
 		state.filesReplaceMode = true

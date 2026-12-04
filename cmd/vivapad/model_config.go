@@ -612,6 +612,15 @@ func newConfig(state *model) app.Config {
 			}
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
+		if lf := state.logFilter; lf != nil && lf.open && (event.Target == logFilterPaneID || event.Target.Scope() == logFilterRowScope) {
+			step := 1
+			if event.StepY(22) < 0 {
+				step = -1
+			}
+			visible := max(1, lf.visible)
+			lf.offset = min(max(0, lf.offset+step), max(0, len(lf.result.Matches)-visible))
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
 		pane := paneForTarget(event.Target)
 		if pane < 0 || pane == 1 && !state.splitEnabled {
 			return gfx.EventResult{}
@@ -1175,6 +1184,11 @@ func newConfig(state *model) app.Config {
 				}
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
 			}
+			if state.logFilter != nil && state.logFilter.open &&
+				(event.Target == logFilterQueryID || event.Target == logFilterPaneID || event.Target.Scope() == logFilterRowScope || event.Target.Scope() == logFilterPresetScope) {
+				state.closeLogFilter()
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: state.commandEditorFocusID()}
+			}
 			if event.Modifiers == 0 {
 				if result := state.dispatchShortcut(event); result.Handled {
 					return result
@@ -1311,6 +1325,10 @@ func newConfig(state *model) app.Config {
 		}
 		if state.incrementOpen && event.Target == incrementQueryID && event.Key == gfx.KeyEnter {
 			state.findIncremental(event.Modifiers&gfx.ModifierShift != 0, true)
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		if state.logFilter != nil && state.logFilter.open && event.Target == logFilterQueryID && event.Key == gfx.KeyEnter {
+			state.runLogFilter()
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 		if result := state.splitKey(event, state.splitWidth); result.Handled {
@@ -1484,6 +1502,7 @@ func newConfig(state *model) app.Config {
 		state.consumeBatchJob()
 		state.consumeFileSearch()
 		state.consumeLargeSearch()
+		state.consumeLogFilter()
 		state.consumeLargeEnd()
 		state.consumeLargeCopy()
 		state.consumeLargeReplace()
@@ -1494,6 +1513,7 @@ func newConfig(state *model) app.Config {
 		state.consumeUpdate()
 	}
 	config.OnClosed = func() {
+		state.cancelLogFilterJob()
 		state.shutdownOverlayJournals()
 		closingSave := state.largeSave
 		state.largeSave, state.overlayEnableDoc = nil, nil

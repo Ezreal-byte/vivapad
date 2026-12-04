@@ -1,0 +1,474 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/vivaui/viva/components"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
+	"vivapad/internal/document"
+	"vivapad/internal/largefile"
+	"vivapad/internal/logfilter"
+)
+
+const filterLinesCommand = "Filter Lines..."
+
+var (
+	logFilterPaneID      = tree.ID(page, "log-filter-pane")
+	logFilterQueryID     = tree.ID(page, "log-filter-query")
+	logFilterRunID       = tree.ID(page, "log-filter-run")
+	logFilterInvertID    = tree.ID(page, "log-filter-invert")
+	logFilterCaseID      = tree.ID(page, "log-filter-case")
+	logFilterRegexID     = tree.ID(page, "log-filter-regex")
+	logFilterExportID    = tree.ID(page, "log-filter-export")
+	logFilterCloseID     = tree.ID(page, "log-filter-close")
+	logFilterPresetScope = tree.Sub(page, tree.Name("log-filter-presets"))
+	logFilterRowScope    = tree.Sub(page, tree.Name("log-filter-rows"))
+)
+
+var logFilterPresets = [...]struct {
+	label   string
+	pattern string
+}{
+	{"ERROR", `\b(ERROR|FATAL|PANIC|CRITICAL|SEVERE)\b|\[ERR\]`},
+	{"WARN", `\b(WARN|WARNING)\b|\[WRN\]`},
+	{"INFO", `\bINFO\b|\[INF\]`},
+	{"DEBUG", `\b(DEBUG|TRACE)\b|\[DBG\]`},
+}
+
+type logFilterJob struct {
+	doc    *document.Document
+	cancel context.CancelFunc
+	reply  chan logFilterReply
+}
+
+type logFilterReply struct {
+	result logfilter.Result
+	err    error
+}
+
+type logFilterState struct {
+	open      bool
+	doc       *document.Document
+	query     *text.Editor
+	invert    bool
+	matchCase bool
+	regex     bool
+	running   bool
+	errText   string
+	result    logfilter.Result
+	offset    int
+	selected  int
+	visible   int
+	focusPend bool
+	job       *logFilterJob
+}
+
+func (state *model) ensureLogFilter() *logFilterState {
+	if state.logFilter == nil {
+		state.logFilter = &logFilterState{
+			query:    text.NewEditor(""),
+			selected: -1,
+		}
+	}
+	return state.logFilter
+}
+
+func (state *model) logFilterVisible() bool {
+	return state.logFilter != nil && state.logFilter.open && !state.distractionFree && !state.postIt.active
+}
+
+func (state *model) logFilterPanelHeight(viewportH float32) float32 {
+	return min(float32(240), max(float32(160), viewportH*0.38))
+}
+
+func (state *model) isLogDocument(doc *document.Document) bool {
+	if doc == nil {
+		return false
+	}
+	if logfilter.IsLogFileName(doc.Name) {
+		return true
+	}
+	return strings.Contains(strings.ToLower(state.languages[doc]), "log")
+}
+
+func (state *model) logLevelColor(lvl logfilter.Level, palette *themePalette) gfx.Color {
+	switch lvl {
+	case logfilter.LevelError:
+		return palette.danger
+	case logfilter.LevelWarn:
+		return palette.warning
+	case logfilter.LevelInfo:
+		return palette.accent
+	case logfilter.LevelDebug:
+		return palette.muted
+	default:
+		return gfx.Color{}
+	}
+}
+
+func (state *model) openLogFilter() {
+	lf := state.ensureLogFilter()
+	lf.open = true
+	lf.doc = state.space.Current()
+	lf.focusPend = true
+	state.resultsOpen = false
+	state.closeIncrementalSearch()
+	state.invalidator.Invalidate()
+}
+
+func (state *model) closeLogFilter() {
+	if state.logFilter == nil {
+		return
+	}
+	state.cancelLogFilterJob()
+	state.logFilter.open = false
+	state.logFilter.focusPend = false
+	state.requestEditorCommandFocus()
+	state.invalidator.Invalidate()
+}
+
+func (state *model) cancelLogFilterJob() {
+	if state.logFilter == nil {
+		return
+	}
+	if job := state.logFilter.job; job != nil {
+		state.logFilter.job = nil
+		state.logFilter.running = false
+		job.cancel()
+	}
+}
+
+func (state *model) runLogFilter() {
+	lf := state.ensureLogFilter()
+	state.cancelLogFilterJob()
+	query := lf.query.String()
+	doc := state.space.Current()
+	lf.doc = doc
+	if query == "" {
+		lf.result = logfilter.Result{}
+		lf.offset, lf.selected = 0, -1
+		lf.errText = state.tr("Enter a filter pattern", "请输入过滤关键词或正则表达式")
+		state.invalidator.Invalidate()
+		return
+	}
+	lf.errText = ""
+	lf.running = true
+
+	opts := logfilter.Options{
+		Pattern:   query,
+		Regex:     lf.regex,
+		MatchCase: lf.matchCase,
+		Invert:    lf.invert,
+		MaxLines:  logfilter.DefaultMaxLines,
+	}
+
+	var (
+		overlayReader = doc.Overlay()
+		isLarge       = doc.LargeFile() != nil
+		largePath     = doc.Path
+		inMemText     string
+	)
+	if !isLarge {
+		inMemText = doc.Editor.String()
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	job := &logFilterJob{doc: doc, cancel: cancel, reply: make(chan logFilterReply, 1)}
+	lf.job = job
+	wake := state.invalidator.Invalidate
+
+	go func() {
+		var reply logFilterReply
+		switch {
+		case overlayReader != nil:
+			reply.result, reply.err = logfilter.FilterReadAt(ctx, overlayReader, overlayReader.Len(), opts)
+		case isLarge:
+			reply.result, reply.err = logfilter.FilterFilePath(ctx, largePath, opts)
+		default:
+			reply.result, reply.err = logfilter.FilterString(ctx, inMemText, opts)
+		}
+		job.reply <- reply
+		wake()
+	}()
+	state.invalidator.Invalidate()
+}
+
+func (state *model) consumeLogFilter() {
+	lf := state.logFilter
+	if lf == nil || lf.job == nil {
+		return
+	}
+	job := lf.job
+	select {
+	case reply := <-job.reply:
+		lf.job = nil
+		lf.running = false
+		job.cancel()
+		if reply.err != nil {
+			lf.errText = reply.err.Error()
+			lf.result = logfilter.Result{}
+			lf.offset, lf.selected = 0, -1
+		} else {
+			lf.errText = ""
+			lf.result = reply.result
+			lf.offset = 0
+			if len(reply.result.Matches) > 0 {
+				lf.selected = 0
+			} else {
+				lf.selected = -1
+			}
+		}
+		state.invalidator.Invalidate()
+	default:
+	}
+}
+
+func (state *model) applyLogFilterPreset(index int) {
+	if index < 0 || index >= len(logFilterPresets) {
+		return
+	}
+	lf := state.ensureLogFilter()
+	lf.regex = true
+	lf.matchCase = false
+	lf.invert = false
+	lf.query = text.NewEditor(logFilterPresets[index].pattern)
+	state.runLogFilter()
+}
+
+func (state *model) jumpToLogFilterMatch(index int) {
+	lf := state.logFilter
+	if lf == nil || index < 0 || index >= len(lf.result.Matches) {
+		return
+	}
+	lf.selected = index
+	doc := lf.doc
+	docIdx := state.documentIndex(doc)
+	if docIdx < 0 {
+		state.notice = state.tr("Source document is closed", "源文档已关闭")
+		return
+	}
+	state.space.Select(docIdx)
+	state.showInActivePane(doc)
+	match := lf.result.Matches[index]
+	if doc.LargeFile() != nil {
+		state.jumpLarge(doc, match.Line, largefile.Match{})
+	} else {
+		doc.GoToLine(match.Line)
+		state.codeEditorForPane(state.activePane).Reveal(doc.Editor.ByteOffset(doc.Editor.Caret()))
+	}
+	state.invalidator.Invalidate()
+}
+
+func (state *model) exportLogFilterToNewTab() {
+	lf := state.logFilter
+	if lf == nil || len(lf.result.Matches) == 0 {
+		return
+	}
+	exported := logfilter.FormatLines(lf.result.Matches, false)
+	created := state.space.NewDocument()
+	if exported != "" {
+		created.Editor.Insert(exported)
+		created.Editor.ClearHistory()
+	}
+	state.showInActivePane(created)
+	message := state.tr("Exported filtered lines to new tab", "已将过滤结果导出至新标签页")
+	state.notice = message
+	state.showToast(message)
+	state.invalidator.Invalidate()
+}
+
+func (state *model) paintLogFilterPanel(canvas *gfx.Canvas, width, y, height float32) {
+	lf := state.ensureLogFilter()
+	if lf.focusPend {
+		lf.focusPend = false
+		canvas.RequestFocusOnce(logFilterQueryID)
+	}
+	palette := state.palette()
+	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: height}, palette.popup)
+	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: 1}, palette.border)
+	canvas.Fill(gfx.Rect{Y: y + 1, Width: width, Height: 35}, palette.menuBar)
+
+	right := width - 8
+	closeBounds := gfx.Rect{X: right - 24, Y: y + 6, Width: 24, Height: 24}
+	right = closeBounds.X - 6
+
+	exportLabel := state.tr("Export", "导出")
+	exportW := min(float32(92), max(float32(48), canvas.TextWidth(exportLabel, 11)+18))
+	exportBounds := gfx.Rect{X: right - exportW, Y: y + 6, Width: exportW, Height: 24}
+	right = exportBounds.X - 6
+
+	runLabel := state.tr("Filter", "过滤")
+	runW := min(float32(72), max(float32(44), canvas.TextWidth(runLabel, 11)+18))
+	runBounds := gfx.Rect{X: right - runW, Y: y + 6, Width: runW, Height: 24}
+	right = runBounds.X - 6
+
+	regexBounds := gfx.Rect{X: right - 26, Y: y + 6, Width: 26, Height: 24}
+	right = regexBounds.X - 4
+	caseBounds := gfx.Rect{X: right - 26, Y: y + 6, Width: 26, Height: 24}
+	right = caseBounds.X - 4
+
+	invertLabel := state.tr("Include", "仅匹配")
+	if lf.invert {
+		invertLabel = state.tr("Exclude", "排除")
+	}
+	invertW := max(float32(52), canvas.TextWidth(invertLabel, 11)+16)
+	invertBounds := gfx.Rect{X: right - invertW, Y: y + 6, Width: invertW, Height: 24}
+	right = invertBounds.X - 6
+
+	showPresets := right-(8+140) >= 216
+	var presetRects [len(logFilterPresets)]gfx.Rect
+	if showPresets {
+		for i := len(logFilterPresets) - 1; i >= 0; i-- {
+			w := max(float32(42), canvas.TextWidth(logFilterPresets[i].label, 10)+14)
+			presetRects[i] = gfx.Rect{X: right - w, Y: y + 7, Width: w, Height: 22}
+			right = presetRects[i].X - 4
+		}
+		right -= 2
+	}
+
+	queryBounds := gfx.Rect{X: 8, Y: y + 6, Width: max(80, right-8), Height: 24}
+	fieldTheme := state.uiTheme()
+	fieldTheme.Metrics.ControlHeight, fieldTheme.Metrics.FontSizeM, fieldTheme.Metrics.RadiusControl = 24, 11, 5
+	fieldTheme.Border, fieldTheme.Ring = palette.border, palette.accent
+	fieldTheme.Background, fieldTheme.Foreground = palette.inputBackground, palette.text
+	if lf.errText != "" {
+		fieldTheme.Background = palette.invalidInput
+	}
+	components.PaintInput(canvas, fieldTheme, queryBounds, components.InputSnapshot{
+		ID: logFilterQueryID, Label: state.tr("Filter lines", "过滤日志行"),
+		Placeholder: state.tr("Filter pattern or regex...", "输入关键词或正则过滤行…"),
+		Value:       lf.query.String(), PlatformEditing: canvas.Focused() == logFilterQueryID,
+	})
+
+	if showPresets {
+		for i, preset := range logFilterPresets {
+			id := logFilterPresetScope.At(i)
+			bounds := presetRects[i]
+			bg, border, ink := palette.toolbar, palette.border, palette.text
+			if lf.regex && lf.query.String() == preset.pattern && !lf.invert {
+				bg, border, ink = palette.selectedRow, palette.accent, palette.accent
+			} else if canvas.Hovered() == id {
+				bg = palette.hover
+			}
+			canvas.RoundedBorder(bounds, 11, 1, border, bg)
+			canvas.LabelCenter(preset.label, bounds, gfx.TextStyle{Size: 10, Weight: gfx.WeightSemibold, Color: ink})
+			if hitButton(canvas, id, bounds, preset.label) {
+				state.applyLogFilterPreset(i)
+			}
+		}
+	}
+
+	paintFilterToggle := func(id gfx.ID, bounds gfx.Rect, label, hint string, active bool) bool {
+		bg, border, ink := palette.toolbar, palette.border, palette.text
+		if active {
+			bg, border, ink = palette.selectedRow, palette.accent, palette.accent
+		} else if canvas.Hovered() == id {
+			bg = palette.hover
+		}
+		canvas.RoundedBorder(bounds, 5, 1, border, bg)
+		canvas.LabelCenter(canvas.FitLine(label, 11, gfx.WeightMedium, bounds.Width-6), bounds, gfx.TextStyle{Size: 11, Weight: gfx.WeightMedium, Color: ink})
+		canvas.HitWithOptions(id, bounds, hint, gfx.HitOptions{Role: gfx.RoleButton, Checked: active})
+		return canvas.Clicked(id)
+	}
+
+	if paintFilterToggle(logFilterInvertID, invertBounds, invertLabel, state.tr("Toggle include or exclude mode", "切换仅匹配或排除模式"), lf.invert) {
+		lf.invert = !lf.invert
+		if lf.query.String() != "" {
+			state.runLogFilter()
+		}
+	}
+	if paintFilterToggle(logFilterCaseID, caseBounds, "Aa", state.preferenceText("Match case"), lf.matchCase) {
+		lf.matchCase = !lf.matchCase
+		if lf.query.String() != "" {
+			state.runLogFilter()
+		}
+	}
+	if paintFilterToggle(logFilterRegexID, regexBounds, ".*", state.preferenceText("Regular expression"), lf.regex) {
+		lf.regex = !lf.regex
+		if lf.query.String() != "" {
+			state.runLogFilter()
+		}
+	}
+
+	if state.settingsButton(canvas, logFilterRunID, runBounds, runLabel, true) {
+		state.runLogFilter()
+	}
+
+	canExport := len(lf.result.Matches) > 0 && !lf.running
+	exportBg, exportBorder, exportInk := palette.toolbar, palette.border, palette.muted
+	if canExport {
+		exportInk = palette.text
+		if canvas.Hovered() == logFilterExportID {
+			exportBg, exportBorder = palette.hover, palette.accent
+		}
+	}
+	canvas.RoundedBorder(exportBounds, 5, 1, exportBorder, exportBg)
+	canvas.LabelCenter(canvas.FitLine(exportLabel, 11, gfx.WeightMedium, exportBounds.Width-8), exportBounds, gfx.TextStyle{Size: 11, Weight: gfx.WeightMedium, Color: exportInk})
+	canvas.HitWithOptions(logFilterExportID, exportBounds, state.tr("Export filtered lines to new tab", "导出过滤结果到新标签页"), gfx.HitOptions{Role: gfx.RoleButton, Disabled: !canExport})
+	if canExport && canvas.Clicked(logFilterExportID) {
+		state.exportLogFilterToNewTab()
+	}
+
+	canvas.DrawIcon(closeIcon, controlIconBounds(closeBounds), palette.muted)
+	if hitButton(canvas, logFilterCloseID, closeBounds, state.tr("Close log filter", "关闭日志过滤")) {
+		state.closeLogFilter()
+		return
+	}
+
+	statusY := y + 36
+	statusText := state.tr("Ready — enter a pattern or click ERROR / WARN", "就绪 — 输入关键词或点击上方级别快速过滤")
+	statusColor := palette.muted
+	switch {
+	case lf.running:
+		statusText = state.tr("Filtering lines...", "正在流式过滤…")
+		statusColor = palette.accent
+	case lf.errText != "":
+		statusText = lf.errText
+		statusColor = palette.danger
+	case lf.result.TotalScanned > 0 || len(lf.result.Matches) > 0:
+		statusText = fmt.Sprintf(state.tr("%d matched / %d scanned", "匹配 %d 行 / 共扫描 %d 行"), len(lf.result.Matches), lf.result.TotalScanned)
+		if lf.result.Truncated {
+			statusText += state.tr(" (capped at 5000)", "（已达 5000 行上限）")
+		}
+	}
+	smallLabel(canvas, canvas.FitLine(statusText, 11, gfx.WeightRegular, width-20), gfx.Rect{X: 10, Y: statusY, Width: width - 20, Height: 20}, statusColor, 11)
+
+	listY := y + 58
+	listH := max(22, height-62)
+	canvas.HitWithOptions(logFilterPaneID, gfx.Rect{Y: listY, Width: width, Height: listH}, state.tr("Log filter results", "日志过滤结果"), gfx.HitOptions{Role: gfx.RoleGroup})
+	visible := max(1, int(listH/22))
+	lf.visible = visible
+	lf.offset = min(lf.offset, max(0, len(lf.result.Matches)-visible))
+	for row := 0; row < visible && lf.offset+row < len(lf.result.Matches); row++ {
+		index := lf.offset + row
+		match := lf.result.Matches[index]
+		id := logFilterRowScope.At(index)
+		bounds := gfx.Rect{X: 6, Y: listY + float32(row)*22, Width: width - 12, Height: 22}
+		if index == lf.selected {
+			canvas.Rounded(bounds, 5, palette.selectedRow)
+			canvas.Rounded(gfx.Rect{X: bounds.X + 2, Y: bounds.Y + 4, Width: 2, Height: bounds.Height - 8}, 1, palette.accent)
+		} else if canvas.Hovered() == id {
+			canvas.Rounded(bounds, 5, palette.hover)
+		}
+		rx := bounds.X + 8
+		if lvlColor := state.logLevelColor(match.Level, palette); lvlColor != (gfx.Color{}) {
+			canvas.Rounded(gfx.Rect{X: rx, Y: bounds.Y + 7, Width: 7, Height: 7}, 3.5, lvlColor)
+		}
+		rx += 12
+		lineTag := fmt.Sprintf("L%d", match.Line)
+		lineW := max(42, canvas.TextWidth(lineTag, 11)+8)
+		canvas.Label(lineTag, gfx.Rect{X: rx, Y: bounds.Y, Width: lineW, Height: 22}, gfx.TextStyle{Size: 11, Color: palette.accent, Mono: true})
+		rx += lineW + 6
+		previewW := bounds.X + bounds.Width - rx - 8
+		if previewW > 20 {
+			canvas.Label(canvas.FitLine(match.Text, 11, gfx.WeightRegular, previewW), gfx.Rect{X: rx, Y: bounds.Y, Width: previewW, Height: 22}, gfx.TextStyle{Size: 11, Color: palette.text, Mono: true})
+		}
+		canvas.HitWithOptions(id, bounds, lineTag+" "+match.Text, gfx.HitOptions{Role: gfx.RoleButton, Selected: index == lf.selected})
+		if canvas.Clicked(id) {
+			state.jumpToLogFilterMatch(index)
+		}
+	}
+}
