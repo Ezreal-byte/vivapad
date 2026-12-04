@@ -10,6 +10,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"vivapad/internal/document"
 	"vivapad/internal/macro"
+	"vivapad/internal/shortcuts"
 )
 
 func documentCompositionInput(t *testing.T, state *model, pane int) *app.TextInput {
@@ -258,6 +259,115 @@ func TestCommandCancelsCompositionBeforeCapturingPreimage(t *testing.T) {
 	if state.provisional.doc != nil {
 		t.Fatal("command retained provisional frame")
 	}
+}
+
+func TestShortcutsCancelCompositionBeforeMutatingOrSwitchingTabs(t *testing.T) {
+	t.Run("code command shortcut", func(t *testing.T) {
+		state := newModel()
+		doc := state.space.Current()
+		doc.Editor.Insert("ab")
+		input := tentativeTextInput(t, state, 0)
+		sendComposition(t, input, text.CompositionUpdate, "X")
+		assertLiveComposition(t, doc)
+		result := state.dispatchShortcut(gfx.KeyEvent{
+			Target:    editorID,
+			Key:       gfx.KeyDown,
+			Modifiers: gfx.ModifierAlt | gfx.ModifierShift,
+		})
+		if !result.Handled {
+			t.Fatal("Alt+Shift+Down shortcut was not handled")
+		}
+		if doc.Editor.String() != "ab\nab" {
+			t.Fatalf("shortcut used provisional preimage: %q", doc.Editor.String())
+		}
+		if doc.Editor.CompositionActive() || state.provisional.doc != nil {
+			t.Fatalf("shortcut retained live composition: active=%v provisional=%+v", doc.Editor.CompositionActive(), state.provisional)
+		}
+	})
+
+	t.Run("tab indent key", func(t *testing.T) {
+		state := newModel()
+		doc := state.space.Current()
+		doc.Editor.Insert("ab")
+		input := tentativeTextInput(t, state, 0)
+		sendComposition(t, input, text.CompositionUpdate, "X")
+		assertLiveComposition(t, doc)
+		config := newConfig(state)
+		result := config.OnKey(gfx.KeyEvent{
+			Target: editorID,
+			Key:    gfx.KeyTab,
+		})
+		if !result.Handled {
+			t.Fatal("Tab key was not handled")
+		}
+		if doc.Editor.String() != "ab  " {
+			t.Fatalf("Tab key did not indent after cancelling preedit: %q", doc.Editor.String())
+		}
+		if doc.Editor.CompositionActive() || state.provisional.doc != nil {
+			t.Fatalf("Tab key retained live composition: active=%v provisional=%+v", doc.Editor.CompositionActive(), state.provisional)
+		}
+	})
+
+	t.Run("numbered tab shortcut", func(t *testing.T) {
+		state := newModel()
+		first := state.space.Current()
+		first.Editor.Insert("first")
+		second := state.space.NewDocument()
+		second.Editor.Insert("second")
+		state.space.Select(0)
+		input := tentativeTextInput(t, state, 0)
+		sendComposition(t, input, text.CompositionUpdate, "X")
+		assertLiveComposition(t, first)
+		result := state.dispatchShortcut(gfx.KeyEvent{
+			Target:    editorID,
+			Text:      "2",
+			Modifiers: primary(),
+		})
+		if !result.Handled {
+			t.Fatal("numbered tab shortcut was not handled")
+		}
+		if state.space.Current() != second {
+			t.Fatal("numbered tab shortcut did not switch tabs")
+		}
+		if first.Editor.String() != "first" || first.Editor.CompositionActive() || state.provisional.doc != nil {
+			t.Fatalf("numbered tab switch retained preedit: %q active=%v provisional=%+v", first.Editor.String(), first.Editor.CompositionActive(), state.provisional)
+		}
+	})
+
+	t.Run("saved macro shortcut", func(t *testing.T) {
+		state := newModel()
+		doc := state.space.Current()
+		doc.Editor.Insert("ab")
+		doc.Editor.MoveTo(2, false)
+		state.namedMacros = []macro.Named{{
+			Name:  "AppendBang",
+			Steps: []macro.Step{{Kind: macro.TextStep, TextKind: app.TextInsert, Text: "!"}},
+		}}
+		var err error
+		state.shortcuts, err = shortcuts.Load("", state.shortcutCatalog())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := state.shortcuts.Set("macro:AppendBang", shortcuts.Chord{Key: "F9"}); err != nil {
+			t.Fatal(err)
+		}
+		input := tentativeTextInput(t, state, 0)
+		sendComposition(t, input, text.CompositionUpdate, "X")
+		assertLiveComposition(t, doc)
+		result := state.dispatchShortcut(gfx.KeyEvent{
+			Target: editorID,
+			Key:    gfx.KeyF9,
+		})
+		if !result.Handled {
+			t.Fatal("saved macro shortcut was not handled")
+		}
+		if doc.Editor.String() != "ab!" {
+			t.Fatalf("saved macro shortcut used provisional preimage: %q", doc.Editor.String())
+		}
+		if doc.Editor.CompositionActive() || state.provisional.doc != nil {
+			t.Fatalf("saved macro shortcut retained live composition: active=%v provisional=%+v", doc.Editor.CompositionActive(), state.provisional)
+		}
+	})
 }
 
 func TestTextOwnerChangeCancelsPreviousComposition(t *testing.T) {

@@ -48,3 +48,7 @@ func TestNativeLinuxRequestsTentativeCompositionWithLegacyFallback(t *testing.T)
 		t.Fatalf("legacy fallback saved provisional text or left history: data=%q err=%v", data, err)
 	}
 }
+
+func TestNativeLinuxDriverCompositionMatrix(t *testing.T) {
+	verifyNativeTentativeCompositionMatrix(t, newNativeConfig)
+}

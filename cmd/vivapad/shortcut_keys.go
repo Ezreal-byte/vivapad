@@ -172,6 +172,7 @@ func (state *model) dispatchShortcut(event gfx.KeyEvent) gfx.EventResult {
 			} else if state.isReadOnly(doc) {
 				state.notice = "Read-only document"
 			} else {
+				state.cancelLiveComposition()
 				state.applyCodeCommand(doc, code)
 				state.recordMacro(doc, macro.Step{Kind: macro.CodeStep, Code: code})
 			}
@@ -201,6 +202,7 @@ func (state *model) dispatchShortcut(event gfx.KeyEvent) gfx.EventResult {
 			result.Focus = resultsPaneID
 		}
 	case "Incremental Search":
+		state.cancelLiveComposition()
 		state.cancelMacroForCommand()
 		state.openIncrementalSearch(state.incrementOpen && event.Target == incrementQueryID)
 	case "Find Next", "Find Previous":
@@ -239,6 +241,7 @@ func (state *model) runSavedShortcut(command string) bool {
 	if name, ok := strings.CutPrefix(command, "macro:"); ok {
 		for _, entry := range state.namedMacros {
 			if entry.Name == name {
+				state.cancelLiveComposition()
 				state.menuOpen = -1
 				state.playMacroSteps(entry.Steps, 1, false)
 				break

@@ -411,6 +411,7 @@ func (state *model) selectNumberedTab(index int, target gfx.ID) gfx.EventResult 
 	if index >= len(docs) {
 		return gfx.EventResult{Handled: true}
 	}
+	state.cancelLiveComposition()
 	state.activatePane(pane)
 	state.space.Select(state.documentIndex(docs[index]))
 	state.paneDocs[pane] = docs[index]
