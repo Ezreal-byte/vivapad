@@ -83,7 +83,7 @@ func newConfig(state *model) app.Config {
 			return gfx.EventResult{}
 		}
 		if isComparePreview(event.Target) {
-			if view := state.activeComparison(); view != nil && view.saved {
+			if view := state.activeComparison(); view != nil && (view.saved || view.clipboard) {
 				result := view.preview.Pointer(event)
 				state.syncCompareFrom(view, view.savedPane)
 				result.Handled = true
@@ -96,6 +96,12 @@ func newConfig(state *model) app.Config {
 		}
 		if event.Kind == gfx.PointerDown {
 			state.pointerCompositionAway(event.Target)
+		}
+		if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonSecondary &&
+			!state.editorCommandFocusBlocked() && state.statusPopup.kind.IsZero() {
+			if doc, pane, ok := state.tabByHitTarget(event.Target); ok {
+				return state.openTabContextMenu(event, doc, pane)
+			}
 		}
 		if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonSecondary &&
 			(event.Target == editorID || event.Target == rightEditorID) &&
@@ -687,7 +693,7 @@ func newConfig(state *model) app.Config {
 		if state.hexView != nil {
 			return state.hexKey(event, true)
 		}
-		if state.editorContext.state.IsOpen() {
+		if state.editorContext.state.IsOpen() || state.tabContext.state.IsOpen() {
 			return gfx.EventResult{Handled: true}
 		}
 		if result := state.dispatchPaletteShortcut(event); result.Handled {
@@ -818,6 +824,13 @@ func newConfig(state *model) app.Config {
 		if state.editorContext.state.IsOpen() {
 			if event.Key == gfx.KeyEscape && !event.Release {
 				state.editorContext.state = state.editorContext.state.Escape()
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: state.commandEditorFocusID()}
+			}
+			return gfx.EventResult{Handled: true}
+		}
+		if state.tabContext.state.IsOpen() {
+			if event.Key == gfx.KeyEscape && !event.Release {
+				state.tabContext.state = state.tabContext.state.Escape()
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: state.commandEditorFocusID()}
 			}
 			return gfx.EventResult{Handled: true}

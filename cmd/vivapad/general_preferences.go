@@ -257,6 +257,7 @@ var preferenceChinese = map[string]string{
 	// Tools sub-menus, compare and macro notices
 	"Compare Split Views":      "对比左右分栏",
 	"Compare with Saved":       "与已保存文件对比",
+	"Compare with Clipboard":   "与剪贴板对比",
 	"Next Difference":          "下一处差异",
 	"Previous Difference":      "上一处差异",
 	"Clear Compare":            "清除对比",

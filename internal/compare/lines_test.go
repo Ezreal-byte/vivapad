@@ -84,3 +84,26 @@ func TestDiffLinesReconstructsAndMinimizesSmallInputs(t *testing.T) {
 		}
 	}
 }
+
+func TestDiffLinesWithOptions(t *testing.T) {
+	if got := DiffLinesWithOptions("  a   b \n", "a b\n", Options{IgnoreWhitespace: true}).Hunks; len(got) != 0 {
+		t.Fatalf("IgnoreWhitespace still reported diff: %v", got)
+	}
+	if got := DiffLinesWithOptions("  a   b \r\n", "a b\n", Options{IgnoreWhitespace: true}).Hunks; len(got) == 0 {
+		t.Fatal("IgnoreWhitespace alone should preserve EOL diff")
+	}
+	if got := DiffLinesWithOptions("Hello World\n", "hello world\n", Options{IgnoreCase: true}).Hunks; len(got) != 0 {
+		t.Fatalf("IgnoreCase still reported diff: %v", got)
+	}
+	if got := DiffLinesWithOptions("alpha\r\nbeta", "alpha\nbeta\n", Options{IgnoreEOL: true}).Hunks; len(got) != 0 {
+		t.Fatalf("IgnoreEOL still reported diff: %v", got)
+	}
+	mixed := DiffLinesWithOptions("keep\n  FOO  BAR \r\ntail\n", "keep\nfoo bar\ntail\n", Options{IgnoreWhitespace: true, IgnoreCase: true, IgnoreEOL: true})
+	if len(mixed.Hunks) != 0 {
+		t.Fatalf("combined options reported unexpected diff: %v", mixed.Hunks)
+	}
+	changed := DiffLinesWithOptions("same\nOLD\nsame\n", "same\nnew\nsame\n", Options{IgnoreCase: true})
+	if !reflect.DeepEqual(changed.Hunks, []Hunk{{1, 2, 1, 2}}) {
+		t.Fatalf("changed hunks = %v, want [{1 2 1 2}]", changed.Hunks)
+	}
+}

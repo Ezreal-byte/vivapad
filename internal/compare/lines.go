@@ -10,6 +10,13 @@ type Hunk struct {
 	LeftStart, LeftEnd, RightStart, RightEnd int
 }
 
+// Options configures line-matching normalization during line diffing.
+type Options struct {
+	IgnoreWhitespace bool
+	IgnoreCase       bool
+	IgnoreEOL        bool
+}
+
 func (hunk Hunk) Range(side int) (start, end int) {
 	if side == 0 {
 		return hunk.LeftStart, hunk.LeftEnd
@@ -44,13 +51,57 @@ func (diff LineDiff) PeerLine(side, line int) int {
 }
 
 func DiffLines(left, right string) LineDiff {
+	return DiffLinesWithOptions(left, right, Options{})
+}
+
+// DiffLinesWithOptions computes a minimal line diff after applying the requested normalization options.
+func DiffLinesWithOptions(left, right string, options Options) LineDiff {
 	if left == right {
 		return LineDiff{}
 	}
+	leftLines := splitTextLines(left)
+	rightLines := splitTextLines(right)
+	if options.IgnoreWhitespace || options.IgnoreCase || options.IgnoreEOL {
+		leftLines = normalizeCompareLines(leftLines, options)
+		rightLines = normalizeCompareLines(rightLines, options)
+	}
 	result := LineDiff{}
 	work := 2_000_000
-	result.diff(splitTextLines(left), splitTextLines(right), 0, 0, &work, 0)
+	result.diff(leftLines, rightLines, 0, 0, &work, 0)
 	return result
+}
+
+func normalizeCompareLines(lines []string, options Options) []string {
+	out := make([]string, len(lines))
+	for i, line := range lines {
+		out[i] = normalizeCompareLine(line, options)
+	}
+	return out
+}
+
+func normalizeCompareLine(line string, options Options) string {
+	eol := ""
+	switch {
+	case strings.HasSuffix(line, "\r\n"):
+		eol = "\r\n"
+		line = line[:len(line)-2]
+	case strings.HasSuffix(line, "\n"):
+		eol = "\n"
+		line = line[:len(line)-1]
+	case strings.HasSuffix(line, "\r"):
+		eol = "\r"
+		line = line[:len(line)-1]
+	}
+	if options.IgnoreWhitespace {
+		line = strings.Join(strings.Fields(line), " ")
+	}
+	if options.IgnoreCase {
+		line = strings.ToLower(line)
+	}
+	if options.IgnoreEOL {
+		eol = ""
+	}
+	return line + eol
 }
 
 func splitTextLines(value string) []string {

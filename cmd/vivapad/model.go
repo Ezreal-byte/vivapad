@@ -278,6 +278,14 @@ var (
 	comparePrevID          = tree.ID(page, "compare-prev")
 	compareNextID          = tree.ID(page, "compare-next")
 	compareCloseID         = tree.ID(page, "compare-close")
+	compareSpaceID         = tree.ID(page, "compare-opt-space")
+	compareCaseID          = tree.ID(page, "compare-opt-case")
+	compareEOLID           = tree.ID(page, "compare-opt-eol")
+	compareApplyRightID    = tree.ID(page, "compare-apply-right")
+	compareApplyLeftID     = tree.ID(page, "compare-apply-left")
+	tabContextScope        = tree.ID(page, "tab-context-menu")
+	tabContextItems        = tree.Sub(page, tree.Name("tab-context-items"))
+	tabContextDismissID    = tree.ID(page, "tab-context-dismiss")
 	largeFollowResumeID    = tree.ID(page, "large-follow-resume")
 	editorID               = tree.ID(page, "editor")
 	scrollbarID            = tree.ID(page, "editor-scrollbar")
@@ -396,6 +404,7 @@ type model struct {
 	resultResizeStartH            float32
 	monitorPaused                 map[*document.Document]bool
 	editorContext                 editorContextMenu
+	tabContext                    tabContextMenu
 	toast                         toastState
 	styles                        preferences.Styles
 	editorStyle                   *editorStyleCache

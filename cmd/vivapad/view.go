@@ -320,6 +320,7 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 	state.paintCommandPalette(canvas, size)
 	state.paintToast(canvas, size, status)
 	state.paintEditorContextMenu(canvas, size)
+	state.paintTabContextMenu(canvas, size)
 	if state.resultFocusRequested {
 		if state.resultFocusArmed {
 			focus := resultsPaneID

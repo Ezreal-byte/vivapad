@@ -33,6 +33,7 @@ var paletteCommands = [...]struct{ command, english, chinese string }{
 	{batchConvertCommand, "Batch Convert Encoding / Line Endings", "批量转换编码与换行符"},
 	{compareSplitCommand, "Compare with Other View (Active Tabs)", "对比两个视图的活动标签页"},
 	{compareSavedCommand, "Compare with Saved File on Disk", "与磁盘上的已保存文件对比"},
+	{compareClipboardCommand, "Compare with Clipboard", "与剪贴板对比"},
 	{"Format JSON (2 Spaces)", "Format JSON (2 Spaces)", "格式化 JSON（2 个空格）"},
 	{"Format JSON (4 Spaces)", "Format JSON (4 Spaces)", "格式化 JSON（4 个空格）"},
 	{"Format XML", "Format XML", "格式化 XML"},

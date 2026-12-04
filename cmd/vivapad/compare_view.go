@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
@@ -14,16 +15,19 @@ import (
 )
 
 const (
-	compareMenu         = "Compare"
-	compareSplitCommand = "Compare Split Views"
-	compareSavedCommand = "Compare with Saved"
-	nextDiffCommand     = "Next Difference"
-	previousDiffCommand = "Previous Difference"
-	clearCompareCommand = "Clear Compare"
-	compareLineLimit    = 200_000
+	compareMenu             = "Compare"
+	compareSplitCommand     = "Compare Split Views"
+	compareSavedCommand     = "Compare with Saved"
+	compareClipboardCommand = "Compare with Clipboard"
+	nextDiffCommand         = "Next Difference"
+	previousDiffCommand     = "Previous Difference"
+	clearCompareCommand     = "Clear Compare"
+	compareLineLimit        = 200_000
 )
 
-var compareCommands = []string{compareSplitCommand, compareSavedCommand, nextDiffCommand, previousDiffCommand, clearCompareCommand}
+var compareCommands = []string{compareSplitCommand, compareSavedCommand, compareClipboardCommand, nextDiffCommand, previousDiffCommand, clearCompareCommand}
+
+var readCompareClipboard = app.ClipboardText
 
 var (
 	comparePreviewID = tree.ID(page, "compare-saved-preview")
@@ -36,11 +40,15 @@ type compareView struct {
 	values        [2]string
 	starts        [2][]int
 	result        compare.LineDiff
+	options       compare.Options
+	lastOptions   compare.Options
+	forceRefresh  bool
 	current       int
 	seen          [2]float32
 	positionDirty bool
 	reveal        bool
 	saved         bool
+	clipboard     bool
 	savedPane     int
 	wasSplit      bool
 	preview       components.CodeEditor
@@ -49,20 +57,25 @@ type compareView struct {
 	bars          [2][]components.CodeEditorGutterBar
 }
 
+func (view *compareView) isPreview() bool {
+	return view.saved || view.clipboard
+}
+
 func (state *model) compareCommand(command string) bool {
 	switch command {
-	case compareSplitCommand, compareSavedCommand:
+	case compareSplitCommand, compareSavedCommand, compareClipboardCommand:
 		if command == compareSplitCommand && !state.splitEnabled && len(state.space.Documents) >= 2 {
 			state.toggleSplit()
 		}
 		view := &compareView{current: -1, wasSplit: state.splitEnabled, positionDirty: true}
-		if command == compareSplitCommand {
+		switch command {
+		case compareSplitCommand:
 			if !state.splitEnabled || state.paneDocument(0) == state.paneDocument(1) {
 				state.notice = "Open two different documents in Split View to compare them"
 				return true
 			}
 			view.docs = [2]*document.Document{state.paneDocument(0), state.paneDocument(1)}
-		} else {
+		case compareSavedCommand:
 			doc := state.space.Current()
 			if doc.Path == "" {
 				state.notice = "Save this document before comparing it with disk"
@@ -80,6 +93,21 @@ func (state *model) compareCommand(command string) bool {
 			view.saved, view.savedPane = true, 1-state.activePane
 			view.docs[1-view.savedPane] = doc
 			view.values[view.savedPane] = saved.Text
+		case compareClipboardCommand:
+			doc := state.space.Current()
+			if !canCompareDocument(doc) {
+				state.notice = "Compare is unavailable for large documents"
+				return true
+			}
+			clipText, err := readCompareClipboard()
+			if err != nil {
+				state.notice = state.tr("Compare with Clipboard: ", "与剪贴板对比失败：") + err.Error()
+				return true
+			}
+			normalized := strings.ReplaceAll(strings.ReplaceAll(clipText, "\r\n", "\n"), "\r", "\n")
+			view.clipboard, view.savedPane = true, 1-state.activePane
+			view.docs[1-view.savedPane] = doc
+			view.values[view.savedPane] = normalized
 		}
 		if !view.refresh() {
 			state.notice = "Compare is unavailable for large documents"
@@ -136,9 +164,10 @@ func (state *model) activeComparison() *compareView {
 	if view == nil {
 		return nil
 	}
+	previewMode := view.isPreview()
 	if state.distractionFree || state.splitEnabled != view.wasSplit ||
-		view.saved && (state.activePane == view.savedPane || state.space.Current() != view.docs[1-view.savedPane]) ||
-		!view.saved && view.docs != [2]*document.Document{state.paneDocument(0), state.paneDocument(1)} {
+		previewMode && (state.activePane == view.savedPane || state.space.Current() != view.docs[1-view.savedPane]) ||
+		!previewMode && view.docs != [2]*document.Document{state.paneDocument(0), state.paneDocument(1)} {
 		state.clearComparison()
 		state.notice = "Comparison cleared"
 		return nil
@@ -159,7 +188,7 @@ func (view *compareView) refresh() bool {
 			values[side] = doc.Editor.String()
 		}
 	}
-	if view.starts[0] != nil && values == view.values {
+	if !view.forceRefresh && view.starts[0] != nil && values == view.values && view.options == view.lastOptions {
 		return true
 	}
 	for _, value := range values {
@@ -168,7 +197,8 @@ func (view *compareView) refresh() bool {
 		}
 	}
 	view.values = values
-	view.result = compare.DiffLines(values[0], values[1])
+	view.options, view.lastOptions, view.forceRefresh = view.options, view.options, false
+	view.result = compare.DiffLinesWithOptions(values[0], values[1], view.options)
 	for side, value := range values {
 		starts := append(view.starts[side][:0], 0)
 		for offset := 0; offset < len(value); offset++ {
@@ -178,7 +208,10 @@ func (view *compareView) refresh() bool {
 		}
 		view.starts[side] = starts
 	}
-	view.current, view.palette, view.positionDirty, view.reveal = -1, nil, true, false
+	if view.current >= len(view.result.Hunks) {
+		view.current = len(view.result.Hunks) - 1
+	}
+	view.palette, view.positionDirty, view.reveal = nil, true, false
 	return true
 }
 
@@ -311,7 +344,7 @@ func (view *compareView) style(palette *themePalette) {
 			layers[index].Color.Alpha = 0.16
 		}
 		inlineSide := side
-		if view.saved && view.savedPane == 1 {
+		if view.isPreview() && view.savedPane == 1 {
 			inlineSide = 1 - side
 		}
 		layers[len(palette.diff)].Color = palette.diff[inlineSide]
@@ -322,7 +355,7 @@ func (view *compareView) style(palette *themePalette) {
 			peerStart, peerEnd := hunk.Range(1 - side)
 			for line := start; line < end; line++ {
 				kind := side
-				if view.saved && view.savedPane == 1 {
+				if view.isPreview() && view.savedPane == 1 {
 					kind = 1 - side
 				}
 				peerLine := -1
@@ -375,54 +408,110 @@ func (state *model) paintComparison(canvas *gfx.Canvas, bounds gfx.Rect, view *c
 	badgeText := state.tr("Identical", "完全一致")
 	if count > 0 {
 		if view.current >= 0 {
-			badgeText = fmt.Sprintf(state.tr("Diff %d / %d", "差异 %d / %d"), view.current+1, count)
+			h := view.result.Hunks[view.current]
+			dl := h.LeftEnd - h.LeftStart
+			dr := h.RightEnd - h.RightStart
+			if dl != dr {
+				badgeText = fmt.Sprintf(state.tr("Diff %d/%d (-%d/+%d)", "差异 %d/%d (-%d/+%d)"), view.current+1, count, dl, dr)
+			} else {
+				badgeText = fmt.Sprintf(state.tr("Diff %d / %d", "差异 %d / %d"), view.current+1, count)
+			}
 		} else {
 			badgeText = fmt.Sprintf(state.tr("%d diffs", "%d 处差异"), count)
 		}
 	}
 	rightX := bar.X + bar.Width - 10
-	closeBtn := gfx.Rect{X: rightX - 72, Y: bar.Y + 4, Width: 72, Height: 24}
-	nextBtn := gfx.Rect{X: closeBtn.X - 64, Y: bar.Y + 4, Width: 58, Height: 24}
-	prevBtn := gfx.Rect{X: nextBtn.X - 64, Y: bar.Y + 4, Width: 58, Height: 24}
-	badgeW := canvas.TextWidth(badgeText, 11) + 16
-	badgeRect := gfx.Rect{X: prevBtn.X - badgeW - 8, Y: bar.Y + 5, Width: badgeW, Height: 22}
-	diffAction := func(id gfx.ID, rect gfx.Rect, label string, disabled bool) bool {
+	closeBtn := gfx.Rect{X: rightX - 68, Y: bar.Y + 4, Width: 68, Height: 24}
+	nextBtn := gfx.Rect{X: closeBtn.X - 60, Y: bar.Y + 4, Width: 56, Height: 24}
+	prevBtn := gfx.Rect{X: nextBtn.X - 60, Y: bar.Y + 4, Width: 56, Height: 24}
+	applyRightBtn := gfx.Rect{X: prevBtn.X - 32, Y: bar.Y + 4, Width: 28, Height: 24}
+	applyLeftBtn := gfx.Rect{X: applyRightBtn.X - 32, Y: bar.Y + 4, Width: 28, Height: 24}
+	cursorX := applyLeftBtn.X
+	diffAction := func(id gfx.ID, rect gfx.Rect, label string, active, disabled bool) bool {
 		bg, fg := palette.toolbar, palette.text
+		border := palette.border
 		if disabled {
 			fg = palette.muted
+		} else if active {
+			bg = palette.accent
+			bg.Alpha = 0.16
+			fg = palette.accent
+			border = palette.accent
 		} else if canvas.Hovered() == id {
 			bg = palette.hover
 		}
-		canvas.RoundedBorder(rect, 5, 1, palette.border, bg)
+		canvas.RoundedBorder(rect, 5, 1, border, bg)
 		canvas.LabelCenter(canvas.FitLine(label, 11, gfx.WeightRegular, rect.Width-6), rect, gfx.TextStyle{Size: 11, Color: fg})
 		canvas.HitWithOptions(id, rect, label, gfx.HitOptions{Role: gfx.RoleButton, Disabled: disabled})
 		return !disabled && canvas.Clicked(id)
 	}
-	if badgeRect.X > bar.X+80 {
+	if bar.Width >= 560 {
+		eolBtn := gfx.Rect{X: cursorX - 42, Y: bar.Y + 4, Width: 36, Height: 24}
+		caseBtn := gfx.Rect{X: eolBtn.X - 44, Y: bar.Y + 4, Width: 40, Height: 24}
+		spaceBtn := gfx.Rect{X: caseBtn.X - 48, Y: bar.Y + 4, Width: 44, Height: 24}
+		if diffAction(compareSpaceID, spaceBtn, state.tr("Space", "空白"), view.options.IgnoreWhitespace, false) {
+			view.options.IgnoreWhitespace = !view.options.IgnoreWhitespace
+			view.forceRefresh = true
+			view.refresh()
+			state.notice = view.status()
+		}
+		if diffAction(compareCaseID, caseBtn, state.tr("Case", "大小写"), view.options.IgnoreCase, false) {
+			view.options.IgnoreCase = !view.options.IgnoreCase
+			view.forceRefresh = true
+			view.refresh()
+			state.notice = view.status()
+		}
+		if diffAction(compareEOLID, eolBtn, state.tr("EOL", "换行"), view.options.IgnoreEOL, false) {
+			view.options.IgnoreEOL = !view.options.IgnoreEOL
+			view.forceRefresh = true
+			view.refresh()
+			state.notice = view.status()
+		}
+		cursorX = spaceBtn.X
+	}
+	badgeW := canvas.TextWidth(badgeText, 11) + 14
+	badgeRect := gfx.Rect{X: cursorX - badgeW - 8, Y: bar.Y + 5, Width: badgeW, Height: 22}
+	if badgeRect.X > bar.X+70 {
 		canvas.RoundedBorder(badgeRect, 4, 1, palette.chromeLine, palette.popup)
 		canvas.LabelCenter(badgeText, badgeRect, gfx.TextStyle{Size: 11, Color: palette.accent})
 	}
-	if diffAction(comparePrevID, prevBtn, state.tr("↑ Prev", "↑ 上一处"), count == 0) {
+	canApplyRight := view.current >= 0 && count > 0 && view.docs[1] != nil && !state.isReadOnly(view.docs[1])
+	canApplyLeft := view.current >= 0 && count > 0 && view.docs[0] != nil && !state.isReadOnly(view.docs[0])
+	if diffAction(compareApplyLeftID, applyLeftBtn, "←", false, !canApplyLeft) {
+		state.applyCurrentCompareHunk(view, 1, 0)
+	}
+	if diffAction(compareApplyRightID, applyRightBtn, "→", false, !canApplyRight) {
+		state.applyCurrentCompareHunk(view, 0, 1)
+	}
+	if diffAction(comparePrevID, prevBtn, state.tr("↑ Prev", "↑ 上一处"), false, count == 0) {
 		state.command(previousDiffCommand)
 	}
-	if diffAction(compareNextID, nextBtn, state.tr("↓ Next", "↓ 下一处"), count == 0) {
+	if diffAction(compareNextID, nextBtn, state.tr("↓ Next", "↓ 下一处"), false, count == 0) {
 		state.command(nextDiffCommand)
 	}
-	if diffAction(compareCloseID, closeBtn, state.tr("Exit ×", "退出 ×"), false) {
+	if diffAction(compareCloseID, closeBtn, state.tr("Exit ×", "退出 ×"), false, false) {
 		state.command(clearCompareCommand)
 		return
+	}
+	previewSuffix := state.tr(" (Saved)", "（已保存）")
+	previewHeaderSuffix := state.tr(" (Saved, Read-Only)", "（已保存，只读）")
+	previewLabel := state.tr("Saved version (Read-Only)", "已保存版本（只读）")
+	if view.clipboard {
+		previewSuffix = state.tr(" (Clipboard)", "（剪贴板）")
+		previewHeaderSuffix = state.tr(" (Clipboard, Read-Only)", "（剪贴板，只读）")
+		previewLabel = state.tr("Clipboard snapshot (Read-Only)", "剪贴板快照（只读）")
 	}
 	leftLabel := ""
 	if view.docs[0] != nil {
 		leftLabel = view.docs[0].Name
 	} else if view.docs[1] != nil {
-		leftLabel = view.docs[1].Name + state.tr(" (Saved)", "（已保存）")
+		leftLabel = view.docs[1].Name + previewSuffix
 	}
 	rightLabel := ""
 	if view.docs[1] != nil {
 		rightLabel = view.docs[1].Name
 	} else if view.docs[0] != nil {
-		rightLabel = view.docs[0].Name + state.tr(" (Saved)", "（已保存）")
+		rightLabel = view.docs[0].Name + previewSuffix
 	}
 	title := canvas.FitLine(leftLabel+"  ⇄  "+rightLabel, 11, gfx.WeightSemibold, max(40, badgeRect.X-bar.X-18))
 	canvas.Label(title, gfx.Rect{X: bar.X + 10, Y: bar.Y, Width: max(40, badgeRect.X-bar.X-18), Height: bar.Height}, gfx.TextStyle{Size: 11, Weight: gfx.WeightSemibold, Color: palette.text})
@@ -431,7 +520,7 @@ func (state *model) paintComparison(canvas *gfx.Canvas, bounds gfx.Rect, view *c
 	divider := gfx.Rect{X: bounds.X + position, Y: bounds.Y, Width: 8, Height: bounds.Height}
 	canvas.Fill(divider, palette.tabs)
 	canvas.Fill(gfx.Rect{X: divider.X + 3, Y: divider.Y, Width: 1, Height: divider.Height}, palette.chromeLine)
-	if state.splitEnabled && !view.saved {
+	if state.splitEnabled && !view.isPreview() {
 		canvas.HitWithOptions(splitterID, divider, state.tr("Resize editor views", "调整左右分栏宽度"), gfx.HitOptions{Role: gfx.RoleSlider, Cursor: gfx.PointerCursorResizeHorizontal})
 	}
 	left := gfx.Rect{X: bounds.X, Y: bounds.Y, Width: position, Height: bounds.Height}
@@ -440,11 +529,11 @@ func (state *model) paintComparison(canvas *gfx.Canvas, bounds gfx.Rect, view *c
 		var label string
 		if doc := view.docs[side]; doc != nil {
 			label = doc.Name
-			if view.saved {
+			if view.isPreview() {
 				label += state.tr(" (Current)", "（当前）")
 			}
 		} else {
-			label = view.docs[1-side].Name + state.tr(" (Saved, Read-Only)", "（已保存，只读）")
+			label = view.docs[1-side].Name + previewHeaderSuffix
 		}
 		header := gfx.Rect{X: pane.X, Y: pane.Y, Width: pane.Width, Height: 23}
 		canvas.Border(header, 1, palette.border, palette.tabs)
@@ -454,7 +543,7 @@ func (state *model) paintComparison(canvas *gfx.Canvas, bounds gfx.Rect, view *c
 			state.paintPane(canvas, pane, side, doc)
 		} else {
 			theme := state.editorTheme()
-			snapshot := components.CodeEditorSnapshot{ID: comparePreviewID, Label: state.tr("Saved version (Read-Only)", "已保存版本（只读）"), ReadOnly: true,
+			snapshot := components.CodeEditorSnapshot{ID: comparePreviewID, Label: previewLabel, ReadOnly: true,
 				Value: view.values[side], FontSize: float32(state.paneFontSize(1 - side)), TabWidth: state.tabWidth,
 				LineNumbers: state.showLineNumbers, Wrap: state.wrap, ScrollbarID: compareScrollID, HorizontalScrollbarID: compareHorizID}
 			view.decorate(&snapshot, side, palette)
@@ -462,16 +551,70 @@ func (state *model) paintComparison(canvas *gfx.Canvas, bounds gfx.Rect, view *c
 		}
 	}
 	state.syncCompareAfterPaint(view)
-	if !view.saved {
+	if !view.isPreview() {
 		state.syncScrollAfterPaint()
 	}
 }
 
 func (state *model) compareEditor(view *compareView, side int) *components.CodeEditor {
-	if view.saved && side == view.savedPane {
+	if view.isPreview() && side == view.savedPane {
 		return &view.preview
 	}
 	return state.codeEditorForPane(side)
+}
+
+func (state *model) applyCurrentCompareHunk(view *compareView, fromSide, toSide int) {
+	if view == nil || view.current < 0 || view.current >= len(view.result.Hunks) {
+		return
+	}
+	target := view.docs[toSide]
+	if target == nil || state.isReadOnly(target) {
+		return
+	}
+	hunk := view.result.Hunks[view.current]
+	fromStart, fromEnd := hunk.Range(fromSide)
+	toStart, toEnd := hunk.Range(toSide)
+	s0, s1 := view.offset(fromSide, fromStart), view.offset(fromSide, fromEnd)
+	t0, t1 := view.offset(toSide, toStart), view.offset(toSide, toEnd)
+	s0 = min(max(0, s0), len(view.values[fromSide]))
+	s1 = min(max(s0, s1), len(view.values[fromSide]))
+	t0 = min(max(0, t0), len(view.values[toSide]))
+	t1 = min(max(t0, t1), len(view.values[toSide]))
+	insertText := view.values[fromSide][s0:s1]
+	if insertText != "" && !strings.HasSuffix(insertText, "\n") && t1 < len(view.values[toSide]) {
+		insertText += "\n"
+	}
+	if _, err := applyToolReplacement(target, "Apply Diff Hunk", target.Editor.String(), t0, t1, insertText); err != nil {
+		state.notice = err.Error()
+		return
+	}
+	view.forceRefresh = true
+	view.refresh()
+	state.notice = state.tr("Applied difference to target document", "已将差异片段应用到目标文档")
+}
+
+func (state *model) compareWithTab(doc *document.Document) {
+	active := state.space.Current()
+	if doc == nil || active == nil || doc == active {
+		state.notice = state.tr("Select a different tab to compare with the active tab", "请选择另一个标签页与当前标签页进行对比")
+		return
+	}
+	if !canCompareDocument(doc) || !canCompareDocument(active) {
+		state.notice = "Compare is unavailable for large documents"
+		return
+	}
+	if !state.splitEnabled {
+		state.toggleSplit()
+	}
+	state.paneDocs[0] = doc
+	state.paneDocs[1] = active
+	state.paneTabAnchor = [2]*document.Document{doc, active}
+	state.paneTabScratch = [2][]*document.Document{}
+	state.activePane = 1
+	if idx := state.documentIndex(active); idx >= 0 {
+		state.space.Select(idx)
+	}
+	state.command(compareSplitCommand)
 }
 
 func (state *model) syncCompareFrom(view *compareView, side int) {
