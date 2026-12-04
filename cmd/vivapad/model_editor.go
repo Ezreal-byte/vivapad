@@ -25,7 +25,23 @@ func (state *model) languageFor(doc *document.Document) string {
 			return definition.Mode()
 		}
 	}
-	return extension
+	if extension != "" {
+		return extension
+	}
+	if state.autoDetectLanguage && doc.Path == "" && !doc.Lightweight() && doc.LargeFile() == nil && doc.Editor != nil {
+		value := doc.Editor.String()
+		sigLen, sigHash := contentSignature(value)
+		if entry, ok := state.detectedLangs[doc]; ok && entry.length == sigLen && entry.hash == sigHash {
+			return entry.mode
+		}
+		if state.detectedLangs == nil {
+			state.detectedLangs = make(map[*document.Document]detectedLangEntry)
+		}
+		mode := syntax.DetectContentLanguage(value)
+		state.detectedLangs[doc] = detectedLangEntry{length: sigLen, hash: sigHash, mode: mode}
+		return mode
+	}
+	return ""
 }
 
 func (state *model) configureCode(doc *document.Document) {

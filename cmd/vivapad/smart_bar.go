@@ -1,0 +1,458 @@
+package main
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"hash/fnv"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+	"vivapad/internal/document"
+	"vivapad/internal/texttools"
+)
+
+type detectedLangEntry struct {
+	length int
+	hash   uint64
+	mode   string
+}
+
+type gbkProbeEntry struct {
+	length   int
+	hash     uint64
+	possible bool
+}
+
+func contentSignature(s string) (int, uint64) {
+	h := fnv.New64a()
+	if len(s) <= 4096 {
+		_, _ = h.Write([]byte(s))
+	} else {
+		_, _ = h.Write([]byte(s[:4096]))
+		_, _ = h.Write([]byte(s[len(s)-256:]))
+	}
+	return len(s), h.Sum64()
+}
+
+var (
+	smartPillAction1ID = tree.ID(page, "smart-pill-action-1")
+	smartPillAction2ID = tree.ID(page, "smart-pill-action-2")
+	smartPillCloseID   = tree.ID(page, "smart-pill-close")
+	smartDecodeCopyID  = tree.ID(page, "smart-decode-copy")
+	smartDecodeReplID  = tree.ID(page, "smart-decode-replace")
+	smartDecodeCloseID = tree.ID(page, "smart-decode-close")
+)
+
+type smartPillSpec struct {
+	kind  string
+	badge string
+	act1  string
+	cmd1  func(state *model, doc *document.Document)
+	act2  string
+	cmd2  func(state *model, doc *document.Document)
+}
+
+type selectionDecodeSpec struct {
+	kind     string
+	title    string
+	preview  string
+	decoded  string
+	hasColor bool
+	swatch   gfx.Color
+}
+
+func (state *model) paintSmartOverlays(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc *document.Document, value string) {
+	if doc == nil || pane != state.activePane || bounds.Width < 460 || bounds.Height < 180 {
+		return
+	}
+	if state.distractionFree || state.postIt.active || state.comparison != nil || state.searchOpen || state.goToOpen || state.incrementOpen || state.editorCommandFocusBlocked() || state.commandPalette != nil || state.editorContext.state.IsOpen() {
+		return
+	}
+	if spec, ok := state.detectSmartPill(doc, value); ok {
+		state.paintContextualPill(canvas, bounds, doc, spec)
+	}
+	if doc.LargeFile() == nil && !doc.Lightweight() && doc.Editor != nil {
+		if spec, ok := state.detectSelectionDecode(doc, value); ok {
+			state.paintDecodePopover(canvas, bounds, doc, spec)
+		}
+	}
+}
+
+func (state *model) detectSmartPill(doc *document.Document, value string) (smartPillSpec, bool) {
+	dismissed := ""
+	if state.dismissedSmartPill != nil {
+		dismissed = state.dismissedSmartPill[doc]
+	}
+	// 1. Possible GBK encoding on clean disk file containing UTF-8 replacement rune.
+	if !doc.Dirty() && doc.Path != "" && !doc.Lightweight() && doc.LargeFile() == nil &&
+		doc.Encoding() == document.UTF8 && strings.ContainsRune(value, '\ufffd') {
+		if dismissed != "possible-gbk" && state.probeDocumentGBK(doc) {
+			return smartPillSpec{
+				kind:  "possible-gbk",
+				badge: state.tr("Possible GBK encoding", "疑似 GBK 编码"),
+				act1:  state.tr("Reopen GBK", "以 GBK 重开"),
+				cmd1:  func(s *model, d *document.Document) { s.reopenDocAsGB18030(d) },
+			}, true
+		}
+	}
+	// 2. Minified single-line JSON (>= 80 bytes).
+	lang := state.languageFor(doc)
+	if (lang == ".json" || lang == ".json5") && !doc.Lightweight() && doc.LargeFile() == nil {
+		trimmed := strings.TrimSpace(value)
+		if len(trimmed) >= 80 && !strings.Contains(trimmed, "\n") && (trimmed[0] == '{' || trimmed[0] == '[') && json.Valid([]byte(trimmed)) {
+			if dismissed != "minified-json" {
+				return smartPillSpec{
+					kind:  "minified-json",
+					badge: state.tr("Minified JSON", "检测到压缩 JSON"),
+					act1:  state.tr("Format", "格式化"),
+					cmd1:  func(s *model, _ *document.Document) { s.command("Format JSON (2 Spaces)") },
+					act2:  state.tr("To YAML", "转 YAML"),
+					cmd2:  func(s *model, _ *document.Document) { s.command("JSON to YAML") },
+				}, true
+			}
+		}
+	}
+	// 3. Log file workbench entry.
+	if state.isLogDocument(doc) && !state.logFilterVisible() {
+		if dismissed != "log" {
+			return smartPillSpec{
+				kind:  "log",
+				badge: state.tr("Log file", "日志文件"),
+				act1:  state.tr("Filter Lines", "筛选日志"),
+				cmd1:  func(s *model, _ *document.Document) { s.command(filterLinesCommand) },
+				act2:  state.tr("Tail", "追踪末尾"),
+				cmd2:  func(s *model, _ *document.Document) { s.command("Monitoring (tail -f)") },
+			}, true
+		}
+	}
+	// 4. Markdown preview shortcut.
+	if (lang == ".md" || lang == ".markdown") && !state.markdownPreviewOpen && !doc.Lightweight() && doc.LargeFile() == nil {
+		if dismissed != "markdown" {
+			return smartPillSpec{
+				kind:  "markdown",
+				badge: "Markdown",
+				act1:  state.tr("Preview", "实时预览"),
+				cmd1:  func(s *model, _ *document.Document) { s.markdownPreviewOpen = true },
+			}, true
+		}
+	}
+	return smartPillSpec{}, false
+}
+
+func (state *model) probeDocumentGBK(doc *document.Document) bool {
+	if doc == nil || doc.Path == "" || doc.Editor == nil {
+		return false
+	}
+	sigLen, sigHash := contentSignature(doc.Editor.String())
+	if entry, ok := state.gbkProbeCache[doc]; ok && entry.length == sigLen && entry.hash == sigHash {
+		return entry.possible
+	}
+	if state.gbkProbeCache == nil {
+		state.gbkProbeCache = make(map[*document.Document]gbkProbeEntry)
+	}
+	possible := false
+	if res, err := document.ReadSearchSource(doc.Path, document.GB18030, document.LightweightThreshold-1); err == nil {
+		possible = res.Text != "" && !strings.ContainsRune(res.Text, '\ufffd')
+	}
+	state.gbkProbeCache[doc] = gbkProbeEntry{length: sigLen, hash: sigHash, possible: possible}
+	return possible
+}
+
+func (state *model) reopenDocAsGB18030(doc *document.Document) {
+	if doc == nil || doc.Path == "" {
+		return
+	}
+	target := doc.Path
+	idx := state.documentIndex(doc)
+	if idx >= 0 && !doc.Dirty() {
+		_ = state.space.Close(idx, false)
+	}
+	if err := state.space.OpenWithEncoding(target, document.GB18030); err != nil {
+		state.notice = err.Error()
+		return
+	}
+	opened := state.space.Current()
+	state.activateOpenedDocument(opened)
+	state.requestEditorCommandFocus()
+}
+
+func (state *model) paintContextualPill(canvas *gfx.Canvas, bounds gfx.Rect, doc *document.Document, spec smartPillSpec) {
+	palette := state.palette()
+	padR := float32(22)
+	const h = float32(28)
+	const font = float32(11)
+	badgeW := canvas.TextWidthWeight(spec.badge, font, gfx.WeightMedium) + 12
+	btn1W := canvas.TextWidthWeight(spec.act1, font, gfx.WeightSemibold) + 14
+	btn2W := float32(0)
+	if spec.act2 != "" {
+		btn2W = canvas.TextWidthWeight(spec.act2, font, gfx.WeightRegular) + 14 + 4
+	}
+	closeW := float32(20)
+	totalW := min(bounds.Width-36, 8+badgeW+btn1W+btn2W+closeW+8)
+	pill := gfx.Rect{X: bounds.X + bounds.Width - padR - totalW, Y: bounds.Y + 10, Width: totalW, Height: h}
+	canvas.PushLayer(2)
+	defer canvas.PopLayer()
+	canvas.Elevate(pill, 14, gfx.ShadowSM)
+	canvas.RoundedBorder(pill, 14, 1, palette.border, palette.popup)
+
+	curX := pill.X + 10
+	smallLabel(canvas, spec.badge, gfx.Rect{X: curX, Y: pill.Y, Width: badgeW, Height: h}, palette.muted, font)
+	curX += badgeW
+
+	btn1 := gfx.Rect{X: curX, Y: pill.Y + 4, Width: btn1W, Height: 20}
+	b1Fill := palette.accent
+	if canvas.Hovered() == smartPillAction1ID {
+		b1Fill.Alpha = 0.85
+	}
+	canvas.Rounded(btn1, 10, b1Fill)
+	canvas.LabelCenter(spec.act1, btn1, gfx.TextStyle{Size: 10.5, Weight: gfx.WeightSemibold, Color: gfx.RGB24(0xffffff)})
+	canvas.HitWithOptions(smartPillAction1ID, btn1, spec.act1, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+	if canvas.Clicked(smartPillAction1ID) && spec.cmd1 != nil {
+		spec.cmd1(state, doc)
+		state.invalidator.Invalidate()
+	}
+	curX += btn1W + 4
+
+	if spec.act2 != "" {
+		w2 := btn2W - 4
+		btn2 := gfx.Rect{X: curX, Y: pill.Y + 4, Width: w2, Height: 20}
+		fill := palette.toolbar
+		if canvas.Hovered() == smartPillAction2ID {
+			fill = palette.hover
+		}
+		canvas.RoundedBorder(btn2, 10, 1, palette.border, fill)
+		canvas.LabelCenter(spec.act2, btn2, gfx.TextStyle{Size: 10.5, Color: palette.text})
+		canvas.HitWithOptions(smartPillAction2ID, btn2, spec.act2, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+		if canvas.Clicked(smartPillAction2ID) && spec.cmd2 != nil {
+			spec.cmd2(state, doc)
+			state.invalidator.Invalidate()
+		}
+	}
+
+	closeRect := gfx.Rect{X: pill.X + pill.Width - closeW - 4, Y: pill.Y + 4, Width: 20, Height: 20}
+	if canvas.Hovered() == smartPillCloseID {
+		canvas.Rounded(closeRect, 10, palette.hover)
+	}
+	canvas.DrawIcon(closeIcon, closeRect.Inset(gfx.All(5)), palette.muted)
+	if hitButton(canvas, smartPillCloseID, closeRect, state.tr("Dismiss suggestion", "忽略提示")) {
+		if state.dismissedSmartPill == nil {
+			state.dismissedSmartPill = make(map[*document.Document]string)
+		}
+		state.dismissedSmartPill[doc] = spec.kind
+	}
+}
+
+func (state *model) detectSelectionDecode(doc *document.Document, value string) (selectionDecodeSpec, bool) {
+	if doc == nil || doc.Editor == nil || doc.Editor.SelectionCount() != 1 {
+		return selectionDecodeSpec{}, false
+	}
+	sel := doc.Editor.Selection()
+	if sel.Start == sel.End {
+		return selectionDecodeSpec{}, false
+	}
+	start, end := doc.Editor.ByteOffset(sel.Start), doc.Editor.ByteOffset(sel.End)
+	if start < 0 || end > len(value) || end-start > 512 {
+		return selectionDecodeSpec{}, false
+	}
+	raw := strings.TrimSpace(value[start:end])
+	if raw == "" || strings.ContainsAny(raw, "\r\n") || raw == state.dismissedDecodeText {
+		return selectionDecodeSpec{}, false
+	}
+	if swatch, hexLabel, rgbLabel, ok := parseHexColorSwatch(raw); ok {
+		return selectionDecodeSpec{
+			kind:     "color",
+			title:    state.tr("Color", "颜色预览"),
+			preview:  hexLabel + " · " + rgbLabel,
+			decoded:  rgbLabel,
+			hasColor: true,
+			swatch:   swatch,
+		}, true
+	}
+	if ts, ok := parseUnixTimestampString(raw); ok {
+		formatted := ts.In(time.Local).Format("2006-01-02 15:04:05")
+		return selectionDecodeSpec{
+			kind:    "timestamp",
+			title:   state.tr("Timestamp", "时间戳"),
+			preview: formatted,
+			decoded: formatted,
+		}, true
+	}
+	if decodedJWT, err := texttools.DecodeJWT(raw); err == nil {
+		compact := strings.ReplaceAll(decodedJWT, "\n", " ")
+		return selectionDecodeSpec{
+			kind:    "jwt",
+			title:   "JWT",
+			preview: compact,
+			decoded: decodedJWT,
+		}, true
+	}
+	if strings.Count(raw, "%") >= 2 {
+		if unescaped, err := url.QueryUnescape(raw); err == nil && unescaped != raw && isPrintableDecodedText(unescaped) {
+			return selectionDecodeSpec{
+				kind:    "url",
+				title:   "URL",
+				preview: unescaped,
+				decoded: unescaped,
+			}, true
+		}
+	}
+	if len(raw) >= 8 && len(raw)%4 == 0 {
+		for _, dec := range []*base64.Encoding{base64.StdEncoding, base64.URLEncoding} {
+			if decodedBytes, err := dec.DecodeString(raw); err == nil && len(decodedBytes) > 0 && utf8.Valid(decodedBytes) {
+				textVal := string(decodedBytes)
+				if textVal != raw && isPrintableDecodedText(textVal) {
+					return selectionDecodeSpec{
+						kind:    "base64",
+						title:   "Base64",
+						preview: strings.ReplaceAll(textVal, "\n", " "),
+						decoded: textVal,
+					}, true
+				}
+			}
+		}
+	}
+	return selectionDecodeSpec{}, false
+}
+
+func parseHexColorSwatch(raw string) (gfx.Color, string, string, bool) {
+	if !strings.HasPrefix(raw, "#") {
+		return gfx.Color{}, "", "", false
+	}
+	hex := raw[1:]
+	if len(hex) == 3 {
+		hex = string([]byte{hex[0], hex[0], hex[1], hex[1], hex[2], hex[2]})
+	}
+	if len(hex) != 6 {
+		return gfx.Color{}, "", "", false
+	}
+	v, err := strconv.ParseUint(hex, 16, 32)
+	if err != nil {
+		return gfx.Color{}, "", "", false
+	}
+	r, g, b := uint8(v>>16), uint8(v>>8), uint8(v)
+	rgb := fmt.Sprintf("rgb(%d, %d, %d)", r, g, b)
+	return gfx.RGB24(uint32(v)), "#" + strings.ToUpper(hex), rgb, true
+}
+
+func parseUnixTimestampString(raw string) (time.Time, bool) {
+	if len(raw) != 10 && len(raw) != 13 {
+		return time.Time{}, false
+	}
+	val, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return time.Time{}, false
+	}
+	if len(raw) == 10 {
+		if val < 946684800 || val > 4102444800 {
+			return time.Time{}, false
+		}
+		return time.Unix(val, 0), true
+	}
+	if val < 946684800_000 || val > 4102444800_000 {
+		return time.Time{}, false
+	}
+	return time.UnixMilli(val), true
+}
+
+func isPrintableDecodedText(s string) bool {
+	if s == "" {
+		return false
+	}
+	printable := 0
+	for _, r := range s {
+		if r == '\ufffd' {
+			return false
+		}
+		if r == '\t' || r == '\n' || r == '\r' || unicode.IsPrint(r) {
+			printable++
+			continue
+		}
+		return false
+	}
+	return printable > 0
+}
+
+func (state *model) paintDecodePopover(canvas *gfx.Canvas, bounds gfx.Rect, doc *document.Document, spec selectionDecodeSpec) {
+	palette := state.palette()
+	width := min(float32(340), bounds.Width-40)
+	height := float32(60)
+	card := gfx.Rect{
+		X:      bounds.X + bounds.Width - width - 22,
+		Y:      bounds.Y + bounds.Height - height - 20,
+		Width:  width,
+		Height: height,
+	}
+	canvas.PushLayer(2)
+	defer canvas.PopLayer()
+	canvas.Elevate(card, 10, gfx.ShadowMD)
+	canvas.RoundedBorder(card, 10, 1, palette.border, palette.popup)
+
+	titleY := card.Y + 7
+	leftX := card.X + 12
+	if spec.hasColor {
+		canvas.RoundedBorder(gfx.Rect{X: leftX, Y: titleY + 1, Width: 14, Height: 14}, 3, 1, palette.border, spec.swatch)
+		leftX += 20
+	}
+	smallLabel(canvas, spec.title, gfx.Rect{X: leftX, Y: titleY, Width: 90, Height: 16}, palette.accent, 11)
+
+	copyLabel := state.tr("Copy", "复制")
+	replLabel := state.tr("Replace", "替换")
+	copyW := max(44, canvas.TextWidth(copyLabel, 10.5)+14)
+	replW := max(44, canvas.TextWidth(replLabel, 10.5)+14)
+	closeBtn := gfx.Rect{X: card.X + card.Width - 24, Y: card.Y + 6, Width: 18, Height: 18}
+	replBtn := gfx.Rect{X: closeBtn.X - replW - 4, Y: card.Y + 5, Width: replW, Height: 20}
+	copyBtn := gfx.Rect{X: replBtn.X - copyW - 4, Y: card.Y + 5, Width: copyW, Height: 20}
+
+	paintMiniBtn := func(id gfx.ID, rect gfx.Rect, label string, disabled bool) bool {
+		fill, ink := palette.toolbar, palette.text
+		if disabled {
+			ink = palette.muted
+		} else if canvas.Hovered() == id {
+			fill = palette.hover
+		}
+		canvas.RoundedBorder(rect, 5, 1, palette.border, fill)
+		canvas.LabelCenter(label, rect, gfx.TextStyle{Size: 10.5, Color: ink})
+		canvas.HitWithOptions(id, rect, label, gfx.HitOptions{Role: gfx.RoleButton, Disabled: disabled, SkipFocus: true})
+		return !disabled && canvas.Clicked(id)
+	}
+	if paintMiniBtn(smartDecodeCopyID, copyBtn, copyLabel, false) {
+		if err := app.SetClipboardText(spec.decoded); err == nil {
+			state.notice = state.tr("Decoded value copied", "已复制解码结果")
+		}
+	}
+	if paintMiniBtn(smartDecodeReplID, replBtn, replLabel, state.isReadOnly(doc)) {
+		sel := doc.Editor.Selection()
+		value := doc.Editor.String()
+		start, end := doc.Editor.ByteOffset(sel.Start), doc.Editor.ByteOffset(sel.End)
+		if start >= 0 && end <= len(value) && start < end {
+			if _, err := applyToolReplacement(doc, "Decode Selection", value, start, end, spec.decoded); err != nil {
+				state.notice = err.Error()
+			} else {
+				state.notice = state.tr("Replaced selection with decoded text", "已替换为解码结果")
+			}
+		}
+		state.requestEditorCommandFocus()
+	}
+	if canvas.Hovered() == smartDecodeCloseID {
+		canvas.Rounded(closeBtn, 9, palette.hover)
+	}
+	canvas.DrawIcon(closeIcon, closeBtn.Inset(gfx.All(4)), palette.muted)
+	if hitButton(canvas, smartDecodeCloseID, closeBtn, state.tr("Close decode preview", "关闭解码预览")) {
+		sel := doc.Editor.Selection()
+		value := doc.Editor.String()
+		start, end := doc.Editor.ByteOffset(sel.Start), doc.Editor.ByteOffset(sel.End)
+		if start >= 0 && end <= len(value) {
+			state.dismissedDecodeText = strings.TrimSpace(value[start:end])
+		}
+	}
+
+	previewRect := gfx.Rect{X: card.X + 12, Y: card.Y + 30, Width: card.Width - 24, Height: 22}
+	smallLabel(canvas, canvas.FitLine(spec.preview, 11, gfx.WeightRegular, previewRect.Width), previewRect, palette.text, 11)
+}

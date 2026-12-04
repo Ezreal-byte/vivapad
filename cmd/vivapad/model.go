@@ -454,6 +454,12 @@ type model struct {
 	splitRatio                    float32
 	splitDragging                 bool
 	splitWidth                    float32
+	detectedLangs                 map[*document.Document]detectedLangEntry
+	gbkProbeCache                 map[*document.Document]gbkProbeEntry
+	dismissedSmartPill            map[*document.Document]string
+	dismissedDecodeText           string
+	outlineVisible                bool
+	markdownPreviewOpen           bool
 	languages                     map[*document.Document]string
 	syntax                        syntax.Highlighter
 	goHighlighters                map[*document.Document]*syntax.GoHighlighter

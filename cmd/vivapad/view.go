@@ -1353,6 +1353,7 @@ func (state *model) paintPane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc
 		!state.editorCommandFocusBlocked() && state.commandPalette == nil {
 		state.paintEmptyEditorWatermark(canvas, bounds)
 	}
+	state.paintSmartOverlays(canvas, bounds, pane, doc, value)
 }
 
 func (state *model) paintEmptyEditorWatermark(canvas *gfx.Canvas, bounds gfx.Rect) {
