@@ -16,7 +16,7 @@ import (
 
 const (
 	maxSize = 64 << 10
-	version = 10
+	version = 11
 )
 
 type Theme string
@@ -44,6 +44,7 @@ type State struct {
 	RestorePreviousSession bool   `json:"restore_previous_session"`
 	RestoreUnsavedChanges  bool   `json:"restore_unsaved_changes,omitempty"`
 	RestoreTemporaryFiles  bool   `json:"restore_temporary_files,omitempty"`
+	AdminSaveCacheMinutes  int    `json:"admin_save_cache_minutes"`
 	AutoCheckUpdates       bool   `json:"auto_check_updates,omitempty"`
 	AutoUpdate             bool   `json:"auto_update,omitempty"`
 	UpdateChannel          string `json:"update_channel,omitempty"`
@@ -81,7 +82,7 @@ type diskState struct {
 }
 
 func Default() State {
-	return State{Language: "system", UITextSize: "medium", RestorePreviousSession: true, Theme: ClassicLight, FontSize: 13, SubFontSize: 13, TabWidth: 4, LineNumbers: true, AutoIndent: true, AutoClose: true, IndentMode: "language", DateTimeFormat: datetime.DefaultFormat, ShowIndentGuides: true, ShowControls: true, NPCMode: "abbreviation", ChangeHistoryView: "margin", Print: printing.DefaultSettings()}
+	return State{Language: "system", UITextSize: "medium", RestorePreviousSession: true, AdminSaveCacheMinutes: 10, Theme: ClassicLight, FontSize: 13, SubFontSize: 13, TabWidth: 4, LineNumbers: true, AutoIndent: true, AutoClose: true, IndentMode: "language", DateTimeFormat: datetime.DefaultFormat, ShowIndentGuides: true, ShowControls: true, NPCMode: "abbreviation", ChangeHistoryView: "margin", Print: printing.DefaultSettings()}
 }
 
 func (state *State) defaultGeneral() {
@@ -111,6 +112,9 @@ func (state State) validate() error {
 	}
 	if !state.RestorePreviousSession && (state.RestoreUnsavedChanges || state.RestoreTemporaryFiles) {
 		return fmt.Errorf("session sub-options require restoring previous session")
+	}
+	if state.AdminSaveCacheMinutes < 0 || state.AdminSaveCacheMinutes > 60 {
+		return fmt.Errorf("invalid admin save cache timeout %d", state.AdminSaveCacheMinutes)
 	}
 	for _, theme := range []Theme{ClassicLight, ModernDark, Monokai} {
 		if err := state.Styles.For(theme).Validate(); err != nil {
@@ -193,6 +197,9 @@ func Load(path string) (State, error) {
 		stored.State.RestorePreviousSession = true
 		stored.State.RestoreUnsavedChanges = false
 		stored.State.RestoreTemporaryFiles = false
+	}
+	if stored.Version < 11 {
+		stored.State.AdminSaveCacheMinutes = 10
 	}
 	if stored.State.DateTimeFormat == "" {
 		stored.State.DateTimeFormat = datetime.DefaultFormat

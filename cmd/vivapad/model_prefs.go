@@ -2,8 +2,10 @@ package main
 
 import (
 	"errors"
+	"time"
 
 	"vivapad/internal/preferences"
+	"vivapad/internal/privilegedsave"
 )
 
 func (state *model) applyPreferences(stored preferences.State) {
@@ -12,6 +14,8 @@ func (state *model) applyPreferences(stored preferences.State) {
 	state.restorePreviousSession = stored.RestorePreviousSession
 	state.restoreUnsavedChanges = stored.RestorePreviousSession && stored.RestoreUnsavedChanges
 	state.restoreTemporaryFiles = stored.RestorePreviousSession && stored.RestoreTemporaryFiles
+	state.adminSaveCacheMinutes = stored.AdminSaveCacheMinutes
+	privilegedsave.SetSessionIdleTimeout(time.Duration(state.adminSaveCacheMinutes) * time.Minute)
 	state.updateChannel = stored.UpdateChannel
 	if state.updateChannel == "" {
 		state.updateChannel = defaultUpdateChannel()
@@ -53,6 +57,7 @@ func (state *model) currentPreferences() preferences.State {
 		RestorePreviousSession: state.restorePreviousSession,
 		RestoreUnsavedChanges:  state.restorePreviousSession && state.restoreUnsavedChanges,
 		RestoreTemporaryFiles:  state.restorePreviousSession && state.restoreTemporaryFiles,
+		AdminSaveCacheMinutes:  state.adminSaveCacheMinutes,
 		AutoCheckUpdates:       state.autoCheckUpdates, AutoUpdate: state.autoUpdate, UpdateChannel: state.updateChannel,
 		Styles:   state.styles,
 		Theme:    state.themeChoice,

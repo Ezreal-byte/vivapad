@@ -132,3 +132,49 @@ func TestShortcutDefaultsAreTranslated(t *testing.T) {
 		}
 	}
 }
+
+func TestCommonStatusNoticesAreTranslated(t *testing.T) {
+	state := &model{chineseUI: true}
+	for _, notice := range []string{
+		"Finish the open dialog before closing tabs",
+		"No matching tabs to close",
+		"Closed 3 tab(s)",
+		"Bookmark history unavailable; clear bookmarks or reload",
+		"Save the document before opening it in a browser",
+		"Open request sent to Chrome",
+		"No API function catalog for this language",
+		"No function parameters at the caret",
+		"Select text to convert",
+		"Selection unchanged",
+		"Change history cleared",
+		"Change history shown in the margin",
+		"Change history shown as indicators",
+		"Change history shown in the margin and as indicators",
+		"Change history display off",
+		"Read-only document",
+		"Column inserted",
+		"No comment for this language",
+		"No comment changes",
+		"Inserted date and time",
+		"Date time format saved",
+		"Distraction Free Mode unavailable",
+		"Save destination is an internal VivaPad data file",
+		"This file is already open in another tab",
+		"Copied to /tmp/demo.txt",
+		"Settings not saved: storage unavailable",
+		"Settings not saved: disk full",
+	} {
+		if got := state.statusMessage(notice); got == notice {
+			t.Errorf("status notice %q is not translated", notice)
+		}
+	}
+}
+
+func TestEditorContextMenuItemsAreTranslated(t *testing.T) {
+	state := &model{chineseUI: true}
+	for _, cmd := range editorContextCommands {
+		if got := state.editorContextLabel(cmd); got == cmd {
+			t.Errorf("editor context command %q has no Chinese translation", cmd)
+		}
+	}
+}

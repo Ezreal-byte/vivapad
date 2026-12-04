@@ -6,10 +6,33 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
+var (
+	prefsResizeLeftID   = tree.ID(page, "preferences-resize-left")
+	prefsResizeRightID  = tree.ID(page, "preferences-resize-right")
+	prefsResizeTopID    = tree.ID(page, "preferences-resize-top")
+	prefsResizeBottomID = tree.ID(page, "preferences-resize-bottom")
+	prefsResizeCornerID = tree.ID(page, "preferences-resize-corner")
+)
+
 func (state *model) closePreferences() {
 	state.preferencesOpen, state.printVariableOpen = false, false
 	state.resetPreferencesPending = false
+	state.prefsResizeMode = 0
 	state.requestEditorCommandFocus()
+}
+
+func (state *model) preferencesDialogSize(viewport gfx.Size) (float32, float32) {
+	maxW, maxH := max(0, viewport.Width-32), max(0, viewport.Height-48)
+	minW, minH := min(float32(560), maxW), min(float32(360), maxH)
+	width := float32(760)
+	if state.prefsCustomWidth > 0 {
+		width = state.prefsCustomWidth
+	}
+	height := float32(520)
+	if state.prefsCustomHeight > 0 {
+		height = state.prefsCustomHeight
+	}
+	return max(minW, min(width, maxW)), max(minH, min(height, maxH))
 }
 
 func (state *model) paintPreferencesDialog(canvas *gfx.Canvas, size gfx.Size) {
@@ -24,7 +47,7 @@ func (state *model) paintPreferencesDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.Fill(viewport, gfx.RGBA(0, 0, 0, 0.30))
 	canvas.HitWithOptions(dialogBackdropID, viewport, "Preferences dialog", gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 	canvas.PushLayer(4)
-	width, height := min(float32(760), max(0, size.Width-32)), min(float32(520), max(0, size.Height-48))
+	width, height := state.preferencesDialogSize(size)
 	x, y := (size.Width-width)/2, (size.Height-height)/2
 	shell := gfx.Rect{X: x, Y: y, Width: width, Height: height}
 	canvas.Elevate(shell, 12, gfx.ShadowLG)
@@ -42,7 +65,7 @@ func (state *model) paintPreferencesDialog(canvas *gfx.Canvas, size gfx.Size) {
 		title, detail, zh string
 	}{
 		{preferencesGeneralID, preferencesGeneralPage, "General", "Language, text size, and startup", "语言、文字大小和启动选项"},
-		{preferencesSessionID, preferencesSessionPage, "Session", "Restore previous session and drafts", "恢复上次会话、未保存更改和临时文件"},
+		{preferencesSessionID, preferencesSessionPage, "Session", "Restore session, drafts, and admin cache", "恢复上次会话、草稿与提权保存缓存"},
 		{preferencesEditingID, preferencesEditingPage, "Editing", "Tabs, indentation, and brackets", "制表符、缩进和括号"},
 		{preferencesViewID, preferencesViewPage, "View", "Appearance and editor display", "主题和编辑器显示"},
 		{preferencesSymbolsID, preferencesSymbolsPage, "Symbols", "Non-printing characters", "不可打印字符"},
@@ -119,8 +142,30 @@ func (state *model) paintPreferencesDialog(canvas *gfx.Canvas, size gfx.Size) {
 	if state.settingsButton(canvas, preferencesCloseID, closeBounds, state.tr("Close", "关闭"), false) {
 		state.closePreferences()
 	}
+	state.paintPreferencesResizeHandles(canvas, shell)
 	canvas.PopLayer()
 	canvas.PopLayer()
+}
+
+func (state *model) paintPreferencesResizeHandles(canvas *gfx.Canvas, shell gfx.Rect) {
+	palette := state.palette()
+	left := gfx.Rect{X: shell.X - 3, Y: shell.Y + 6, Width: 8, Height: max(0, shell.Height-14)}
+	right := gfx.Rect{X: shell.X + shell.Width - 5, Y: shell.Y + 6, Width: 8, Height: max(0, shell.Height-21)}
+	top := gfx.Rect{X: shell.X + 6, Y: shell.Y - 3, Width: max(0, shell.Width-12), Height: 8}
+	bottom := gfx.Rect{X: shell.X + 6, Y: shell.Y + shell.Height - 5, Width: max(0, shell.Width-21), Height: 8}
+	corner := gfx.Rect{X: shell.X + shell.Width - 14, Y: shell.Y + shell.Height - 14, Width: 17, Height: 17}
+	gripColor := palette.muted
+	if canvas.Hovered() == prefsResizeCornerID || state.prefsResizeMode == 3 {
+		gripColor = palette.accent
+	}
+	for _, pt := range [][2]float32{{6, 6}, {10, 6}, {6, 10}} {
+		canvas.Rounded(gfx.Rect{X: shell.X + shell.Width - pt[0], Y: shell.Y + shell.Height - pt[1], Width: 2, Height: 2}, 1, gripColor)
+	}
+	canvas.HitWithOptions(prefsResizeLeftID, left, "Resize preferences width", gfx.HitOptions{Role: gfx.RoleSlider, Cursor: gfx.PointerCursorResizeHorizontal, SkipFocus: true})
+	canvas.HitWithOptions(prefsResizeRightID, right, "Resize preferences width", gfx.HitOptions{Role: gfx.RoleSlider, Cursor: gfx.PointerCursorResizeHorizontal, SkipFocus: true})
+	canvas.HitWithOptions(prefsResizeTopID, top, "Resize preferences height", gfx.HitOptions{Role: gfx.RoleSlider, Cursor: gfx.PointerCursorResizeVertical, SkipFocus: true})
+	canvas.HitWithOptions(prefsResizeBottomID, bottom, "Resize preferences height", gfx.HitOptions{Role: gfx.RoleSlider, Cursor: gfx.PointerCursorResizeVertical, SkipFocus: true})
+	canvas.HitWithOptions(prefsResizeCornerID, corner, "Resize preferences dialog", gfx.HitOptions{Role: gfx.RoleSlider, Cursor: gfx.PointerCursorResizeNWSE, SkipFocus: true})
 }
 
 type settingsCard struct {

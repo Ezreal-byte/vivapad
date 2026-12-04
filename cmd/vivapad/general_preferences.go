@@ -6,11 +6,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/vivaui/viva/gfx"
 	"golang.org/x/text/language"
 	"vivapad/internal/external"
 	"vivapad/internal/preferences"
+	"vivapad/internal/privilegedsave"
 )
 
 const (
@@ -35,6 +37,8 @@ var (
 	restorePreviousSessionID  = tree.ID(page, "preferences-restore-previous-session")
 	restoreUnsavedChangesID   = tree.ID(page, "preferences-restore-unsaved-changes")
 	restoreTemporaryFilesID   = tree.ID(page, "preferences-restore-temporary-files")
+	adminSaveCacheScope       = tree.Sub(page, tree.Name("preferences-admin-save-cache"))
+	clearAdminSessionID       = tree.ID(page, "preferences-clear-admin-session")
 	autoCheckUpdatesID        = tree.ID(page, "preferences-auto-check-updates")
 	openShortcutMapperPrefID  = tree.ID(page, "preferences-open-shortcut-mapper")
 	openConfigFolderID        = tree.ID(page, "preferences-open-config-folder")
@@ -463,6 +467,30 @@ var preferenceChinese = map[string]string{
 	"Duplicate Lines Up":                     "向上复制当前行",
 	"Exit Multi-Selection":                   "退出多选模式",
 	"Toggle Macro Recording":                 "开始/停止录制宏",
+
+	// Common status bar notices
+	"Finish the open dialog before closing tabs":              "关闭标签页前请先完成当前对话框",
+	"No matching tabs to close":                               "没有可关闭的匹配标签页",
+	"Bookmark history unavailable; clear bookmarks or reload": "书签历史不可用；请清除书签或重新加载",
+	"Save the document before opening it in a browser":        "在浏览器中打开前请先保存文档",
+	"No API function catalog for this language":               "当前语言暂无函数参数库",
+	"No function parameters at the caret":                     "光标处没有可用函数参数",
+	"Select text to convert":                                  "请先选择要转换的文本",
+	"Selection unchanged":                                     "所选内容未发生变化",
+	"Change history cleared":                                  "已清除修改历史",
+	"Change history shown in the margin":                      "修改历史：边栏显示",
+	"Change history shown as indicators":                      "修改历史：指示器显示",
+	"Change history shown in the margin and as indicators":    "修改历史：全部显示",
+	"Change history display off":                              "修改历史：已关闭显示",
+	"Column inserted":                                         "已插入列块",
+	"No comment for this language":                            "当前语言不支持注释切换",
+	"No comment changes":                                      "注释无变化",
+	"Inserted date and time":                                  "已插入日期时间",
+	"Date time format saved":                                  "日期时间格式已保存",
+	"Distraction Free Mode unavailable":                       "专注模式不可用",
+	"Save destination is an internal VivaPad data file":       "保存路径属于 VivaPad 内部数据文件，无法覆盖",
+	"This file is already open in another tab":                "该文件已在另一个标签页中打开",
+	"Settings not saved: storage unavailable":                 "设置未保存：配置目录不可用",
 }
 
 func (state *model) preferenceText(label string) string {
@@ -574,6 +602,23 @@ func (state *model) statusMessage(message string) string {
 		}
 		if lang, ok := strings.CutPrefix(message, "No formatter available for "); ok {
 			return "暂不支持格式化：" + state.preferenceText(lang)
+		}
+		if rest, ok := strings.CutPrefix(message, "Closed "); ok {
+			if count, ok := strings.CutSuffix(rest, " tab(s)"); ok {
+				return "已关闭 " + count + " 个标签页"
+			}
+		}
+		if browser, ok := strings.CutPrefix(message, "Open request sent to "); ok {
+			return "已发送打开请求至 " + browser
+		}
+		if target, ok := strings.CutPrefix(message, "Copied to "); ok {
+			return "已复制到 " + target
+		}
+		if detail, ok := strings.CutPrefix(message, "Settings not saved: "); ok {
+			return "设置未保存：" + detail
+		}
+		if detail, ok := strings.CutPrefix(message, "Distraction Free Mode unavailable: "); ok {
+			return "专注模式不可用：" + detail
 		}
 		if strings.HasPrefix(message, "Large File (Read-Only)") || strings.HasPrefix(message, "Large File (Overlay Edit)") {
 			message = strings.Replace(message, "Large File (Read-Only)", "大文件（只读）", 1)
@@ -692,6 +737,20 @@ func (state *model) paintSessionPreferences(canvas *gfx.Canvas, body gfx.Rect, h
 	if state.paintPreferenceToggleState(canvas, restoreTemporaryFilesID, indent(card.row(canvas, height*2, height)), tempLabel, tempLabel, state.restoreTemporaryFiles, state.restorePreviousSession) {
 		state.restoreTemporaryFiles = !state.restoreTemporaryFiles
 		state.saveGeneralPreferences()
+	}
+	body.Y += height*3 + settingsCardGap
+	adminCard := state.settingsCard(canvas, body, height*2)
+	cacheValues := []int{0, 5, 10, 15}
+	cacheLabels := []string{state.tr("Off", "关闭"), state.tr("5m", "5分"), state.tr("10m", "10分"), state.tr("15m", "15分")}
+	selectedCache := slices.Index(cacheValues, state.adminSaveCacheMinutes)
+	if index := state.settingsSegments(canvas, adminCard.row(canvas, 0, height), state.tr("Admin save cache", "提权保存缓存"), adminSaveCacheScope, cacheLabels, cacheLabels, selectedCache); index >= 0 {
+		state.adminSaveCacheMinutes = cacheValues[index]
+		privilegedsave.SetSessionIdleTimeout(time.Duration(state.adminSaveCacheMinutes) * time.Minute)
+		state.saveGeneralPreferences()
+	}
+	if state.settingsAction(canvas, adminCard.row(canvas, height, height), state.tr("Admin session", "提权会话"), clearAdminSessionID, state.tr("Clear Session", "立即清除")) {
+		privilegedsave.CloseSession()
+		state.preferencesNotice = state.tr("Admin save session cleared", "已清除提权保存会话")
 	}
 }
 

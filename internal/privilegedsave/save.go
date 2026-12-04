@@ -54,7 +54,7 @@ func Save(target string, before, after []byte) error {
 		return err
 	}
 	request := Request{Target: target, Payload: stage.Name(), Before: sha256.Sum256(before), After: sha256.Sum256(after)}
-	if err := authorize(request); err != nil {
+	if err := authorizeWithSession(request); err != nil {
 		return err
 	}
 	data, err := os.ReadFile(target)

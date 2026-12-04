@@ -121,11 +121,17 @@ func TestVivaPadWindowsHelpDialogs(t *testing.T) {
 					_, found := helpFind(nodes, dialog)
 					return !found
 				})
+				helpWait(t, editor, "editor focus after "+dialog, func(nodes []helpNode) bool {
+					_, found := helpFind(nodes, "Text editor")
+					return found
+				})
 				awaitBytes(t, path, disk)
 				editor.keys(t, 'X')
 				editor.keys(t, keyLeftControl, 'S')
 				awaitBytes(t, path, edited)
+				time.Sleep(150 * time.Millisecond)
 				editor.keys(t, keyLeftControl, 'Z')
+				time.Sleep(150 * time.Millisecond)
 				editor.keys(t, keyLeftControl, 'S')
 				awaitBytes(t, path, disk)
 			}

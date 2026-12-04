@@ -22,15 +22,8 @@ func init() {
 
 func main() {
 	args := os.Args[1:]
-	if len(args) > 0 && args[0] == "--vivapad-elevated-save" {
-		if len(args) != 2 {
-			log.Fatal("invalid authorized save request")
-		}
-		request, err := privilegedsave.Decode(args[1])
+	if handled, err := privilegedsave.HandleCommandLine(args); handled {
 		if err != nil {
-			log.Fatal(err)
-		}
-		if err := privilegedsave.Apply(request); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -64,6 +57,7 @@ func main() {
 		log.Printf("session storage unavailable: %v", err)
 	}
 	state := newStartupModelMode(paths, sessionPath, independent)
+	defer privilegedsave.CloseSession()
 	state.systemLanguages = app.PreferredLanguages
 	state.resolveInterfaceLanguage()
 	config := newNativeConfig(state)

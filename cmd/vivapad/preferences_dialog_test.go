@@ -257,3 +257,70 @@ func TestCapturePreferencesDialogWhenRequested(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPreferencesDialogDragResize(t *testing.T) {
+	state, driver := startDriver(t)
+	if err := driver.Resize(1280, 800); err != nil {
+		t.Fatal(err)
+	}
+	state.chineseUI = true
+	state.command("Preferences...")
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	beforeW, beforeH := state.preferencesDialogSize(gfx.Size{Width: 1280, Height: 800})
+	var corner gfx.Rect
+	for _, hit := range driver.Snapshot().Hits {
+		if hit.ID == prefsResizeCornerID {
+			corner = hit.Bounds
+			break
+		}
+	}
+	if corner.Width == 0 {
+		t.Fatal("missing prefsResizeCornerID hit")
+	}
+	cx, cy := corner.X+corner.Width/2, corner.Y+corner.Height/2
+	if err := driver.Press(cx, cy, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Move(cx+90, cy+70); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Release(cx+90, cy+70, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	afterW, afterH := state.preferencesDialogSize(gfx.Size{Width: 1280, Height: 800})
+	if afterW <= beforeW+80 || afterH <= beforeH+60 {
+		t.Fatalf("corner drag did not expand dialog: before=(%v,%v) after=(%v,%v)", beforeW, beforeH, afterW, afterH)
+	}
+	clickID(t, driver, preferencesAboutID)
+	checkPreferencesLayout(t, driver, preferencesAboutPage)
+
+	var right gfx.Rect
+	for _, hit := range driver.Snapshot().Hits {
+		if hit.ID == prefsResizeRightID {
+			right = hit.Bounds
+			break
+		}
+	}
+	if right.Width == 0 {
+		t.Fatal("missing prefsResizeRightID hit")
+	}
+	rx, ry := right.X+right.Width/2, right.Y+right.Height/2
+	if err := driver.Press(rx, ry, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Move(rx-40, ry); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Release(rx-40, ry, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	narrowW, _ := state.preferencesDialogSize(gfx.Size{Width: 1280, Height: 800})
+	if narrowW >= afterW {
+		t.Fatalf("right edge drag did not shrink width: before=%v after=%v", afterW, narrowW)
+	}
+	if problems := headless.CheckLayout(driver.Snapshot()); len(problems) != 0 {
+		t.Fatalf("resized About layout problems: %+v", problems)
+	}
+}

@@ -46,10 +46,11 @@ func TestMissingAndInvalidSettings(t *testing.T) {
 		t.Fatalf("missing settings = %+v, %v", got, err)
 	}
 	for name, content := range map[string]string{
-		"invalid JSON":   "{",
-		"future version": `{"version":11}`,
-		"bad width":      `{"version":1,"font_size":13,"tab_width":0,"line_numbers":true,"auto_indent":true,"auto_close":true,"indent_mode":"language"}`,
-		"unknown field":  `{"version":1,"font_size":13,"tab_width":4,"line_numbers":true,"auto_indent":true,"auto_close":true,"indent_mode":"language","surprise":1}`,
+		"invalid JSON":    "{",
+		"future version":  `{"version":12}`,
+		"bad admin cache": `{"version":11,"font_size":13,"tab_width":4,"line_numbers":true,"auto_indent":true,"auto_close":true,"indent_mode":"language","admin_save_cache_minutes":90}`,
+		"bad width":       `{"version":1,"font_size":13,"tab_width":0,"line_numbers":true,"auto_indent":true,"auto_close":true,"indent_mode":"language"}`,
+		"unknown field":   `{"version":1,"font_size":13,"tab_width":4,"line_numbers":true,"auto_indent":true,"auto_close":true,"indent_mode":"language","surprise":1}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := os.WriteFile(path, []byte(content), 0600); err != nil {
@@ -202,6 +203,26 @@ func TestV2PrintSettingsMigrateToSourceDefaults(t *testing.T) {
 	stored, err := Load(path)
 	if err != nil || stored.Print != printing.DefaultSettings() {
 		t.Fatalf("v2 print defaults = %+v, %v", stored.Print, err)
+	}
+}
+
+func TestV10MigratesAdminSaveCacheDefaultAndPreservesZeroInV11(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	v10 := `{"version":10,"restore_previous_session":true,"font_size":13,"sub_font_size":13,"tab_width":4,"line_numbers":true,"auto_indent":true,"auto_close":true,"indent_mode":"language","print_settings":{"line_numbers":true,"color_mode":1}}`
+	if err := os.WriteFile(path, []byte(v10), 0600); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := Load(path)
+	if err != nil || stored.AdminSaveCacheMinutes != 10 {
+		t.Fatalf("v10 admin cache = %d, err=%v", stored.AdminSaveCacheMinutes, err)
+	}
+	stored.AdminSaveCacheMinutes = 0
+	if err := Save(path, stored); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := Load(path)
+	if err != nil || reloaded.AdminSaveCacheMinutes != 0 {
+		t.Fatalf("reloaded admin cache = %d, err=%v", reloaded.AdminSaveCacheMinutes, err)
 	}
 }
 

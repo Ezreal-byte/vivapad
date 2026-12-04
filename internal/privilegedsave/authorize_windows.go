@@ -6,14 +6,14 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"strings"
+	"time"
 	"unicode/utf16"
 )
 
 func authorize(request Request) error {
-	executable, err := os.Executable()
+	executable, err := resolveExecutable()
 	if err != nil {
 		return err
 	}
@@ -21,7 +21,20 @@ func authorize(request Request) error {
 	if err != nil {
 		return err
 	}
-	script := "$ErrorActionPreference='Stop'; try { $p=Start-Process -FilePath '" + strings.ReplaceAll(executable, "'", "''") + "' -ArgumentList '--vivapad-elevated-save " + encoded + "' -Verb RunAs -Wait -PassThru; exit $p.ExitCode } catch { if ($_.Exception.NativeErrorCode -eq 1223 -or $_.Exception.InnerException.NativeErrorCode -eq 1223) { exit 126 }; throw }"
+	return runElevatedPowerShell(executable, "'"+oneShotFlag+" "+encoded+"'")
+}
+
+func authorizeHelper(bootstrapPath, _ string, _ time.Duration) error {
+	executable, err := resolveExecutable()
+	if err != nil {
+		return err
+	}
+	argList := "@('" + helperLaunchFlag + "', '" + strings.ReplaceAll(bootstrapPath, "'", "''") + "')"
+	return runElevatedPowerShell(executable, argList)
+}
+
+func runElevatedPowerShell(executable, argList string) error {
+	script := "$ErrorActionPreference='Stop'; try { $p=Start-Process -FilePath '" + strings.ReplaceAll(executable, "'", "''") + "' -ArgumentList " + argList + " -Verb RunAs -Wait -PassThru; exit $p.ExitCode } catch { if ($_.Exception.NativeErrorCode -eq 1223 -or $_.Exception.InnerException.NativeErrorCode -eq 1223) { exit 126 }; throw }"
 	characters := utf16.Encode([]rune(script))
 	bytes := make([]byte, len(characters)*2)
 	for index, character := range characters {

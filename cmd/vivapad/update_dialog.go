@@ -335,7 +335,7 @@ func (state *model) paintUpdatePreferences(canvas *gfx.Canvas, body gfx.Rect) {
 	if panel.buildRows == nil {
 		panel.buildRows = diagnosticRows()
 	}
-	cardHeight := float32(224)
+	cardHeight := max(float32(224), body.Height-42-settingsCardGap)
 	build := state.settingsCard(canvas, gfx.Rect{X: body.X, Y: body.Y, Width: (body.Width - settingsCardGap) * .44}, cardHeight)
 	state.settingsLabel(canvas, state.tr("Build Information", "构建信息"), build.row(canvas, 0, 34), palette.text, 13, gfx.WeightSemibold)
 	buildY := build.bounds.Y + 36
@@ -365,7 +365,7 @@ func (state *model) paintUpdatePreferences(canvas *gfx.Canvas, body gfx.Rect) {
 		canvas.HitWithOptions(id, bounds, value, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 		buildY += bounds.Height
 	}
-	const actionsTop = 186
+	actionsTop := cardHeight - 38
 	copyLabel := state.tr("Copy Diagnostics", "复制诊断信息")
 	if time.Now().Before(panel.copiedUntil) {
 		copyLabel = state.tr("Copied", "已复制")
@@ -493,33 +493,37 @@ func (state *model) paintUpdateControls(canvas *gfx.Canvas, card settingsCard, a
 		}
 	}
 	status := state.updateStatus()
-	statusBounds := row(116, 34)
+	lineH := max(float32(18), state.interfaceSize(15))
+	statusBounds := row(114, lineH*2)
 	style := gfx.TextStyle{Color: palette.text, Size: state.interfaceSize(11)}
 	lines := canvas.WrapLines(nil, status, style.Size, style.Weight, statusBounds.Width, 2)
+	statusRows := max(1, len(lines))
+	statusBounds.Height = float32(statusRows) * lineH
 	for index, line := range lines {
-		canvas.Label(line, row(116+float32(index)*17, 17), style)
+		canvas.Label(line, row(114+float32(index)*lineH, lineH), style)
 	}
 	canvas.HoverHint(page, statusBounds, status, updateStatusID)
 	canvas.HitWithOptions(updateStatusID, statusBounds, status, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
+	progressTop := max(float32(148), 114+float32(statusRows)*lineH+4)
 	job := panel.operation
 	if job != nil && job.download {
 		job.mutex.Lock()
 		progress := job.progress
 		job.mutex.Unlock()
-		bar := row(173, 5)
+		bar := row(progressTop+20, 5)
 		canvas.Rounded(bar, 2.5, palette.border)
 		if progress.Total > 0 {
 			bar.Width *= max(0, min(1, float32(progress.Done)/float32(progress.Total)))
 			canvas.Rounded(bar, 2.5, palette.accent)
 		}
-		state.interfaceLabel(canvas, fmt.Sprintf("%s / %s", updateSize(progress.Done), updateSize(progress.Total)), row(152, 16), palette.muted, 10)
-		canvas.HitWithOptions(updateProgressID, row(152, 26), fmt.Sprintf("%d / %d", progress.Done, progress.Total), gfx.HitOptions{Role: gfx.RoleProgressBar, SkipFocus: true})
+		state.interfaceLabel(canvas, fmt.Sprintf("%s / %s", updateSize(progress.Done), updateSize(progress.Total)), row(progressTop, 16), palette.muted, 10)
+		canvas.HitWithOptions(updateProgressID, row(progressTop, 25), fmt.Sprintf("%d / %d", progress.Done, progress.Total), gfx.HitOptions{Role: gfx.RoleProgressBar, SkipFocus: true})
 	} else if candidate := panel.candidate; candidate != nil {
 		text := fmt.Sprintf(state.tr("Full package %s", "全量包 %s"), updateSize(candidate.FullSize()))
 		if candidate.PatchFrom() != "" {
 			text = fmt.Sprintf(state.tr("Delta %s vs Full %s", "增量 %s · 全量 %s"), updateSize(candidate.PatchSize()), updateSize(candidate.FullSize()))
 		}
-		badge := row(154, 24)
+		badge := row(progressTop+2, 24)
 		badge.Width = min(badge.Width, canvas.TextWidth(text, state.interfaceSize(10))+16)
 		canvas.Rounded(badge, 12, palette.selectedRow)
 		state.interfaceLabel(canvas, text, badge.Inset(gfx.Insets{Left: 8, Right: 8}), palette.accent, 10)

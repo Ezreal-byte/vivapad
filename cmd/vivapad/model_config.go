@@ -102,6 +102,58 @@ func newConfig(state *model) app.Config {
 			!state.editorCommandFocusBlocked() && state.statusPopup.kind.IsZero() {
 			return state.openEditorContextMenu(event)
 		}
+		if state.prefsResizeMode != 0 {
+			if event.Kind == gfx.PointerMove {
+				dx := event.X - state.prefsResizeStartX
+				dy := event.Y - state.prefsResizeStartY
+				maxW, maxH := max(0, event.Viewport.Width-32), max(0, event.Viewport.Height-48)
+				minW, minH := min(float32(560), maxW), min(float32(360), maxH)
+				w, h := state.prefsResizeStartW, state.prefsResizeStartH
+				switch state.prefsResizeMode {
+				case 1:
+					w += 2 * dx
+				case 2:
+					h += 2 * dy
+				case 3:
+					w += 2 * dx
+					h += 2 * dy
+				case 4:
+					w -= 2 * dx
+				case 5:
+					h -= 2 * dy
+				}
+				if state.prefsResizeMode == 1 || state.prefsResizeMode == 3 || state.prefsResizeMode == 4 {
+					state.prefsCustomWidth = max(minW, min(w, maxW))
+				}
+				if state.prefsResizeMode == 2 || state.prefsResizeMode == 3 || state.prefsResizeMode == 5 {
+					state.prefsCustomHeight = max(minH, min(h, maxH))
+				}
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
+			state.prefsResizeMode = 0
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary && state.preferencesOpen {
+			var mode int
+			switch event.Target {
+			case prefsResizeRightID:
+				mode = 1
+			case prefsResizeBottomID:
+				mode = 2
+			case prefsResizeCornerID:
+				mode = 3
+			case prefsResizeLeftID:
+				mode = 4
+			case prefsResizeTopID:
+				mode = 5
+			}
+			if mode != 0 {
+				state.prefsResizeMode = mode
+				state.prefsResizeStartX, state.prefsResizeStartY = event.X, event.Y
+				state.prefsResizeStartW, state.prefsResizeStartH = state.preferencesDialogSize(event.Viewport)
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
+		}
 		if state.leftDockResizing {
 			if event.Kind == gfx.PointerMove {
 				state.leftDockCustomWidth = max(150, min(event.X, event.Viewport.Width-180, 420))

@@ -4,15 +4,15 @@ package privilegedsave
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func authorize(request Request) error {
-	executable, err := os.Executable()
+	executable, err := resolveExecutable()
 	if err != nil {
 		return err
 	}
@@ -20,8 +20,22 @@ func authorize(request Request) error {
 	if err != nil {
 		return err
 	}
-	commandLine := shellQuote(executable) + " --vivapad-elevated-save " + shellQuote(encoded)
+	commandLine := shellQuote(executable) + " " + oneShotFlag + " " + shellQuote(encoded)
 	script := authorizationScript(commandLine, request.Target)
+	return runOSAScript(script)
+}
+
+func authorizeHelper(bootstrapPath, target string, idle time.Duration) error {
+	executable, err := resolveExecutable()
+	if err != nil {
+		return err
+	}
+	commandLine := shellQuote(executable) + " " + helperLaunchFlag + " " + shellQuote(bootstrapPath)
+	script := authorizationHelperScript(commandLine, target, idle)
+	return runOSAScript(script)
+}
+
+func runOSAScript(script string) error {
 	output, err := exec.Command("osascript", "-e", script).CombinedOutput()
 	if err != nil {
 		if strings.Contains(string(output), "(-128)") {
@@ -34,6 +48,12 @@ func authorize(request Request) error {
 
 func authorizationScript(commandLine, target string) string {
 	return "do shell script " + strconv.Quote(commandLine) + " with administrator privileges with prompt " + strconv.Quote("VivaPad needs permission to save "+filepath.Base(target)+".")
+}
+
+func authorizationHelperScript(commandLine, target string, idle time.Duration) string {
+	minutes := max(1, int(idle/time.Minute))
+	prompt := "VivaPad needs permission to save " + filepath.Base(target) + " (remembered for " + strconv.Itoa(minutes) + " min while VivaPad is open)."
+	return "do shell script " + strconv.Quote(commandLine) + " with administrator privileges with prompt " + strconv.Quote(prompt)
 }
 
 func shellQuote(value string) string {

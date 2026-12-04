@@ -786,12 +786,20 @@ type model struct {
 	printSettings                 printing.Settings
 	preferencesOpen               bool
 	preferencesPage               int
+	prefsCustomWidth              float32
+	prefsCustomHeight             float32
+	prefsResizeMode               int
+	prefsResizeStartX             float32
+	prefsResizeStartY             float32
+	prefsResizeStartW             float32
+	prefsResizeStartH             float32
 	language                      string
 	uiTextSize                    string
 	showTabNumbers                bool
 	restorePreviousSession        bool
 	restoreUnsavedChanges         bool
 	restoreTemporaryFiles         bool
+	adminSaveCacheMinutes         int
 	autoCheckUpdates              bool
 	autoUpdate                    bool
 	updateChannel                 string
@@ -935,7 +943,7 @@ func newModel() *model {
 		tabWidth: 4, indentMode: "language", autoIndent: true, autoClose: true, npcMode: "abbreviation",
 		printSettings:  printing.DefaultSettings(),
 		dateTimeFormat: datetime.DefaultFormat, clock: time.Now,
-		language: "system", uiTextSize: "medium", restorePreviousSession: true, updateChannel: defaultUpdateChannel(),
+		language: "system", uiTextSize: "medium", restorePreviousSession: true, adminSaveCacheMinutes: 10, updateChannel: defaultUpdateChannel(),
 		lastRecovery: recovery.State{Active: -1},
 	}
 	state.shortcuts, _ = shortcuts.Load("", state.shortcutCatalog())

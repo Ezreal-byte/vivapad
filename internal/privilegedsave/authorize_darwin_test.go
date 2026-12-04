@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAuthorizationScriptQuotesUntrustedFileNames(t *testing.T) {
@@ -16,12 +17,19 @@ func TestAuthorizationScriptQuotesUntrustedFileNames(t *testing.T) {
 	if err != nil || string(output) != target {
 		t.Fatalf("shell quote: %q, %v", output, err)
 	}
-	script := authorizationScript(command, target)
-	if !strings.Contains(script, `with administrator privileges with prompt`) {
-		t.Fatal("authorization prompt was omitted")
+	for _, script := range []string{
+		authorizationScript(command, target),
+		authorizationHelperScript(command, target, 10*time.Minute),
+	} {
+		if !strings.Contains(script, `with administrator privileges with prompt`) {
+			t.Fatal("authorization prompt was omitted")
+		}
+		compiler := exec.Command("osacompile", "-e", script, "-o", filepath.Join(t.TempDir(), "authorization.scpt"))
+		if output, err := compiler.CombinedOutput(); err != nil {
+			t.Fatalf("AppleScript syntax: %v: %s", err, output)
+		}
 	}
-	compiler := exec.Command("osacompile", "-e", script, "-o", filepath.Join(t.TempDir(), "authorization.scpt"))
-	if output, err := compiler.CombinedOutput(); err != nil {
-		t.Fatalf("AppleScript syntax: %v: %s", err, output)
+	if !strings.Contains(authorizationHelperScript(command, target, 10*time.Minute), "10 min") {
+		t.Fatal("helper prompt did not mention idle window")
 	}
 }
