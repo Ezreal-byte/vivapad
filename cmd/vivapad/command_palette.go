@@ -40,6 +40,7 @@ var paletteCommands = [...]struct{ command, english, chinese string }{
 	{"Format XML", "Format XML", "格式化 XML"},
 	{"Align CSV Columns", "Align CSV Columns", "对齐 CSV 列"},
 	{"Deduplicate CSV Rows", "Deduplicate CSV Rows", "CSV 行去重"},
+	{csvTableCommand, "Tools: CSV / TSV Table View", "工具：CSV / TSV 表格视图"},
 	{formatDocumentCommand, "Format Document", "格式化文档"},
 	{"Word Wrap", "Toggle Word Wrap", "切换自动换行"},
 	{"Show Line Numbers", "Toggle Line Numbers", "切换行号"},

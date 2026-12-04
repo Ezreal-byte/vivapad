@@ -179,6 +179,7 @@ var preferenceChinese = map[string]string{
 	outlinePanelCommand: "结构大纲面板", markdownPreviewCommand: "Markdown 实时预览",
 	"Synchronize Vertical Scrolling": "同步垂直滚动", "Synchronize Horizontal Scrolling": "同步水平滚动",
 	stickyScrollCommand: "粘性吸顶上下文",
+	csvTableCommand:     "CSV / TSV 表格视图",
 	textDirectionRTL:    "文本方向从右到左", textDirectionLTR: "文本方向从左到右",
 	"Summary...": "文档摘要…", "Monitoring (tail -f)": "实时监控 (tail -f)",
 	"Focus on Another View": "切换至另一视图", "Hide Lines": "隐藏行", "Always on Top": "窗口置顶",

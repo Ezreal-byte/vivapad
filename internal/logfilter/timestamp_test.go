@@ -1,0 +1,42 @@
+package logfilter
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestExtractTimestampAndDelta(t *testing.T) {
+	sel := strings.Join([]string{
+		"2026-12-05T07:10:00.120Z INFO request started id=abc",
+		"2026-12-05T07:10:00.800Z DEBUG querying db",
+		"2026-12-05T07:10:01.548Z INFO request completed",
+	}, "\n")
+	delta, ok := SelectionTimestampDelta(sel)
+	if !ok {
+		t.Fatal("SelectionTimestampDelta returned false")
+	}
+	if delta != 1428*time.Millisecond {
+		t.Fatalf("delta = %v, want 1.428s", delta)
+	}
+	if got := FormatDelta(delta); got != "+1.428s" {
+		t.Fatalf("FormatDelta = %q, want +1.428s", got)
+	}
+
+	timeOnly := "08:00:01,100 start\n08:00:01,450 end"
+	d2, ok2 := SelectionTimestampDelta(timeOnly)
+	if !ok2 || FormatDelta(d2) != "+350ms" {
+		t.Fatalf("time-only delta = (%v, %t), formatted=%q", d2, ok2, FormatDelta(d2))
+	}
+}
+
+func TestParseJSONLine(t *testing.T) {
+	line := `2026-12-05 INFO {"level":"error","traceId":"tr-99","latencyMs":42}`
+	fields, pretty, ok := ParseJSONLine(line)
+	if !ok || len(fields) != 3 {
+		t.Fatalf("ParseJSONLine = (%+v, %t)", fields, ok)
+	}
+	if !strings.Contains(pretty, `"traceId": "tr-99"`) {
+		t.Fatalf("pretty JSON missing traceId: %s", pretty)
+	}
+}

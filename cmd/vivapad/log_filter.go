@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
@@ -24,6 +25,8 @@ var (
 	logFilterRegexID     = tree.ID(page, "log-filter-regex")
 	logFilterExportID    = tree.ID(page, "log-filter-export")
 	logFilterCloseID     = tree.ID(page, "log-filter-close")
+	logJSONCopyID        = tree.ID(page, "log-jsonl-copy")
+	logJSONTabID         = tree.ID(page, "log-jsonl-tab")
 	logFilterPresetScope = tree.Sub(page, tree.Name("log-filter-presets"))
 	logFilterRowScope    = tree.Sub(page, tree.Name("log-filter-rows"))
 )
@@ -438,7 +441,25 @@ func (state *model) paintLogFilterPanel(canvas *gfx.Canvas, width, y, height flo
 
 	listY := y + 58
 	listH := max(22, height-62)
-	canvas.HitWithOptions(logFilterPaneID, gfx.Rect{Y: listY, Width: width, Height: listH}, state.tr("Log filter results", "日志过滤结果"), gfx.HitOptions{Role: gfx.RoleGroup})
+	inspectLine := ""
+	if lf.selected >= 0 && lf.selected < len(lf.result.Matches) {
+		inspectLine = lf.result.Matches[lf.selected].Text
+	} else if doc := lf.doc; doc != nil && doc.Editor != nil && doc.LargeFile() == nil {
+		curLine, _ := doc.Position()
+		lines := strings.Split(doc.Editor.String(), "\n")
+		if curLine >= 1 && curLine <= len(lines) {
+			inspectLine = lines[curLine-1]
+		}
+	}
+	jsonFields, prettyJSON, hasJSON := logfilter.ParseJSONLine(inspectLine)
+	listWidth := width
+	var drawerBounds gfx.Rect
+	if hasJSON && width >= 560 && listH >= 64 {
+		drawerW := min(float32(340), width*0.38)
+		listWidth = width - drawerW - 6
+		drawerBounds = gfx.Rect{X: listWidth + 4, Y: listY, Width: drawerW - 6, Height: listH}
+	}
+	canvas.HitWithOptions(logFilterPaneID, gfx.Rect{Y: listY, Width: listWidth, Height: listH}, state.tr("Log filter results", "日志过滤结果"), gfx.HitOptions{Role: gfx.RoleGroup})
 	visible := max(1, int(listH/22))
 	lf.visible = visible
 	lf.offset = min(lf.offset, max(0, len(lf.result.Matches)-visible))
@@ -446,7 +467,7 @@ func (state *model) paintLogFilterPanel(canvas *gfx.Canvas, width, y, height flo
 		index := lf.offset + row
 		match := lf.result.Matches[index]
 		id := logFilterRowScope.At(index)
-		bounds := gfx.Rect{X: 6, Y: listY + float32(row)*22, Width: width - 12, Height: 22}
+		bounds := gfx.Rect{X: 6, Y: listY + float32(row)*22, Width: listWidth - 12, Height: 22}
 		if index == lf.selected {
 			canvas.Rounded(bounds, 5, palette.selectedRow)
 			canvas.Rounded(gfx.Rect{X: bounds.X + 2, Y: bounds.Y + 4, Width: 2, Height: bounds.Height - 8}, 1, palette.accent)
@@ -469,6 +490,46 @@ func (state *model) paintLogFilterPanel(canvas *gfx.Canvas, width, y, height flo
 		canvas.HitWithOptions(id, bounds, lineTag+" "+match.Text, gfx.HitOptions{Role: gfx.RoleButton, Selected: index == lf.selected})
 		if canvas.Clicked(id) {
 			state.jumpToLogFilterMatch(index)
+		}
+	}
+	if drawerBounds.Width > 0 {
+		surface := state.settingsColors()
+		canvas.RoundedBorder(drawerBounds, 8, 1, surface.border, surface.card)
+		dHead := gfx.Rect{X: drawerBounds.X + 10, Y: drawerBounds.Y + 4, Width: drawerBounds.Width - 20, Height: 24}
+		tabBtnW := state.settingsButtonWidth(canvas, state.tr("Open Tab", "新标签打开"))
+		tabBtn := gfx.Rect{X: drawerBounds.X + drawerBounds.Width - tabBtnW - 8, Y: drawerBounds.Y + 4, Width: tabBtnW, Height: 22}
+		copyBtnW := state.settingsButtonWidth(canvas, state.tr("Copy JSON", "复制 JSON"))
+		copyBtn := gfx.Rect{X: tabBtn.X - copyBtnW - 4, Y: drawerBounds.Y + 4, Width: copyBtnW, Height: 22}
+		titleW := max(20, copyBtn.X-dHead.X-6)
+		state.settingsLabel(canvas, state.tr("JSON Inspector", "JSONL 结构展开"), gfx.Rect{X: dHead.X, Y: dHead.Y, Width: titleW, Height: 22}, palette.text, 11.5, gfx.WeightSemibold)
+		if state.settingsButton(canvas, logJSONCopyID, copyBtn, state.tr("Copy JSON", "复制 JSON"), false) {
+			if err := app.SetClipboardText(prettyJSON); err == nil {
+				msg := state.tr("Copied formatted JSON line", "已复制格式化 JSON 日志")
+				state.notice = msg
+				state.showToast(msg)
+			}
+		}
+		if state.settingsButton(canvas, logJSONTabID, tabBtn, state.tr("Open Tab", "新标签打开"), true) {
+			created := state.space.NewDocument()
+			created.Name = "log-entry.json"
+			created.Editor.Insert(prettyJSON + "\n")
+			created.Editor.ClearHistory()
+			state.languages[created] = ".json"
+			state.showInActivePane(created)
+			state.invalidator.Invalidate()
+		}
+		canvas.Fill(gfx.Rect{X: drawerBounds.X + 8, Y: drawerBounds.Y + 30, Width: drawerBounds.Width - 16, Height: 1}, surface.divider)
+		fy := drawerBounds.Y + 34
+		maxRows := int((drawerBounds.Height - 38) / 18)
+		for idx, f := range jsonFields {
+			if idx >= maxRows {
+				break
+			}
+			keyW := min(drawerBounds.Width*0.38, canvas.TextWidth(f.Key, 10.5)+10)
+			canvas.Label(canvas.FitLine(f.Key, 10.5, gfx.WeightMedium, keyW), gfx.Rect{X: drawerBounds.X + 10, Y: fy, Width: keyW, Height: 18}, gfx.TextStyle{Size: 10.5, Weight: gfx.WeightMedium, Color: palette.accent, Mono: true})
+			valW := max(20, drawerBounds.Width-24-keyW)
+			canvas.Label(canvas.FitLine(f.Value, 10.5, gfx.WeightRegular, valW), gfx.Rect{X: drawerBounds.X + 14 + keyW, Y: fy, Width: valW, Height: 18}, gfx.TextStyle{Size: 10.5, Color: palette.text, Mono: true})
+			fy += 18
 		}
 	}
 }

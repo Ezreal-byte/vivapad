@@ -15,6 +15,12 @@ import (
 
 const outlinePanelCommand = "Outline Panel"
 
+var (
+	outlineCopySubtreeID = tree.ID(page, "outline-copy-subtree")
+	outlineExpandAllID   = tree.ID(page, "outline-expand-all")
+	outlineCollapseAllID = tree.ID(page, "outline-collapse-all")
+)
+
 func (state *model) ensureOutlineFilter() *text.Editor {
 	if state.outlineFilter == nil {
 		state.outlineFilter = text.NewEditor("")
@@ -76,13 +82,53 @@ func (state *model) outlineFilterKey(event gfx.KeyEvent) (gfx.EventResult, bool)
 
 func (state *model) paintOutlinePanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 	palette := state.palette()
+	doc := state.space.Current()
+	if state.splitEnabled {
+		doc = state.paneDocument(state.activePane)
+	}
 	canvas.Fill(bounds, palette.dock)
 	canvas.Fill(gfx.Rect{X: bounds.Width - 1, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
 	canvas.Fill(gfx.Rect{X: 0, Y: bounds.Y + 32, Width: bounds.Width, Height: 1}, palette.border)
 
-	copyBtnW := float32(62)
-	titleW := max(20, bounds.Width-34-copyBtnW)
+	copyBtnW := float32(60)
+	titleW := max(20, bounds.Width-32-copyBtnW*2)
 	state.interfaceLabel(canvas, state.tr("Outline", "结构大纲"), gfx.Rect{X: 9, Y: bounds.Y + 3, Width: titleW, Height: 27}, palette.text, 11)
+
+	var selectedNode outline.Node
+	hasSelectedNode := false
+	for _, fn := range state.outlineFlat {
+		if fn.Node.Path == state.outlineSelectedPath && state.outlineSelectedPath != "" {
+			selectedNode = fn.Node
+			hasSelectedNode = true
+			break
+		}
+	}
+
+	subBtn := gfx.Rect{X: bounds.Width - 28 - copyBtnW*2 - 4, Y: bounds.Y + 5, Width: copyBtnW, Height: 22}
+	subEnabled := hasSelectedNode && doc != nil && doc.Editor != nil
+	subBg, subFg := palette.toolbar, palette.text
+	if !subEnabled {
+		subFg = palette.muted
+	} else if canvas.Hovered() == outlineCopySubtreeID {
+		subBg = palette.hover
+	}
+	canvas.RoundedBorder(subBtn, 5, 1, palette.border, subBg)
+	canvas.LabelCenter(canvas.FitLine(state.tr("Copy Subtree", "复制子树"), 10, gfx.WeightRegular, subBtn.Width-6), subBtn, gfx.TextStyle{Size: 10, Color: subFg})
+	canvas.HitWithOptions(outlineCopySubtreeID, subBtn, state.tr("Copy Subtree", "复制子树"), gfx.HitOptions{Role: gfx.RoleButton, Disabled: !subEnabled, SkipFocus: true})
+	if subEnabled && canvas.Clicked(outlineCopySubtreeID) {
+		sub := outline.ExtractSubtree(doc.Editor.String(), selectedNode)
+		if sub != "" {
+			fn := state.outlineCopyFn
+			if fn == nil {
+				fn = app.SetClipboardText
+			}
+			if err := fn(sub); err == nil {
+				msg := state.tr("Copied subtree: ", "已复制子树：") + selectedNode.Path
+				state.notice = msg
+				state.showToast(msg)
+			}
+		}
+	}
 
 	copyBtn := gfx.Rect{X: bounds.Width - 28 - copyBtnW, Y: bounds.Y + 5, Width: copyBtnW, Height: 22}
 	copyEnabled := state.outlineSelectedPath != ""
@@ -123,7 +169,7 @@ func (state *model) paintOutlinePanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 	theme := state.uiTheme()
 	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 26, 11, 6
 	theme.Border, theme.Ring = palette.border, palette.accent
-	components.PaintInput(canvas, theme, gfx.Rect{X: 8, Y: bounds.Y + 39, Width: bounds.Width - 17, Height: 26}, components.InputSnapshot{
+	components.PaintInput(canvas, theme, gfx.Rect{X: 8, Y: bounds.Y + 39, Width: max(40, bounds.Width-62), Height: 26}, components.InputSnapshot{
 		ID: outlineFilterID, Label: state.tr("Filter outline", "筛选大纲节点"), Placeholder: state.tr("Filter keys / paths", "筛选键名或路径"), Value: filterEd.String(), PlatformEditing: canvas.Focused() == outlineFilterID,
 	})
 	if state.outlineFilterFocus {
@@ -131,22 +177,43 @@ func (state *model) paintOutlinePanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 		state.outlineFilterFocus = false
 	}
 
-	rowArea := gfx.Rect{X: 1, Y: bounds.Y + 72, Width: bounds.Width - 2, Height: max(0, bounds.Height-72)}
-	canvas.HitWithOptions(outlinePanelID, rowArea, state.tr("Document outline tree", "文档结构大纲"), gfx.HitOptions{Role: gfx.RoleGroup})
-
-	doc := state.space.Current()
-	if state.splitEnabled {
-		doc = state.paneDocument(state.activePane)
-	}
 	nodes, err, supported := state.outlineForDoc(doc)
 	if state.outlineExpanded == nil {
 		state.outlineExpanded = make(map[string]bool)
 	}
+	expAllBtn := gfx.Rect{X: bounds.Width - 50, Y: bounds.Y + 41, Width: 20, Height: 22}
+	colAllBtn := gfx.Rect{X: bounds.Width - 28, Y: bounds.Y + 41, Width: 20, Height: 22}
+	if canvas.Hovered() == outlineExpandAllID {
+		canvas.Rounded(expAllBtn, 4, palette.hover)
+	}
+	canvas.DrawIcon(downIcon, expAllBtn.Inset(gfx.All(4)), palette.muted)
+	if hitButton(canvas, outlineExpandAllID, expAllBtn, state.tr("Expand all", "全部展开")) && supported && err == nil {
+		state.outlineExpanded = outline.ExpandMap(nodes, true)
+	}
+	if canvas.Hovered() == outlineCollapseAllID {
+		canvas.Rounded(colAllBtn, 4, palette.hover)
+	}
+	canvas.DrawIcon(upIcon, colAllBtn.Inset(gfx.All(4)), palette.muted)
+	if hitButton(canvas, outlineCollapseAllID, colAllBtn, state.tr("Collapse all", "全部折叠")) && supported && err == nil {
+		state.outlineExpanded = outline.ExpandMap(nodes, false)
+	}
+
+	footerH := float32(22)
+	rowArea := gfx.Rect{X: 1, Y: bounds.Y + 72, Width: bounds.Width - 2, Height: max(0, bounds.Height-72-footerH)}
+	canvas.HitWithOptions(outlinePanelID, rowArea, state.tr("Document outline tree", "文档结构大纲"), gfx.HitOptions{Role: gfx.RoleGroup})
+
 	query := strings.TrimSpace(filterEd.String())
 	if supported && err == nil {
 		state.outlineFlat = outline.Flatten(nodes, state.outlineExpanded, query)
 	} else {
 		state.outlineFlat = nil
+	}
+	if supported && err == nil {
+		totalNodes, maxDepth := outline.CountStats(nodes)
+		statsRect := gfx.Rect{X: 9, Y: bounds.Y + bounds.Height - footerH, Width: max(20, bounds.Width-18), Height: footerH}
+		canvas.Fill(gfx.Rect{X: 0, Y: statsRect.Y, Width: bounds.Width, Height: 1}, palette.border)
+		statsText := fmt.Sprintf(state.tr("%d nodes · depth %d", "%d 节点 · %d 层"), totalNodes, maxDepth)
+		smallLabel(canvas, canvas.FitLine(statsText, 10.5, gfx.WeightRegular, statsRect.Width), statsRect, palette.muted, 10.5)
 	}
 	state.outlinePageRows = max(1, int(rowArea.Height/23))
 	state.outlineOffset = min(max(0, state.outlineOffset), max(0, len(state.outlineFlat)-state.outlinePageRows))
@@ -213,7 +280,7 @@ func (state *model) paintOutlinePanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 	}
 
 	if len(state.outlineFlat) == 0 {
-		msg := state.tr("Open a JSON or XML document", "打开 JSON 或 XML 文档即可查看大纲")
+		msg := state.tr("Open a JSON, YAML, or XML document", "打开 JSON、YAML 或 XML 文档即可查看大纲")
 		if supported {
 			if err != nil {
 				msg = state.tr("Parse error: ", "解析失败：") + err.Error()

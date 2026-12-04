@@ -11,6 +11,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"vivapad/internal/document"
+	"vivapad/internal/logfilter"
 	"vivapad/internal/shortcuts"
 	"vivapad/internal/syntax"
 )
@@ -33,7 +34,7 @@ var menuCommands = [...][]string{
 	{"Unix (LF)", "Windows (CR LF)", "UTF-8", "UTF-8 BOM", "UTF-16 LE", "UTF-16 BE", "GB18030", "Windows-1252", "Character sets", batchConvertCommand},
 	{"Normal Text", "Go", "JavaScript", "TypeScript", "Python", "JSON", "HTML", "CSS", "Markdown", "SQL"},
 	{"Preferences...", "Tab Width: 2", "Tab Width: 4", "Tab Width: 8", "Indent: Language Default", "Indent: Tabs", "Indent: Spaces", "Auto Indent", "Pair Brackets", "Date Time Format...", "Change History: Margin", "Change History: Indicator", "Change History: Both", "Change History: Off", shortcutMapperCommand, styleConfiguratorCommand, nppImportCommand},
-	{"MD5", "SHA-1", "SHA-256", "SHA-512", structuredToolsMenu, encodingToolsMenu, compareMenu, formatDocumentCommand, filterLinesCommand, extractRegexMatchesCommand, extensionsCommand, enableLargeEditCommand},
+	{"MD5", "SHA-1", "SHA-256", "SHA-512", structuredToolsMenu, encodingToolsMenu, compareMenu, formatDocumentCommand, filterLinesCommand, extractRegexMatchesCommand, extensionsCommand, enableLargeEditCommand, csvTableCommand},
 	{"Record Macro", "Stop Recording", "Playback Macro", "Save Current Recorded Macro...", "Run a Macro Multiple Times...", "Playback 5 Times", "Clear Macro", "Saved Macros"},
 	{"Run..."},
 	{},
@@ -946,6 +947,10 @@ func (state *model) cachedLightweightPlainASCII(doc *document.Document, value st
 }
 
 func (state *model) paintPane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc *document.Document) {
+	if state.isCSVTableActive(doc) {
+		state.paintCSVTable(canvas, bounds, pane, doc)
+		return
+	}
 	if doc.LargeFile() != nil {
 		state.paintLargePane(canvas, bounds, pane, doc)
 		return
@@ -1982,6 +1987,17 @@ func (state *model) paintStatus(canvas *gfx.Canvas, width, y float32) {
 		message = status
 	} else if message == "" && state.macroRecording {
 		message = fmt.Sprintf("Recording macro (%d steps)", len(state.macroSteps))
+	} else if message == "" && !large && doc != nil && doc.Editor != nil {
+		sel := doc.Editor.Selection()
+		if sel.Start != sel.End {
+			start, end := doc.Editor.ByteOffset(sel.Start), doc.Editor.ByteOffset(sel.End)
+			raw := doc.Editor.String()
+			if start >= 0 && start < end && end <= len(raw) {
+				if delta, ok := logfilter.SelectionTimestampDelta(raw[start:end]); ok {
+					message = state.tr("Log Δt: ", "日志时间差：") + logfilter.FormatDelta(delta)
+				}
+			}
+		}
 	}
 	for _, hover := range []struct {
 		id    gfx.ID
@@ -2484,6 +2500,8 @@ func (state *model) menuSelected(command string) bool {
 		return state.markdownPreviewOpen
 	case stickyScrollCommand:
 		return state.stickyScroll
+	case csvTableCommand:
+		return state.isCSVTableActive(doc)
 	case characterPanelCommand:
 		return state.characterVisible
 	case "Synchronize Vertical Scrolling":

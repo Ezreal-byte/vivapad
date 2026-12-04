@@ -295,6 +295,9 @@ func (state *model) resolveTextInput(context app.TextInputContext) *app.TextInpu
 		return &app.TextInput{Editor: state.filesPattern}
 	case logFilterQueryID:
 		return &app.TextInput{Editor: state.ensureLogFilter().query}
+	case csvTableFilterID:
+		doc := state.activeCSVTableDoc()
+		return &app.TextInput{Editor: state.ensureCSVTable(doc).filter}
 	}
 	return nil
 }

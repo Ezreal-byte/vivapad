@@ -539,6 +539,17 @@ func newConfig(state *model) app.Config {
 		if state.markdownPreviewOpen && event.Target == markdownPreviewID {
 			return state.scrollMarkdownPreview(event)
 		}
+		if event.Target == csvTablePanelID || event.Target.Scope() == csvRowScope || event.Target.Scope() == csvColScope {
+			if doc := state.activeCSVTableDoc(); state.isCSVTableActive(doc) {
+				st := state.ensureCSVTable(doc)
+				step := 3
+				if event.StepY(24) < 0 {
+					step = -3
+				}
+				st.scrollRow = min(max(0, st.scrollRow+step), max(0, len(st.filtered)-max(1, st.visibleRows)))
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
+		}
 		if state.documentMapVisible && event.Target == documentMapID {
 			result := state.codeEditor().Scroll(event)
 			state.syncScrollFrom(state.activePane)
@@ -1249,6 +1260,12 @@ func newConfig(state *model) app.Config {
 					focus = rightEditorID
 				}
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
+			}
+			if doc := state.activeCSVTableDoc(); state.isCSVTableActive(doc) &&
+				(event.Target == csvTableFilterID || event.Target == csvTablePanelID || event.Target.Scope() == csvRowScope || event.Target.Scope() == csvColScope) {
+				state.ensureCSVTable(doc).open = false
+				state.requestEditorCommandFocus()
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: state.commandEditorFocusID()}
 			}
 			if state.logFilter != nil && state.logFilter.open &&
 				(event.Target == logFilterQueryID || event.Target == logFilterPaneID || event.Target.Scope() == logFilterRowScope || event.Target.Scope() == logFilterPresetScope) {

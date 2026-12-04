@@ -1015,6 +1015,8 @@ func (state *model) command(command string) {
 		state.filesReplaceMode = false
 	case filterLinesCommand:
 		state.openLogFilter()
+	case csvTableCommand:
+		state.toggleCSVTable()
 	case extractRegexMatchesCommand:
 		state.extractRegexMatchesToNewTab()
 	case extensionsCommand:

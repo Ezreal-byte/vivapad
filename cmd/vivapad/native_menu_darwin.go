@@ -334,6 +334,7 @@ func (state *model) syncNativeMenuBar() {
 			Title: state.preferenceText("Tools"),
 			Items: []app.MenuBarItem{
 				prefItem(formatDocumentCommand),
+				prefItem(csvTableCommand),
 				listSub(structuredToolsMenu, productivityCommands(structuredToolsMenu)),
 				listSub(encodingToolsMenu, productivityCommands(encodingToolsMenu)),
 				listSub(compareMenu, productivityCommands(compareMenu)),

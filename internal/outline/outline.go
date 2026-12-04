@@ -14,13 +14,60 @@ const maxOutlineNodes = 5000
 
 // Node describes one structural item in a JSON or XML document outline.
 type Node struct {
-	Label    string
-	Kind     string
-	Path     string
-	Line     int
-	Offset   int
-	Depth    int
-	Children []Node
+	Label     string
+	Kind      string
+	Path      string
+	Line      int
+	Offset    int
+	EndOffset int
+	Depth     int
+	Children  []Node
+}
+
+// CountStats returns total node count and maximum 1-based tree depth.
+func CountStats(nodes []Node) (total, maxDepth int) {
+	var walk func(items []Node, depth int)
+	walk = func(items []Node, depth int) {
+		for _, n := range items {
+			total++
+			if depth > maxDepth {
+				maxDepth = depth
+			}
+			if len(n.Children) > 0 {
+				walk(n.Children, depth+1)
+			}
+		}
+	}
+	walk(nodes, 1)
+	return total, maxDepth
+}
+
+// ExpandMap sets every container path in nodes to expanded (true) or collapsed (false).
+func ExpandMap(nodes []Node, expanded bool) map[string]bool {
+	out := make(map[string]bool)
+	var walk func(items []Node)
+	walk = func(items []Node) {
+		for _, n := range items {
+			if len(n.Children) > 0 {
+				out[n.Path] = expanded
+				walk(n.Children)
+			}
+		}
+	}
+	walk(nodes)
+	return out
+}
+
+// ExtractSubtree returns the source slice covered by node when valid bounds exist.
+func ExtractSubtree(src string, node Node) string {
+	if node.Offset < 0 || node.Offset >= len(src) {
+		return ""
+	}
+	end := node.EndOffset
+	if end <= node.Offset || end > len(src) {
+		end = len(src)
+	}
+	return strings.TrimSpace(src[node.Offset:end])
 }
 
 // FlatNode is a visible flattened row derived from hierarchical outline nodes.
@@ -34,7 +81,7 @@ type FlatNode struct {
 func Supports(mode, src string) bool {
 	lower := strings.ToLower(strings.TrimSpace(mode))
 	switch lower {
-	case ".json", ".json5", ".jsonc", ".xml", ".xhtml", ".svg", ".plist", ".csproj", ".config":
+	case ".json", ".json5", ".jsonc", ".xml", ".xhtml", ".svg", ".plist", ".csproj", ".config", ".yaml", ".yml":
 		return true
 	}
 	trimmed := strings.TrimSpace(src)
@@ -51,6 +98,8 @@ func Parse(mode, src string) ([]Node, error) {
 	switch lower {
 	case ".json", ".json5", ".jsonc":
 		return parseJSONOutline(src)
+	case ".yaml", ".yml":
+		return parseYAMLOutline(src)
 	case ".xml", ".xhtml", ".svg", ".plist", ".csproj", ".config":
 		return parseXMLOutline(src)
 	}
@@ -296,6 +345,7 @@ func (p *jsonParser) parseValue(label, path string, depth int) (Node, bool, erro
 			}
 			if p.pos < len(p.src) && p.src[p.pos] == '}' {
 				p.pos++
+				node.EndOffset = p.pos
 				node.Label = fmt.Sprintf("%s {%d}", label, len(node.Children))
 				return node, true, nil
 			}
@@ -331,6 +381,7 @@ func (p *jsonParser) parseValue(label, path string, depth int) (Node, bool, erro
 			}
 			if p.pos < len(p.src) && p.src[p.pos] == ']' {
 				p.pos++
+				node.EndOffset = p.pos
 				node.Label = fmt.Sprintf("%s [%d]", label, len(node.Children))
 				return node, true, nil
 			}
@@ -347,7 +398,7 @@ func (p *jsonParser) parseValue(label, path string, depth int) (Node, bool, erro
 		if len(preview) > 36 {
 			preview = preview[:36] + "…"
 		}
-		return Node{Label: fmt.Sprintf("%s: %q", label, preview), Kind: "string", Path: path, Line: startLine, Offset: startOffset, Depth: depth}, true, nil
+		return Node{Label: fmt.Sprintf("%s: %q", label, preview), Kind: "string", Path: path, Line: startLine, Offset: startOffset, EndOffset: p.pos, Depth: depth}, true, nil
 	default:
 		valStart := p.pos
 		for p.pos < len(p.src) {
@@ -368,7 +419,7 @@ func (p *jsonParser) parseValue(label, path string, depth int) (Node, bool, erro
 		} else if raw == "null" {
 			kind = "null"
 		}
-		return Node{Label: label + ": " + raw, Kind: kind, Path: path, Line: startLine, Offset: startOffset, Depth: depth}, true, nil
+		return Node{Label: label + ": " + raw, Kind: kind, Path: path, Line: startLine, Offset: startOffset, EndOffset: p.pos, Depth: depth}, true, nil
 	}
 }
 
@@ -461,6 +512,7 @@ func parseXMLOutline(src string) ([]Node, error) {
 				continue
 			}
 			done := stack[len(stack)-1].node
+			done.EndOffset = int(dec.InputOffset())
 			stack = stack[:len(stack)-1]
 			if len(stack) == 0 {
 				roots = append(roots, done)
