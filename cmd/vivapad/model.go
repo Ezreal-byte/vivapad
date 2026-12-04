@@ -16,6 +16,7 @@ import (
 	"vivapad/internal/foldertree"
 	"vivapad/internal/hashops"
 	"vivapad/internal/macro"
+	"vivapad/internal/outline"
 	"vivapad/internal/preferences"
 	"vivapad/internal/printing"
 	"vivapad/internal/recent"
@@ -83,6 +84,15 @@ var (
 	leftDockFunctionsID        = tree.ID(page, "left-dock-functions")
 	leftDockDocumentsID        = tree.ID(page, "left-dock-documents")
 	leftDockCharactersID       = tree.ID(page, "left-dock-characters")
+	leftDockOutlineID          = tree.ID(page, "left-dock-outline")
+	outlinePanelID             = tree.ID(page, "outline-panel")
+	outlineCloseID             = tree.ID(page, "outline-close")
+	outlineFilterID            = tree.ID(page, "outline-filter")
+	outlineCopyPathID          = tree.ID(page, "outline-copy-path")
+	outlineRowScope            = tree.Sub(page, tree.Name("outline-rows"))
+	outlineToggleScope         = tree.Sub(page, tree.Name("outline-toggle"))
+	markdownPreviewID          = tree.ID(page, "markdown-preview")
+	markdownPreviewCloseID     = tree.ID(page, "markdown-preview-close")
 	characterPanelID           = tree.ID(page, "character-panel")
 	characterCloseID           = tree.ID(page, "character-close")
 	characterPrevID            = tree.ID(page, "character-previous")
@@ -439,6 +449,25 @@ type model struct {
 	overlaySessionRequired        bool
 	largeRecovery                 []largeRecoveryCandidate
 	largeResultRevision           uint64
+	largeResultOverlayVersion     uint64
+	largeResultOverlay            bool
+	outlineFilter                 *text.Editor
+	outlineFilterFocus            bool
+	outlineExpanded               map[string]bool
+	outlineSelectedPath           string
+	outlineSelectedLine           int
+	outlineOffset                 int
+	outlinePageRows               int
+	outlineCacheDoc               *document.Document
+	outlineCacheLen               int
+	outlineCacheHash              uint64
+	outlineCacheMode              string
+	outlineNodes                  []outline.Node
+	outlineErr                    error
+	outlineFlat                   []outline.FlatNode
+	outlineCopyFn                 func(string) error
+	markdownScrollY               float32
+	markdownMaxScroll             float32
 	space                         *workspace.Workspace
 	editors                       map[*document.Document]*components.CodeEditor
 	secondEditors                 map[*document.Document]*components.CodeEditor

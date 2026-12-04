@@ -50,8 +50,18 @@ func (file *File) Search(ctx context.Context, query string, options SearchOption
 }
 
 func (file *File) Find(ctx context.Context, query string, options SearchOptions, boundary int64, backward bool) (hit Match, found bool, err error) {
+	return findInScan(query, options, boundary, backward,
+		func(visit func(Match, []int, int64) bool) error {
+			return file.scanMatchesWithGroups(ctx, query, options, false, visit)
+		},
+		func(start, end int64) (int, error) {
+			return file.CountRunesContext(ctx, start, end)
+		})
+}
+
+func findInScan(query string, options SearchOptions, boundary int64, backward bool, scan func(func(Match, []int, int64) bool) error, countRunes func(int64, int64) (int, error)) (hit Match, found bool, err error) {
 	var wrap Match
-	err = file.scanMatchesWithGroups(ctx, query, options, false, func(candidate Match, _ []int, _ int64) bool {
+	err = scan(func(candidate Match, _ []int, _ int64) bool {
 		if candidate.Offset == candidate.End {
 			return true
 		}
@@ -79,7 +89,7 @@ func (file *File) Find(ctx context.Context, query string, options SearchOptions,
 	}
 	if err == nil && found {
 		var count int
-		count, err = file.CountRunesContext(ctx, hit.lineStart, hit.Offset)
+		count, err = countRunes(hit.lineStart, hit.Offset)
 		hit.Column = count + 1
 	}
 	return
@@ -137,6 +147,10 @@ func (file *File) scanMatchesWithGroups(ctx context.Context, query string, optio
 		}
 		return ctx.Err()
 	}
+	return scanMatchesWithGroupsSource(check, file.handle, file.Progress().Size, query, options, preview, visit)
+}
+
+func scanMatchesWithGroupsSource(check func() error, source io.ReaderAt, size int64, query string, options SearchOptions, preview bool, visit func(Match, []int, int64) bool) error {
 	if err := check(); err != nil {
 		return err
 	}
@@ -157,7 +171,7 @@ func (file *File) scanMatchesWithGroups(ctx context.Context, query string, optio
 			asciiNeedle = bytes.ToLower(asciiNeedle)
 		}
 	}
-	reader := &searchReader{check: check, source: file.handle, size: file.Progress().Size, buffer: make([]byte, pageSize), base: -1}
+	reader := &searchReader{check: check, source: source, size: size, buffer: make([]byte, pageSize), base: -1}
 	var scratch []byte
 	var contextual []byte
 	var shortFolded, longWindow, longFolded []byte
@@ -244,7 +258,7 @@ func (file *File) scanMatchesWithGroups(ctx context.Context, query string, optio
 			lineReader := reader
 			scanStart, scanEnd, contentStart, contentEnd, physicalBase := offset, end, offset, end, int64(0)
 			if prefix != 0 || suffix != 0 {
-				contextSource := &lineContextReader{source: file.handle, offset: offset, end: end, prefix: int64(prefix), suffix: int64(suffix)}
+				contextSource := &lineContextReader{source: source, offset: offset, end: end, prefix: int64(prefix), suffix: int64(suffix)}
 				lineReader = &searchReader{source: contextSource, check: check, size: contextSource.size()}
 				scanStart, scanEnd = 0, contextSource.size()
 				contentStart, contentEnd, physicalBase = int64(prefix), int64(prefix)+length, offset-int64(prefix)

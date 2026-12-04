@@ -34,6 +34,8 @@ var structuredTools = []textTool{
 	{"JSON to YAML", texttools.JSONToYAML},
 	{"YAML to JSON", texttools.YAMLToJSON},
 	{"Format XML", func(src string) (string, error) { return texttools.FormatXML(src, "  ") }},
+	{"Align CSV Columns", func(src string) (string, error) { return texttools.AlignCSV(src, 0) }},
+	{"Deduplicate CSV Rows", func(src string) (string, error) { return texttools.DeduplicateCSV(src, 0) }},
 }
 
 var encodingTools = []textTool{

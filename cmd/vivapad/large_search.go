@@ -10,15 +10,17 @@ import (
 )
 
 type largeSearchJob struct {
-	doc           *document.Document
-	query         string
-	options       document.SearchOptions
-	sourceQuery   string
-	sourceOptions document.SearchOptions
-	revision      uint64
-	all           bool
-	cancel        context.CancelFunc
-	reply         chan largeSearchReply
+	doc            *document.Document
+	query          string
+	options        document.SearchOptions
+	sourceQuery    string
+	sourceOptions  document.SearchOptions
+	revision       uint64
+	overlayMode    bool
+	overlayVersion uint64
+	all            bool
+	cancel         context.CancelFunc
+	reply          chan largeSearchReply
 }
 
 type largeSearchReply struct {
@@ -60,10 +62,17 @@ func (state *model) startLargeSearchWith(doc *document.Document, query string, o
 	state.cancelLargeSearch()
 	state.cancelFileSearch()
 	file := doc.LargeFile()
+	overlay := doc.Overlay()
+	overlayMode := doc.OverlayEditing() && overlay != nil
+	var overlayVersion uint64
+	if overlayMode {
+		overlayVersion = overlay.Version()
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &largeSearchJob{doc: doc, query: query, options: options,
 		sourceQuery: state.query.String(), sourceOptions: state.searchOptions, all: all, cancel: cancel,
-		revision: file.Progress().Revision, reply: make(chan largeSearchReply, 1)}
+		revision: file.Progress().Revision, overlayMode: overlayMode, overlayVersion: overlayVersion,
+		reply: make(chan largeSearchReply, 1)}
 	state.largeSearch = job
 	view := state.largeView(doc, state.activePane)
 	_, _, boundary := view.position()
@@ -83,10 +92,18 @@ func (state *model) startLargeSearchWith(doc *document.Document, query string, o
 	go func() {
 		options := largefile.SearchOptions(job.options)
 		var reply largeSearchReply
-		if all {
-			reply.result, reply.err = file.Search(ctx, query, options, largefile.MaxMatches)
+		if overlayMode {
+			if all {
+				reply.result, reply.err = overlay.Search(ctx, query, options, largefile.MaxMatches)
+			} else {
+				reply.hit, reply.found, reply.err = overlay.Find(ctx, query, options, boundary, backward)
+			}
 		} else {
-			reply.hit, reply.found, reply.err = file.Find(ctx, query, options, boundary, backward)
+			if all {
+				reply.result, reply.err = file.Search(ctx, query, options, largefile.MaxMatches)
+			} else {
+				reply.hit, reply.found, reply.err = file.Find(ctx, query, options, boundary, backward)
+			}
 		}
 		job.reply <- reply
 		wake()
@@ -112,7 +129,12 @@ func (state *model) consumeLargeSearch() {
 			state.setLargeSearchNotice(job.doc, reply.err.Error())
 			return
 		}
-		if job.doc.LargeFile().Progress().Revision != job.revision {
+		if job.overlayMode {
+			if ov := job.doc.Overlay(); !job.doc.OverlayEditing() || ov == nil || ov.Version() != job.overlayVersion {
+				state.setLargeSearchNotice(job.doc, staleSearchResultNotice)
+				return
+			}
+		} else if job.doc.LargeFile().Progress().Revision != job.revision {
 			state.setLargeSearchNotice(job.doc, staleSearchResultNotice)
 			return
 		}
@@ -132,6 +154,7 @@ func (state *model) consumeLargeSearch() {
 		}
 		state.replaceFileResults(result)
 		state.resultDocument, state.resultQuery, state.largeResultRevision = job.doc, job.query, job.revision
+		state.largeResultOverlay, state.largeResultOverlayVersion = job.overlayMode, job.overlayVersion
 		state.resultOffset, state.resultSelected = 0, -1
 		state.resultsOpen, state.searchOpen, state.goToOpen = true, false, false
 		state.setLargeSearchNotice(job.doc, fmt.Sprintf("%d matches in current document", len(result.Matches)))
@@ -143,7 +166,12 @@ func (state *model) consumeLargeSearch() {
 }
 
 func (state *model) openLargeResult(doc *document.Document, match searchfiles.Match, index int) bool {
-	if doc.LargeFile().Progress().Revision != state.largeResultRevision {
+	if state.largeResultOverlay {
+		if ov := doc.Overlay(); !doc.OverlayEditing() || ov == nil || ov.Version() != state.largeResultOverlayVersion {
+			state.notice = staleSearchResultNotice
+			return false
+		}
+	} else if doc.LargeFile().Progress().Revision != state.largeResultRevision {
 		state.notice = staleSearchResultNotice
 		return false
 	}

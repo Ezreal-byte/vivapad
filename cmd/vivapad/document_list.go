@@ -30,6 +30,9 @@ func (state *model) leftDockCount() int {
 	if state.projects.visible {
 		count++
 	}
+	if state.outlineVisible {
+		count++
+	}
 	return count
 }
 

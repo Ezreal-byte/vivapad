@@ -243,6 +243,9 @@ func (state *model) resolveTextInput(context app.TextInputContext) *app.TextInpu
 	if state.functionListVisible && state.activeDock() == "functions" && context.ID == functionFilterID {
 		return &app.TextInput{Editor: state.functionFilter}
 	}
+	if state.outlineVisible && state.activeDock() == "outline" && context.ID == outlineFilterID {
+		return &app.TextInput{Editor: state.ensureOutlineFilter()}
+	}
 	switch context.ID {
 	case editorID:
 		return state.documentTextInput(0)

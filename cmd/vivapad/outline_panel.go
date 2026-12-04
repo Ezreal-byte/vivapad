@@ -1,0 +1,244 @@
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/components"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
+	"vivapad/internal/document"
+	"vivapad/internal/outline"
+)
+
+const outlinePanelCommand = "Outline Panel"
+
+func (state *model) ensureOutlineFilter() *text.Editor {
+	if state.outlineFilter == nil {
+		state.outlineFilter = text.NewEditor("")
+	}
+	return state.outlineFilter
+}
+
+func (state *model) toggleOutlinePanel() {
+	state.outlineVisible = !state.outlineVisible
+	if state.outlineVisible {
+		state.activeLeftDock = "outline"
+		state.outlineFilterFocus = true
+	} else {
+		state.activeLeftDock = state.activeDock()
+	}
+	state.invalidator.Invalidate()
+}
+
+func (state *model) outlineForDoc(doc *document.Document) ([]outline.Node, error, bool) {
+	if doc == nil || doc.Lightweight() || doc.LargeFile() != nil || doc.Editor == nil {
+		return nil, nil, false
+	}
+	mode := state.languageFor(doc)
+	value := doc.Editor.String()
+	if !outline.Supports(mode, value) {
+		return nil, nil, false
+	}
+	sigLen, sigHash := contentSignature(value)
+	if state.outlineCacheDoc == doc && state.outlineCacheLen == sigLen &&
+		state.outlineCacheHash == sigHash && state.outlineCacheMode == mode {
+		return state.outlineNodes, state.outlineErr, true
+	}
+	nodes, err := outline.Parse(mode, value)
+	state.outlineCacheDoc = doc
+	state.outlineCacheLen = sigLen
+	state.outlineCacheHash = sigHash
+	state.outlineCacheMode = mode
+	state.outlineNodes = nodes
+	state.outlineErr = err
+	return nodes, err, true
+}
+
+func (state *model) scrollOutlinePanel(event gfx.ScrollEvent) gfx.EventResult {
+	step := 1
+	if event.StepY(22) < 0 {
+		step = -1
+	}
+	state.outlineOffset = min(max(0, state.outlineOffset+step), max(0, len(state.outlineFlat)-state.outlinePageRows))
+	return gfx.EventResult{Handled: true, Repaint: true}
+}
+
+func (state *model) outlineFilterKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	if event.Key == gfx.KeyEscape {
+		state.requestEditorCommandFocus()
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.commandEditorFocusID()}, true
+	}
+	return gfx.EventResult{}, false
+}
+
+func (state *model) paintOutlinePanel(canvas *gfx.Canvas, bounds gfx.Rect) {
+	palette := state.palette()
+	canvas.Fill(bounds, palette.dock)
+	canvas.Fill(gfx.Rect{X: bounds.Width - 1, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
+	canvas.Fill(gfx.Rect{X: 0, Y: bounds.Y + 32, Width: bounds.Width, Height: 1}, palette.border)
+
+	copyBtnW := float32(62)
+	titleW := max(20, bounds.Width-34-copyBtnW)
+	state.interfaceLabel(canvas, state.tr("Outline", "结构大纲"), gfx.Rect{X: 9, Y: bounds.Y + 3, Width: titleW, Height: 27}, palette.text, 11)
+
+	copyBtn := gfx.Rect{X: bounds.Width - 28 - copyBtnW, Y: bounds.Y + 5, Width: copyBtnW, Height: 22}
+	copyEnabled := state.outlineSelectedPath != ""
+	copyBg, copyFg := palette.toolbar, palette.text
+	if !copyEnabled {
+		copyFg = palette.muted
+	} else if canvas.Hovered() == outlineCopyPathID {
+		copyBg = palette.hover
+	}
+	canvas.RoundedBorder(copyBtn, 5, 1, palette.border, copyBg)
+	canvas.LabelCenter(state.tr("Copy Path", "复制路径"), copyBtn, gfx.TextStyle{Size: 10.5, Color: copyFg})
+	canvas.HitWithOptions(outlineCopyPathID, copyBtn, state.tr("Copy Path", "复制路径"), gfx.HitOptions{Role: gfx.RoleButton, Disabled: !copyEnabled, SkipFocus: true})
+	if copyEnabled && canvas.Clicked(outlineCopyPathID) {
+		fn := state.outlineCopyFn
+		if fn == nil {
+			fn = app.SetClipboardText
+		}
+		if err := fn(state.outlineSelectedPath); err == nil {
+			msg := state.tr("Copied path: ", "已复制路径：") + state.outlineSelectedPath
+			state.notice = msg
+			state.showToast(msg)
+		} else {
+			state.notice = err.Error()
+		}
+	}
+
+	closeBounds := gfx.Rect{X: bounds.Width - 25, Y: bounds.Y + 7, Width: 18, Height: 18}
+	if canvas.Hovered() == outlineCloseID {
+		canvas.Rounded(closeBounds, 5, palette.hover)
+	}
+	canvas.DrawIcon(closeIcon, closeBounds.Inset(gfx.All(3)), palette.muted)
+	if hitButton(canvas, outlineCloseID, closeBounds, state.tr("Close Outline Panel", "关闭大纲面板")) {
+		state.outlineVisible = false
+		state.activeLeftDock = state.activeDock()
+	}
+
+	filterEd := state.ensureOutlineFilter()
+	theme := state.uiTheme()
+	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 26, 11, 6
+	theme.Border, theme.Ring = palette.border, palette.accent
+	components.PaintInput(canvas, theme, gfx.Rect{X: 8, Y: bounds.Y + 39, Width: bounds.Width - 17, Height: 26}, components.InputSnapshot{
+		ID: outlineFilterID, Label: state.tr("Filter outline", "筛选大纲节点"), Placeholder: state.tr("Filter keys / paths", "筛选键名或路径"), Value: filterEd.String(), PlatformEditing: canvas.Focused() == outlineFilterID,
+	})
+	if state.outlineFilterFocus {
+		canvas.RequestFocus(outlineFilterID)
+		state.outlineFilterFocus = false
+	}
+
+	rowArea := gfx.Rect{X: 1, Y: bounds.Y + 72, Width: bounds.Width - 2, Height: max(0, bounds.Height-72)}
+	canvas.HitWithOptions(outlinePanelID, rowArea, state.tr("Document outline tree", "文档结构大纲"), gfx.HitOptions{Role: gfx.RoleGroup})
+
+	doc := state.space.Current()
+	if state.splitEnabled {
+		doc = state.paneDocument(state.activePane)
+	}
+	nodes, err, supported := state.outlineForDoc(doc)
+	if state.outlineExpanded == nil {
+		state.outlineExpanded = make(map[string]bool)
+	}
+	query := strings.TrimSpace(filterEd.String())
+	if supported && err == nil {
+		state.outlineFlat = outline.Flatten(nodes, state.outlineExpanded, query)
+	} else {
+		state.outlineFlat = nil
+	}
+	state.outlinePageRows = max(1, int(rowArea.Height/23))
+	state.outlineOffset = min(max(0, state.outlineOffset), max(0, len(state.outlineFlat)-state.outlinePageRows))
+
+	canvas.Clip(rowArea)
+	jumpOffset := -1
+	jumpPath := ""
+	jumpLine := 0
+	togglePath := ""
+	toggleCur := false
+
+	for pos := state.outlineOffset; pos < len(state.outlineFlat) && pos-state.outlineOffset < state.outlinePageRows; pos++ {
+		item := state.outlineFlat[pos]
+		row := gfx.Rect{X: 4, Y: rowArea.Y + float32(pos-state.outlineOffset)*23, Width: rowArea.Width - 7, Height: 23}
+		rowID := outlineRowScope.At(pos & functionRowIndexMask)
+		selected := item.Node.Path == state.outlineSelectedPath && state.outlineSelectedPath != ""
+		if selected {
+			canvas.Rounded(row, 5, palette.selectedRow)
+			canvas.Rounded(gfx.Rect{X: row.X + 2, Y: row.Y + 4, Width: 2, Height: row.Height - 8}, 1, palette.accent)
+		} else if canvas.Hovered() == rowID {
+			canvas.Rounded(row, 5, palette.hover)
+		}
+
+		indent := float32(min(6, item.Node.Depth)) * 12
+		if item.HasChildren {
+			togRect := gfx.Rect{X: row.X + 4 + indent, Y: row.Y + 3, Width: 16, Height: 17}
+			togID := outlineToggleScope.At(pos & functionRowIndexMask)
+			if canvas.Hovered() == togID {
+				canvas.Rounded(togRect, 4, palette.hover)
+			}
+			glyph := "▸"
+			if item.Expanded {
+				glyph = "▾"
+			}
+			canvas.LabelCenter(glyph, togRect, gfx.TextStyle{Size: 10.5, Color: palette.muted})
+			canvas.HitWithOptions(togID, togRect, state.tr("Toggle node", "展开/折叠"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+			if canvas.Clicked(togID) {
+				togglePath = item.Node.Path
+				toggleCur = item.Expanded
+			}
+		}
+
+		labelX := row.X + 22 + indent
+		lineHint := ":" + strconv.Itoa(item.Node.Line)
+		hintW := canvas.TextWidth(lineHint, 10) + 6
+		labelW := max(16, row.X+row.Width-labelX-hintW-6)
+		labelText := canvas.FitLine(item.Node.Label, 11, gfx.WeightRegular, labelW)
+		state.interfaceLabel(canvas, labelText, gfx.Rect{X: labelX, Y: row.Y, Width: labelW, Height: row.Height}, palette.text, 11)
+		canvas.Label(lineHint, gfx.Rect{X: row.X + row.Width - hintW, Y: row.Y, Width: hintW, Height: row.Height}, gfx.TextStyle{Size: 10, Color: palette.muted})
+
+		hitRect := gfx.Rect{X: labelX - 2, Y: row.Y, Width: max(12, row.X+row.Width-labelX+2), Height: row.Height}
+		if !item.HasChildren {
+			hitRect = row
+		}
+		canvas.HitWithOptions(rowID, hitRect, item.Node.Label, gfx.HitOptions{
+			Role: gfx.RoleButton,
+			Hint: fmt.Sprintf("%s (line %d)", item.Node.Path, item.Node.Line),
+		})
+		if canvas.Clicked(rowID) {
+			jumpOffset = item.Node.Offset
+			jumpPath = item.Node.Path
+			jumpLine = item.Node.Line
+		}
+	}
+
+	if len(state.outlineFlat) == 0 {
+		msg := state.tr("Open a JSON or XML document", "打开 JSON 或 XML 文档即可查看大纲")
+		if supported {
+			if err != nil {
+				msg = state.tr("Parse error: ", "解析失败：") + err.Error()
+			} else if query != "" {
+				msg = state.tr("No matching nodes", "无匹配节点")
+			} else {
+				msg = state.tr("Empty structure", "暂无结构节点")
+			}
+		}
+		smallLabel(canvas, canvas.FitLine(msg, 11, gfx.WeightRegular, rowArea.Width-20), gfx.Rect{X: 12, Y: rowArea.Y + 8, Width: rowArea.Width - 20, Height: 24}, palette.muted, 11)
+	}
+	canvas.Unclip()
+
+	if togglePath != "" {
+		state.outlineExpanded[togglePath] = !toggleCur
+		state.invalidator.Invalidate()
+	}
+	if jumpPath != "" && doc != nil && doc.Editor != nil {
+		state.outlineSelectedPath = jumpPath
+		state.outlineSelectedLine = jumpLine
+		val := doc.Editor.String()
+		off := min(max(0, jumpOffset), len(val))
+		doc.Editor.MoveTo(doc.Editor.RuneIndex(off), false)
+		state.codeEditor().Reveal(off)
+		state.focusEditorOnTabClick(canvas)
+		state.invalidator.Invalidate()
+	}
+}

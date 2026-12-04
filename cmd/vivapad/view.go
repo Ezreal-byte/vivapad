@@ -29,7 +29,7 @@ var menuCommands = [...][]string{
 		"Replace in Files...", "Find All in Current Document", "Find All in Open Documents", "Replace All in Open Documents",
 		"Clear Marks", "Next Change", "Previous Change", "Clear Change History",
 	},
-	{"Show Line Numbers", "Word Wrap", "Zoom In", "Zoom Out", "Restore Default Zoom", "Split View", "Move to Other View", "Clone to Other View", "Folder as Workspace", "Show Symbol", "Tab", "Fold All", "Unfold All", "Fold Current Level", "Unfold Current Level", "Fold Level", "Unfold Level", "Document Map", "Function List", "Document List", "Synchronize Vertical Scrolling", "Synchronize Horizontal Scrolling", textDirectionRTL, textDirectionLTR, "Summary...", "Monitoring (tail -f)", "Focus on Another View", "Hide Lines", "Always on Top", "Toggle Full Screen Mode", "Synchronize Zoom Across Views", distractionFreeCommand, namedBrowserMenuCommand, postItCommand, compareMenu, projectPanelCommand, hexViewCommand, themeMenuCommand},
+	{"Show Line Numbers", "Word Wrap", "Zoom In", "Zoom Out", "Restore Default Zoom", "Split View", "Move to Other View", "Clone to Other View", "Folder as Workspace", "Show Symbol", "Tab", "Fold All", "Unfold All", "Fold Current Level", "Unfold Current Level", "Fold Level", "Unfold Level", "Document Map", "Function List", "Document List", outlinePanelCommand, "Synchronize Vertical Scrolling", "Synchronize Horizontal Scrolling", textDirectionRTL, textDirectionLTR, "Summary...", "Monitoring (tail -f)", "Focus on Another View", "Hide Lines", "Always on Top", "Toggle Full Screen Mode", "Synchronize Zoom Across Views", distractionFreeCommand, namedBrowserMenuCommand, postItCommand, markdownPreviewCommand, compareMenu, projectPanelCommand, hexViewCommand, themeMenuCommand},
 	{"Unix (LF)", "Windows (CR LF)", "UTF-8", "UTF-8 BOM", "UTF-16 LE", "UTF-16 BE", "GB18030", "Windows-1252", "Character sets", batchConvertCommand},
 	{"Normal Text", "Go", "JavaScript", "TypeScript", "Python", "JSON", "HTML", "CSS", "Markdown", "SQL"},
 	{"Preferences...", "Tab Width: 2", "Tab Width: 4", "Tab Width: 8", "Indent: Language Default", "Indent: Tabs", "Indent: Spaces", "Auto Indent", "Pair Brackets", "Date Time Format...", "Change History: Margin", "Change History: Indicator", "Change History: Both", "Change History: Off", shortcutMapperCommand, styleConfiguratorCommand, nppImportCommand},
@@ -188,6 +188,8 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 			state.paintCharacterPanel(canvas, leftBounds)
 		case "projects":
 			state.paintProjectPanel(canvas, leftBounds)
+		case "outline":
+			state.paintOutlinePanel(canvas, leftBounds)
 		default:
 			state.paintFolderPanel(canvas, leftBounds)
 		}
@@ -866,6 +868,10 @@ func (state *model) paintEditor(canvas *gfx.Canvas, bounds gfx.Rect) {
 		state.notice = "Compare is unavailable for large documents"
 	}
 	if !state.splitEnabled {
+		if state.shouldShowMarkdownPreview(state.space.Current()) {
+			state.paintMarkdownSplit(canvas, bounds, state.space.Current())
+			return
+		}
 		state.paintPane(canvas, bounds, 0, state.space.Current())
 		return
 	}
@@ -977,6 +983,13 @@ func (state *model) paintPane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc
 	}
 	if snapshot.Language == ".nfo" {
 		snapshot.MonoFace, snapshot.Highlight = gfx.MonoClassic, nil
+	}
+	if state.rainbowCSV && (strings.EqualFold(snapshot.Language, ".csv") || strings.EqualFold(snapshot.Language, ".tsv")) {
+		suffix := ":rainbow-light"
+		if state.renderTheme != syntax.ClassicLight {
+			suffix = ":rainbow-dark"
+		}
+		snapshot.Language = strings.ToLower(snapshot.Language) + suffix
 	}
 	if snapshot.Language == ".go" {
 		highlighter := state.goHighlighters[doc]
@@ -2437,6 +2450,10 @@ func (state *model) menuSelected(command string) bool {
 		return state.functionListVisible
 	case "Document List":
 		return state.documentListVisible
+	case outlinePanelCommand:
+		return state.outlineVisible
+	case markdownPreviewCommand:
+		return state.markdownPreviewOpen
 	case characterPanelCommand:
 		return state.characterVisible
 	case "Synchronize Vertical Scrolling":

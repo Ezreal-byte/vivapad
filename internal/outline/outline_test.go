@@ -1,0 +1,44 @@
+package outline
+
+import "testing"
+
+func TestParseJSONOutlineAndPaths(t *testing.T) {
+	src := "{\n  \"service\": \"vivapad\",\n  \"users\": [\n    {\"name\": \"Alice\", \"active\": true},\n    {\"name\": \"Bob\"}\n  ]\n}"
+	nodes, err := Parse(".json", src)
+	if err != nil {
+		t.Fatalf("Parse JSON error: %v", err)
+	}
+	if len(nodes) != 1 || len(nodes[0].Children) != 2 {
+		t.Fatalf("unexpected root nodes: %+v", nodes)
+	}
+	users := nodes[0].Children[1]
+	if users.Path != "$.users" || users.Line != 3 {
+		t.Fatalf("users node = %+v", users)
+	}
+	if len(users.Children) != 2 || users.Children[1].Children[0].Path != "$.users[1].name" || users.Children[1].Children[0].Line != 5 {
+		t.Fatalf("nested child = %+v", users.Children)
+	}
+
+	flat := Flatten(nodes, map[string]bool{"$": true}, "bob")
+	if len(flat) != 4 || flat[3].Node.Path != "$.users[1].name" {
+		t.Fatalf("filtered flatten = %+v", flat)
+	}
+}
+
+func TestParseXMLOutlineAndXPaths(t *testing.T) {
+	src := "<root>\n  <item id=\"a\"><title>One</title></item>\n  <item id=\"b\"><title>Two</title></item>\n</root>\n"
+	nodes, err := Parse(".xml", src)
+	if err != nil {
+		t.Fatalf("Parse XML error: %v", err)
+	}
+	if len(nodes) != 1 || nodes[0].Path != "/root" {
+		t.Fatalf("root = %+v", nodes)
+	}
+	if len(nodes[0].Children) != 2 {
+		t.Fatalf("children = %+v", nodes[0].Children)
+	}
+	second := nodes[0].Children[1]
+	if second.Path != "/root/item[2]" || second.Line != 3 || second.Children[0].Path != "/root/item[2]/title[1]" {
+		t.Fatalf("second item = %+v", second)
+	}
+}

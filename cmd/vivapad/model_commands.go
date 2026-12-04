@@ -316,6 +316,14 @@ func (state *model) command(command string) {
 		}
 	case "Switch to Document List":
 		state.documentListVisible, state.activeLeftDock, state.documentListFocusRequested = true, "documents", true
+	case outlinePanelCommand:
+		state.toggleOutlinePanel()
+	case markdownPreviewCommand:
+		state.markdownPreviewOpen = !state.markdownPreviewOpen
+		if state.markdownPreviewOpen && state.splitEnabled {
+			state.toggleSplit()
+		}
+		state.invalidator.Invalidate()
 	case "Document Map":
 		state.documentMapVisible = !state.documentMapVisible
 		state.documentMapDragging = false

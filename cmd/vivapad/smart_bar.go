@@ -143,6 +143,19 @@ func (state *model) detectSmartPill(doc *document.Document, value string) (smart
 			}, true
 		}
 	}
+	// 5. CSV / TSV quick tools.
+	if (lang == ".csv" || lang == ".tsv") && !doc.Lightweight() && doc.LargeFile() == nil && strings.Contains(value, "\n") {
+		if dismissed != "csv" {
+			return smartPillSpec{
+				kind:  "csv",
+				badge: state.tr("Tabular Data", "表格数据"),
+				act1:  state.tr("Align", "对齐列"),
+				cmd1:  func(s *model, _ *document.Document) { s.command("Align CSV Columns") },
+				act2:  state.tr("Dedupe", "去重"),
+				cmd2:  func(s *model, _ *document.Document) { s.command("Deduplicate CSV Rows") },
+			}, true
+		}
+	}
 	return smartPillSpec{}, false
 }
 

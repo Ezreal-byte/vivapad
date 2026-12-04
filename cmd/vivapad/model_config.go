@@ -521,6 +521,13 @@ func newConfig(state *model) app.Config {
 			(event.Target == functionPanelID || event.Target.Scope() == functionSymbolScope) {
 			return state.scrollFunctionList(event)
 		}
+		if state.outlineVisible && state.activeDock() == "outline" &&
+			(event.Target == outlinePanelID || event.Target.Scope() == outlineRowScope || event.Target.Scope() == outlineToggleScope) {
+			return state.scrollOutlinePanel(event)
+		}
+		if state.markdownPreviewOpen && event.Target == markdownPreviewID {
+			return state.scrollMarkdownPreview(event)
+		}
 		if state.documentMapVisible && event.Target == documentMapID {
 			result := state.codeEditor().Scroll(event)
 			state.syncScrollFrom(state.activePane)
@@ -766,6 +773,9 @@ func newConfig(state *model) app.Config {
 		if state.functionListVisible && state.activeDock() == "functions" && event.Target == functionFilterID {
 			return gfx.EventResult{}
 		}
+		if state.outlineVisible && state.activeDock() == "outline" && event.Target == outlineFilterID {
+			return gfx.EventResult{}
+		}
 		if state.macroSaveOpen || state.macroRunOpen {
 			if event.Target == macroNameID || event.Target == macroCountID {
 				return gfx.EventResult{}
@@ -988,6 +998,11 @@ func newConfig(state *model) app.Config {
 		}
 		if state.functionListVisible && state.activeDock() == "functions" && event.Target == functionFilterID {
 			if result, handled := state.functionListKey(event); handled {
+				return result
+			}
+		}
+		if state.outlineVisible && state.activeDock() == "outline" && event.Target == outlineFilterID {
+			if result, handled := state.outlineFilterKey(event); handled {
 				return result
 			}
 		}

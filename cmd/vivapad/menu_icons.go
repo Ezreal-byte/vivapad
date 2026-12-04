@@ -203,7 +203,7 @@ func menuCommandIcon(command string) (gfx.Icon, bool) {
 	case "Change History":
 		return historyIcon, true
 
-	case "Show Line Numbers", "Document List", "Function List", "Document Map", projectPanelCommand, "Show Symbol", "Tab", "Fold All", "Unfold All", "Fold Current Level", "Unfold Current Level", "Fold Level", "Unfold Level":
+	case "Show Line Numbers", "Document List", "Function List", outlinePanelCommand, "Document Map", projectPanelCommand, "Show Symbol", "Tab", "Fold All", "Unfold All", "Fold Current Level", "Unfold Current Level", "Fold Level", "Unfold Level":
 		return sidebarIcon, true
 	case "Word Wrap":
 		return wrapIcon, true
@@ -217,7 +217,7 @@ func menuCommandIcon(command string) (gfx.Icon, bool) {
 		return splitIcon, true
 	case compareMenu:
 		return diffIcon, true
-	case "Monitoring (tail -f)", "Hide Lines":
+	case "Monitoring (tail -f)", "Hide Lines", markdownPreviewCommand:
 		return eyeIcon, true
 	case "Always on Top":
 		return pinIcon, true

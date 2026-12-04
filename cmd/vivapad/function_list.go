@@ -30,6 +30,9 @@ func (state *model) activeDock() string {
 	if state.projects.visible && state.activeLeftDock == "projects" {
 		return "projects"
 	}
+	if state.outlineVisible && state.activeLeftDock == "outline" {
+		return "outline"
+	}
 	if state.characterVisible && state.activeLeftDock == "characters" {
 		return "characters"
 	}
@@ -53,6 +56,9 @@ func (state *model) activeDock() string {
 	}
 	if state.projects.visible {
 		return "projects"
+	}
+	if state.outlineVisible {
+		return "outline"
 	}
 	return ""
 }
@@ -160,7 +166,7 @@ func (state *model) paintLeftDockTabs(canvas *gfx.Canvas, bounds gfx.Rect) {
 	canvas.Fill(bounds, palette.tabs)
 	canvas.Fill(gfx.Rect{X: bounds.Width - 1, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
 	canvas.Fill(gfx.Rect{Y: bounds.Y + bounds.Height - 1, Width: bounds.Width, Height: 1}, palette.border)
-	var tabs [5]struct {
+	var tabs [6]struct {
 		id    gfx.ID
 		label string
 		mode  string
@@ -201,6 +207,13 @@ func (state *model) paintLeftDockTabs(canvas *gfx.Canvas, bounds gfx.Rect) {
 		}{leftDockProjectsID, "Projects", "projects"}
 		count++
 	}
+	if state.outlineVisible {
+		tabs[count] = struct {
+			id          gfx.ID
+			label, mode string
+		}{leftDockOutlineID, "Outline", "outline"}
+		count++
+	}
 	for index, tab := range tabs[:count] {
 		item := gfx.Rect{X: float32(index) * bounds.Width / float32(count), Y: bounds.Y, Width: bounds.Width / float32(count), Height: bounds.Height - 1}
 		selected := state.activeDock() == tab.mode
@@ -219,6 +232,8 @@ func (state *model) paintLeftDockTabs(canvas *gfx.Canvas, bounds gfx.Rect) {
 				label = "Funcs"
 			case "characters":
 				label = "Chars"
+			case "outline":
+				label = "Outline"
 			}
 		}
 		size := state.interfaceSize(11)
@@ -228,6 +243,7 @@ func (state *model) paintLeftDockTabs(canvas *gfx.Canvas, bounds gfx.Rect) {
 		if canvas.Clicked(tab.id) {
 			state.activeLeftDock = tab.mode
 			state.functionFilterFocus = tab.mode == "functions"
+			state.outlineFilterFocus = tab.mode == "outline"
 		}
 	}
 }

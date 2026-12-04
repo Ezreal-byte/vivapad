@@ -36,6 +36,9 @@ func (highlighter *Highlighter) highlightContext(language, line, prefix, suffix 
 	if strings.EqualFold(language, ".ans") {
 		return highlightANSI(line, dst)
 	}
+	if delim, dark, ok := rainbowCSVMode(language); ok {
+		return HighlightCSV(line, delim, dark, dst)
+	}
 	key := cacheKey{language: language, line: line, prefix: prefix, suffix: suffix}
 	if cached, ok := highlighter.lines[key]; ok {
 		return append(dst, cached...)
