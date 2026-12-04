@@ -12,6 +12,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"vivapad/internal/datetime"
 	"vivapad/internal/document"
+	"vivapad/internal/editorconfig"
 	"vivapad/internal/external"
 	"vivapad/internal/foldertree"
 	"vivapad/internal/hashops"
@@ -494,6 +495,7 @@ type model struct {
 	splitWidth                    float32
 	detectedLangs                 map[*document.Document]detectedLangEntry
 	gbkProbeCache                 map[*document.Document]gbkProbeEntry
+	editorConfigs                 map[*document.Document]editorconfig.Properties
 	dismissedSmartPill            map[*document.Document]string
 	dismissedDecodeText           string
 	outlineVisible                bool

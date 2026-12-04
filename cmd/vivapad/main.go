@@ -8,6 +8,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"vivapad/internal/extension"
 	"vivapad/internal/fileassociation"
 	"vivapad/internal/printing"
 	"vivapad/internal/privilegedsave"
@@ -23,6 +24,12 @@ func init() {
 func main() {
 	args := os.Args[1:]
 	if handled, err := privilegedsave.HandleCommandLine(args); handled {
+		if err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if handled, err := extension.HandleCommandLine(args); handled {
 		if err != nil {
 			log.Fatal(err)
 		}

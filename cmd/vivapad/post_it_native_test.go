@@ -15,6 +15,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+	"vivapad/internal/extension"
 )
 
 const postItNativeTitle = "VivaPad native Post-It test"
@@ -25,6 +26,13 @@ type postItNativeWindow struct {
 }
 
 func TestMain(m *testing.M) {
+	if handled, err := extension.HandleCommandLine(os.Args[1:]); handled {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	if os.Getenv("VIVAPAD_THEME_CHILD") == "1" {
 		if err := runNativeTheme(); err != nil {
 			fmt.Fprintln(os.Stderr, err)

@@ -188,3 +188,48 @@ func TestDevToolsSmartJWTJSONYAMLAndRegexExtract(t *testing.T) {
 		t.Fatalf("ExtractRegexMatches docs=%d content=%q", len(state.space.Documents), state.space.Current().Editor.String())
 	}
 }
+
+func TestExtensionInstallSamplesRunLogAndRemove(t *testing.T) {
+	configDir := t.TempDir()
+	state, driver := startDriver(t)
+	state.preferencesPath = filepath.Join(configDir, "settings.json")
+	if err := driver.Resize(1280, 800); err != nil {
+		t.Fatal(err)
+	}
+	doc := state.space.Current()
+	doc.Editor.Insert("select a, b from users where id = 1")
+	doc.Editor.ClearHistory()
+
+	state.command(extensionsCommand)
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, extInstallSamplesID)
+	if len(state.extensions.exts) != 1 || len(state.extensions.exts[0].Manifest.Commands) != 3 {
+		t.Fatalf("Install Samples exts = %+v", state.extensions.exts)
+	}
+	if problems := headless.CheckLayout(driver.Snapshot()); len(problems) != 0 {
+		t.Fatalf("samples extensions layout problems: %+v", problems)
+	}
+
+	// Run sample sql-format command end-to-end.
+	clickID(t, driver, extRunScope.At(0))
+	clickID(t, driver, extConsentOnceID)
+	waitExtensionDone(t, state, driver.Pump)
+	if !strings.Contains(doc.Editor.String(), "\nFROM users\nWHERE id = 1") {
+		t.Fatalf("sample sql-format = %q", doc.Editor.String())
+	}
+	if state.extensions.lastLogBody == "" || state.extensions.lastLogErr {
+		t.Fatalf("expected non-error lastLogBody, got body=%q err=%t", state.extensions.lastLogBody, state.extensions.lastLogErr)
+	}
+
+	// Reopen and test Remove button.
+	state.openExtensionsDialog()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, extRemoveScope.At(0))
+	if len(state.extensions.exts) != 0 {
+		t.Fatalf("expected extension removed, got %+v", state.extensions.exts)
+	}
+}

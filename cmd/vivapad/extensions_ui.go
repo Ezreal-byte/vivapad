@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"vivapad/internal/document"
 	"vivapad/internal/extension"
@@ -16,16 +18,30 @@ import (
 
 const extensionsCommand = "Extensions..."
 
+var chooseImportExtension = func() (string, error) {
+	paths, err := app.OpenFiles(app.OpenFileOptions{Title: "Select manifest.json or extension folder", AllowMultiple: false})
+	if err != nil {
+		return "", err
+	}
+	if len(paths) == 0 {
+		return "", app.ErrCanceled
+	}
+	return paths[0], nil
+}
+
 var (
-	extensionsPanelID  = tree.ID(page, "extensions-panel")
-	extensionsCloseID  = tree.ID(page, "extensions-close")
-	extReloadID        = tree.ID(page, "extensions-reload")
-	extOpenFolderID    = tree.ID(page, "extensions-open-folder")
-	extResetGrantsID   = tree.ID(page, "extensions-reset-grants")
-	extRunScope        = tree.Sub(page, tree.Name("extensions-run"))
-	extConsentOnceID   = tree.ID(page, "extensions-consent-once")
-	extConsentAlwaysID = tree.ID(page, "extensions-consent-always")
-	extConsentDenyID   = tree.ID(page, "extensions-consent-deny")
+	extensionsPanelID   = tree.ID(page, "extensions-panel")
+	extensionsCloseID   = tree.ID(page, "extensions-close")
+	extReloadID         = tree.ID(page, "extensions-reload")
+	extOpenFolderID     = tree.ID(page, "extensions-open-folder")
+	extResetGrantsID    = tree.ID(page, "extensions-reset-grants")
+	extInstallSamplesID = tree.ID(page, "extensions-install-samples")
+	extImportID         = tree.ID(page, "extensions-import")
+	extRunScope         = tree.Sub(page, tree.Name("extensions-run"))
+	extRemoveScope      = tree.Sub(page, tree.Name("extensions-remove"))
+	extConsentOnceID    = tree.ID(page, "extensions-consent-once")
+	extConsentAlwaysID  = tree.ID(page, "extensions-consent-always")
+	extConsentDenyID    = tree.ID(page, "extensions-consent-deny")
 )
 
 type extConsentRequest struct {
@@ -53,16 +69,19 @@ type extRunReply struct {
 }
 
 type extensionUIState struct {
-	open     bool
-	extDir   string
-	runner   *extension.Runner
-	grants   *extension.GrantStore
-	exts     []extension.LoadedExtension
-	loadErrs []extension.LoadError
-	pending  *extConsentRequest
-	job      *extRunJob
-	offset   int
-	notice   string
+	open         bool
+	extDir       string
+	runner       *extension.Runner
+	grants       *extension.GrantStore
+	exts         []extension.LoadedExtension
+	loadErrs     []extension.LoadError
+	pending      *extConsentRequest
+	job          *extRunJob
+	offset       int
+	notice       string
+	lastLogTitle string
+	lastLogBody  string
+	lastLogErr   bool
 }
 
 type extRow struct {
@@ -302,6 +321,9 @@ func (state *model) consumeExtensionResult() {
 			if tail := extension.SanitizeMessage(reply.stderr); tail != "" {
 				msg += " (" + tail + ")"
 			}
+			es.lastLogTitle = job.cmd.Title.Display(state.chineseUI)
+			es.lastLogBody = msg
+			es.lastLogErr = true
 			es.notice = msg
 			state.notice = msg
 			state.invalidator.Invalidate()
@@ -345,11 +367,24 @@ func (state *model) consumeExtensionResult() {
 		}
 
 		if msg := extension.SanitizeMessage(reply.result.Message); msg != "" {
+			es.lastLogTitle = job.cmd.Title.Display(state.chineseUI)
+			es.lastLogBody = msg
+			es.lastLogErr = false
 			es.notice = msg
 			state.notice = msg
 			state.showToast(msg)
 		} else if reply.result.Status == "noop" {
+			es.lastLogTitle = job.cmd.Title.Display(state.chineseUI)
+			es.lastLogBody = state.tr("No changes", "内容无变化")
+			es.lastLogErr = false
 			es.notice = state.tr("No changes", "内容无变化")
+		} else {
+			es.lastLogTitle = job.cmd.Title.Display(state.chineseUI)
+			es.lastLogBody = state.tr("Completed successfully", "执行完成")
+			es.lastLogErr = false
+		}
+		if tail := extension.SanitizeMessage(reply.stderr); tail != "" {
+			es.lastLogBody += " | stderr: " + tail
 		}
 		es.open = false
 		state.requestEditorCommandFocus()
@@ -407,7 +442,7 @@ func (state *model) paintExtensionsDialog(canvas *gfx.Canvas, size gfx.Size) {
 	}
 
 	canvas.SetEscapeTarget(extensionsCloseID)
-	width, height := min(float32(660), max(0, size.Width-24)), min(float32(470), max(0, size.Height-32))
+	width, height := min(float32(720), max(0, size.Width-24)), min(float32(510), max(0, size.Height-32))
 	x, y := (size.Width-width)/2, (size.Height-height)/2
 	shell := gfx.Rect{X: x, Y: y, Width: width, Height: height}
 	canvas.Elevate(shell, 10, gfx.ShadowLG)
@@ -439,38 +474,106 @@ func (state *model) paintExtensionsDialog(canvas *gfx.Canvas, size gfx.Size) {
 		_ = es.grants.ResetAll()
 		es.notice = state.tr("Extension permission grants reset", "已重置所有扩展授权")
 	}
+	rx += resetW + 8
 
+	samplesLabel := state.tr("Install Samples", "安装示例扩展")
+	samplesW := state.settingsButtonWidth(canvas, samplesLabel)
+	if state.settingsButton(canvas, extInstallSamplesID, gfx.Rect{X: rx, Y: y + 48, Width: samplesW, Height: 26}, samplesLabel, false) {
+		exe, exeErr := os.Executable()
+		if exeErr != nil {
+			es.notice = exeErr.Error()
+		} else if err := extension.InstallSamples(es.extDir, exe); err != nil {
+			es.notice = err.Error()
+		} else {
+			state.reloadExtensions()
+			es.notice = state.tr("Installed built-in sample tools (SQL, Cron, cURL)", "已安装内置示例扩展（SQL、Cron、cURL）")
+		}
+	}
+	rx += samplesW + 8
+
+	importLabel := state.tr("Import...", "导入…")
+	importW := state.settingsButtonWidth(canvas, importLabel)
+	if rx+importW <= x+width-20 {
+		if state.settingsButton(canvas, extImportID, gfx.Rect{X: rx, Y: y + 48, Width: importW, Height: 26}, importLabel, false) {
+			chosen, err := chooseImportExtension()
+			if err != nil {
+				if !errors.Is(err, app.ErrCanceled) {
+					es.notice = err.Error()
+				}
+			} else if id, err := extension.ImportExtension(es.extDir, chosen); err != nil {
+				es.notice = err.Error()
+			} else {
+				state.reloadExtensions()
+				es.notice = state.tr("Imported extension: ", "已导入扩展：") + id
+			}
+		}
+	}
+
+	logBoxH := float32(46)
 	listY := y + 84
-	listH := max(60, height-136)
+	listH := max(60, height-142-logBoxH)
 	rows := state.buildExtensionRows()
 	if len(rows) == 0 {
-		empty := state.tr("No extensions installed under config extensions/", "配置目录 extensions/ 下暂无外部扩展")
+		empty := state.tr("No extensions installed yet — click Install Samples or Import", "暂无外部扩展，可点击“安装示例扩展”或“导入…”")
 		state.interfaceLabel(canvas, empty, gfx.Rect{X: x + 20, Y: listY + 12, Width: width - 40, Height: 24}, palette.muted, 12)
 	} else {
 		rowH := float32(34)
 		visible := max(1, int(listH/rowH))
 		es.offset = min(es.offset, max(0, len(rows)-visible))
 		runLabel := state.tr("Run", "运行")
+		remLabel := state.tr("Remove", "移除")
 		runW := state.settingsButtonWidth(canvas, runLabel)
+		remW := state.settingsButtonWidth(canvas, remLabel)
+		removedID := ""
 		for row := 0; row < visible && es.offset+row < len(rows); row++ {
 			idx := es.offset + row
 			item := rows[idx]
 			ry := listY + float32(row)*rowH
 			bounds := gfx.Rect{X: x + 16, Y: ry, Width: width - 32, Height: rowH - 2}
 			canvas.Rounded(bounds, 6, palette.dock)
-			textW := bounds.Width - runW - 24
+			textW := bounds.Width - runW - remW - 32
 			if item.loadErr != nil {
 				state.interfaceLabel(canvas, item.title+": "+item.detail, gfx.Rect{X: bounds.X + 10, Y: bounds.Y + 4, Width: bounds.Width - 20, Height: 24}, palette.danger, 11)
 				continue
 			}
 			canvas.Label(canvas.FitLine(item.title, 12, gfx.WeightMedium, textW), gfx.Rect{X: bounds.X + 10, Y: bounds.Y + 2, Width: textW, Height: 16}, gfx.TextStyle{Size: 12, Weight: gfx.WeightMedium, Color: palette.text})
 			canvas.Label(canvas.FitLine(item.detail, 10, gfx.WeightRegular, textW), gfx.Rect{X: bounds.X + 10, Y: bounds.Y + 17, Width: textW, Height: 14}, gfx.TextStyle{Size: 10, Color: palette.muted})
-			runRect := gfx.Rect{X: bounds.X + bounds.Width - runW - 8, Y: bounds.Y + 3, Width: runW, Height: 26}
+			remRect := gfx.Rect{X: bounds.X + bounds.Width - remW - 8, Y: bounds.Y + 3, Width: remW, Height: 26}
+			if state.settingsButton(canvas, extRemoveScope.At(idx), remRect, remLabel, false) {
+				removedID = item.ext.Manifest.ID
+			}
+			runRect := gfx.Rect{X: remRect.X - runW - 6, Y: bounds.Y + 3, Width: runW, Height: 26}
 			if state.settingsButton(canvas, extRunScope.At(idx), runRect, runLabel, true) {
 				state.runExtensionOrPrompt(*item.ext, *item.cmd)
 			}
 		}
+		if removedID != "" {
+			if err := extension.RemoveExtension(es.extDir, removedID); err != nil {
+				es.notice = err.Error()
+			} else {
+				state.reloadExtensions()
+				es.notice = state.tr("Removed extension: ", "已移除扩展：") + removedID
+			}
+		}
 	}
+
+	logBox := gfx.Rect{X: x + 16, Y: y + height - 50 - logBoxH, Width: width - 32, Height: logBoxH}
+	canvas.RoundedBorder(logBox, 6, 1, palette.border, palette.dock)
+	logTitle := state.tr("Last Output / Log", "最近输出 / 错误日志")
+	if es.lastLogTitle != "" {
+		logTitle += " · " + es.lastLogTitle
+	}
+	logColor := palette.muted
+	logText := state.tr("Run an extension to see output or error details here.", "运行任意扩展后，此处将显示最近一次执行结果或错误日志。")
+	if es.lastLogBody != "" {
+		logText = es.lastLogBody
+		logColor = palette.text
+		if es.lastLogErr {
+			logColor = palette.danger
+		}
+	}
+	canvas.Label(canvas.FitLine(logTitle, 10.5, gfx.WeightMedium, logBox.Width-16), gfx.Rect{X: logBox.X + 8, Y: logBox.Y + 4, Width: logBox.Width - 16, Height: 16}, gfx.TextStyle{Size: 10.5, Weight: gfx.WeightMedium, Color: palette.muted})
+	canvas.Label(canvas.FitLine(logText, 11, gfx.WeightRegular, logBox.Width-16), gfx.Rect{X: logBox.X + 8, Y: logBox.Y + 21, Width: logBox.Width - 16, Height: 18}, gfx.TextStyle{Size: 11, Color: logColor})
 
 	footerY := y + height - 42
 	canvas.Fill(gfx.Rect{X: x + 1, Y: footerY - 6, Width: width - 2, Height: 1}, palette.border)

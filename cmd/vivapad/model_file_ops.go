@@ -54,6 +54,7 @@ func (state *model) openDocumentBatch(paths []string, open func(string) error) (
 		} else {
 			doc := state.space.Current()
 			state.clearHexOfferPath(doc.Path)
+			state.applyEditorConfigForDoc(doc)
 			// Keep new tabs in the initiating pane until the batch is complete.
 			if _, owned := state.paneOwner[doc]; !owned {
 				state.showInActivePane(doc)
@@ -144,6 +145,7 @@ func (state *model) save(index int, saveAs bool) bool {
 		return false
 	}
 	state.notice = "Saved " + filepath.Base(doc.Path)
+	state.applyEditorConfigForDoc(doc)
 	state.showToast(state.statusMessage(state.notice))
 	state.stopMonitorAfterPathChange(doc)
 	state.rememberRecent(doc)
@@ -199,8 +201,10 @@ func (state *model) openArguments(paths []string, encodings map[string]string) {
 			state.notice = err.Error()
 			state.offerHexForDecodeError(err)
 		} else {
-			state.clearHexOfferPath(state.space.Current().Path)
-			state.rememberRecent(state.space.Current())
+			cur := state.space.Current()
+			state.clearHexOfferPath(cur.Path)
+			state.applyEditorConfigForDoc(cur)
+			state.rememberRecent(cur)
 		}
 	}
 }

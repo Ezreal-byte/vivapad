@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/text"
 	"vivapad/internal/document"
+	"vivapad/internal/editorconfig"
 	"vivapad/internal/syntax"
 )
 
@@ -62,7 +63,46 @@ func (state *model) configureCode(doc *document.Document) {
 	case "spaces":
 		options.HardTabs = false
 	}
+	if state.editorConfigEnabled {
+		if props, ok := state.editorConfigs[doc]; ok {
+			if props.TabWidthSet && props.TabWidth > 0 {
+				options.TabWidth = props.TabWidth
+			} else if props.IndentSizeSet && props.IndentSize > 0 {
+				options.TabWidth = props.IndentSize
+			}
+			switch props.IndentStyle {
+			case "tab":
+				options.HardTabs = true
+			case "space":
+				options.HardTabs = false
+			}
+		}
+	}
 	doc.Editor.SetCode(options)
+}
+
+func (state *model) applyEditorConfigForDoc(doc *document.Document) {
+	if !state.editorConfigEnabled || doc == nil || doc.Path == "" || doc.Lightweight() || doc.LargeFile() != nil {
+		return
+	}
+	props, err := editorconfig.Resolve(doc.Path)
+	if err != nil {
+		return
+	}
+	if state.editorConfigs == nil {
+		state.editorConfigs = make(map[*document.Document]editorconfig.Properties)
+	}
+	state.editorConfigs[doc] = props
+	if !doc.Dirty() && doc.Editor != nil && doc.Editor.RuneCount() == 0 {
+		switch props.EndOfLine {
+		case "lf":
+			doc.SetLineEnding(document.LF)
+		case "crlf":
+			doc.SetLineEnding(document.CRLF)
+		case "cr":
+			doc.SetLineEnding(document.CR)
+		}
+	}
 }
 
 func codeOptions(language string) (text.CodeOptions, bool) {
