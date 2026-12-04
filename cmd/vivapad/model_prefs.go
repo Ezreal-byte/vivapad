@@ -2,11 +2,17 @@ package main
 
 import (
 	"errors"
+	"strconv"
 	"time"
 
+	"github.com/vivaui/viva/text"
 	"vivapad/internal/preferences"
 	"vivapad/internal/privilegedsave"
 )
+
+func (state *model) syncAdminSaveCacheDraft() {
+	state.adminSaveCacheDraft = text.NewEditor(strconv.Itoa(state.adminSaveCacheMinutes))
+}
 
 func (state *model) applyPreferences(stored preferences.State) {
 	state.language, state.uiTextSize = stored.Language, stored.UITextSize
@@ -15,6 +21,7 @@ func (state *model) applyPreferences(stored preferences.State) {
 	state.restoreUnsavedChanges = stored.RestorePreviousSession && stored.RestoreUnsavedChanges
 	state.restoreTemporaryFiles = stored.RestorePreviousSession && stored.RestoreTemporaryFiles
 	state.adminSaveCacheMinutes = stored.AdminSaveCacheMinutes
+	state.syncAdminSaveCacheDraft()
 	privilegedsave.SetSessionIdleTimeout(time.Duration(state.adminSaveCacheMinutes) * time.Minute)
 	state.updateChannel = stored.UpdateChannel
 	if state.updateChannel == "" {

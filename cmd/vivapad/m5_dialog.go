@@ -67,7 +67,7 @@ func (state *model) paintM5Dialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.TrapFocus(m5DialogID)
 	canvas.PushLayer(5)
 	canvas.Fill(viewport, gfx.RGBA(0, 0, 0, .3))
-	canvas.HitWithOptions(dialogBackdropID, viewport, dialog.kind, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
+	canvas.HitWithOptions(dialogBackdropID, viewport, state.preferenceText(dialog.kind), gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	canvas.PushLayer(6)
 	canvas.RoundedBorder(panel, 4, 1, palette.border, palette.popup)
 	inner := panel.Inset(gfx.All(16))
@@ -83,10 +83,7 @@ func (state *model) paintM5Dialog(canvas *gfx.Canvas, size gfx.Size) {
 		canvas.RequestFocusOnce(m5Fields.At(0))
 		dialog.focus = false
 	}
-	cancel := "Cancel"
-	if dialog.kind == udlManagerCommand {
-		cancel = state.tr("Cancel", "取消")
-	}
+	cancel := state.tr("Cancel", "取消")
 	if state.m5 == dialog && palette.m5Button(canvas, m5CancelID, gfx.Rect{X: inner.X + inner.Width - 74, Y: inner.Y + inner.Height - 29, Width: 74, Height: 29}, cancel, false) {
 		state.closeM5Dialog()
 	}

@@ -98,17 +98,17 @@ func (state *model) paintDateTimeDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.SetEscapeTarget(dateTimeCancelID)
 	canvas.PushLayer(3)
 	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(0, 0, 0, 0.25))
-	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, "Date time settings", gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, state.tr("Date time settings", "日期时间格式设置"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 	canvas.PushLayer(4)
 	width := min(float32(420), size.Width-32)
 	x, y := (size.Width-width)/2, (size.Height-208)/2
 	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: 208}, 4, 1, palette.border, palette.popup)
-	smallLabel(canvas, "Date Time Format", gfx.Rect{X: x + 20, Y: y + 15, Width: width - 40, Height: 26}, palette.text, 15)
+	smallLabel(canvas, state.tr("Date Time Format", "日期时间格式"), gfx.Rect{X: x + 20, Y: y + 15, Width: width - 40, Height: 26}, palette.text, 15)
 	theme := state.uiTheme()
 	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 30, 12, 2
 	theme.Border, theme.Ring = palette.border, palette.accent
 	components.PaintInput(canvas, theme, gfx.Rect{X: x + 20, Y: y + 48, Width: width - 40, Height: 30}, components.InputSnapshot{
-		ID: dateTimeFieldID, Label: "Customized format", Value: state.dateTimeDraft.String(), PlatformEditing: canvas.Focused() == dateTimeFieldID,
+		ID: dateTimeFieldID, Label: state.tr("Customized format", "自定义格式"), Value: state.dateTimeDraft.String(), PlatformEditing: canvas.Focused() == dateTimeFieldID,
 	})
 	if state.dateTimeFocus {
 		canvas.RequestFocus(dateTimeFieldID)
@@ -120,13 +120,13 @@ func (state *model) paintDateTimeDialog(canvas *gfx.Canvas, size gfx.Size) {
 	if state.dateTimeDraftReverse {
 		canvas.DrawIcon(checkIcon, box.Inset(gfx.All(2)), palette.accent)
 	}
-	smallLabel(canvas, "Date before time (short and long)", gfx.Rect{X: x + 46, Y: toggle.Y, Width: width - 68, Height: 24}, palette.text, 11)
-	canvas.HitWithOptions(dateTimeReverseID, toggle, "Date before time", gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: state.dateTimeDraftReverse})
+	smallLabel(canvas, state.tr("Date before time (short and long)", "日期在前，时间在后（短/长格式）"), gfx.Rect{X: x + 46, Y: toggle.Y, Width: width - 68, Height: 24}, palette.text, 11)
+	canvas.HitWithOptions(dateTimeReverseID, toggle, state.tr("Date before time", "日期在前，时间在后"), gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: state.dateTimeDraftReverse})
 	if canvas.Clicked(dateTimeReverseID) {
 		state.dateTimeDraftReverse = !state.dateTimeDraftReverse
 	}
 	if state.dateTimeError != "" {
-		message := canvas.FitLine(state.dateTimeError, 11, gfx.WeightRegular, width-40)
+		message := canvas.FitLine(state.statusMessage(state.dateTimeError), 11, gfx.WeightRegular, width-40)
 		smallLabel(canvas, message, gfx.Rect{X: x + 20, Y: y + 120, Width: width - 40, Height: 21}, palette.accent, 11)
 	}
 	for _, button := range []struct {
@@ -134,8 +134,8 @@ func (state *model) paintDateTimeDialog(canvas *gfx.Canvas, size gfx.Size) {
 		label string
 		x     float32
 	}{
-		{dateTimeCancelID, "Cancel", x + width - 190},
-		{dateTimeApplyID, "Save", x + width - 100},
+		{dateTimeCancelID, state.tr("Cancel", "取消"), x + width - 190},
+		{dateTimeApplyID, state.tr("Save", "保存"), x + width - 100},
 	} {
 		bounds := gfx.Rect{X: button.x, Y: y + 158, Width: 80, Height: 30}
 		canvas.Border(bounds, 1, palette.border, palette.toolbar)

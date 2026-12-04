@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"golang.org/x/text/language"
 	"vivapad/internal/external"
@@ -38,6 +40,8 @@ var (
 	restoreUnsavedChangesID   = tree.ID(page, "preferences-restore-unsaved-changes")
 	restoreTemporaryFilesID   = tree.ID(page, "preferences-restore-temporary-files")
 	adminSaveCacheScope       = tree.Sub(page, tree.Name("preferences-admin-save-cache"))
+	adminSaveCacheInputID     = tree.ID(page, "preferences-admin-save-cache-input")
+	adminSaveCacheApplyID     = tree.ID(page, "preferences-admin-save-cache-apply")
 	clearAdminSessionID       = tree.ID(page, "preferences-clear-admin-session")
 	autoCheckUpdatesID        = tree.ID(page, "preferences-auto-check-updates")
 	openShortcutMapperPrefID  = tree.ID(page, "preferences-open-shortcut-mapper")
@@ -497,6 +501,71 @@ var preferenceChinese = map[string]string{
 	"Save destination is an internal VivaPad data file":       "保存路径属于 VivaPad 内部数据文件，无法覆盖",
 	"This file is already open in another tab":                "该文件已在另一个标签页中打开",
 	"Settings not saved: storage unavailable":                 "设置未保存：配置目录不可用",
+	"Compare: files are identical":                            "对比：两个文件内容完全一致",
+	"Editor style saved":                                      "编辑器配色样式已保存",
+	"No search results remain":                                "没有剩余查找结果",
+	"Folder tree refreshed":                                   "已刷新目录树",
+	"Save the document before adding its folder":              "添加所在文件夹前请先保存文档",
+	"Finish input method composition before searching":        "搜索前请先完成输入法组合输入",
+	"Select a single text range to search":                    "请选择单个文本范围再搜索",
+	"Could not open the search in the browser":                "无法在浏览器中打开搜索",
+	"Could not save the search engine":                        "无法保存搜索引擎设置",
+	"Split Lines requires a single selection":                 "拆分行仅支持单个选区",
+	"Split at visual line wraps":                              "已按自动折行位置拆分",
+	"No visual line breaks to split":                          "当前没有可拆分的自动折行",
+	"Joined selected lines":                                   "已合并所选行",
+	"Select two or more lines to join":                        "请选择两行及以上再合并",
+	"Reversed line order":                                     "已反转行顺序",
+	"Line order unchanged":                                    "行顺序无变化",
+	"Inserted blank line above":                               "已在上方插入空行",
+	"Inserted blank line below":                               "已在下方插入空行",
+	"Sorted lines ascending":                                  "已按升序排列行",
+	"Sorted lines descending":                                 "已按降序排列行",
+	"Lines already sorted":                                    "行顺序已经有序",
+	"Read-only mode changed":                                  "已切换只读状态",
+	"File is read-only":                                       "文件现为只读",
+	"File is writable":                                        "文件现为可写",
+	"Open documents are read-only":                            "所有打开的文档已设为只读",
+	"Open documents are editable":                             "所有打开的文档已取消只读",
+	"Clear the selection before column paste":                 "列块粘贴前请先取消选区",
+	"Selection start set":                                     "已设置选区起点",
+	"Selection completed":                                     "选区选择完成",
+	"Column selection start set":                              "已设置列选区起点",
+	"Column selection completed":                              "列选区选择完成",
+	"No foldable regions":                                     "当前文档没有可折叠区域",
+	"No fold at caret":                                        "光标所在位置没有可折叠块",
+	"Function List result is stale":                           "函数列表结果已过期",
+	"Recent files cleared":                                    "已清空最近打开文件记录",
+	"Styles cleared":                                          "已清除所有高亮样式",
+	"No styled text to copy":                                  "没有可复制的高亮文本",
+	"Styled text copied":                                      "已复制高亮文本",
+	"No marks in this style":                                  "当前样式没有标记",
+	"No marks in this document":                               "当前文档中没有标记",
+	"Project removed; files unchanged":                        "已移除工程分组（磁盘文件未改动）",
+	"Reference removed; file unchanged":                       "已移除文件引用（磁盘文件未改动）",
+	"Private configuration cannot be added to a project":      "私有配置目录不能添加到工程",
+	"File is already in this project":                         "该文件已在当前工程中",
+	"File reference added":                                    "已添加文件引用",
+	"File name unchanged":                                     "文件名未更改",
+	"Moved to Recycle Bin":                                    "已移到回收站",
+	"Finish the open dialog first":                            "请先完成当前打开的对话框",
+	"Close Preferences before exiting":                        "请先关闭偏好设置再退出",
+	"Finish or cancel Save Session before closing":            "请先完成或取消保存会话，再关闭窗口",
+	"Finish or cancel Column Editor before closing":           "请先完成或取消列块编辑，再关闭窗口",
+	"Finish or cancel Run before closing":                     "请先完成或取消运行命令，再关闭窗口",
+	"Finish or cancel Rename before closing":                  "请先完成或取消重命名，再关闭窗口",
+	"Finish or cancel Move to Recycle Bin before closing":     "请先完成或取消移到回收站，再关闭窗口",
+	"Finish or cancel the batch close before exiting":         "请先完成或取消批量关闭标签，再关闭窗口",
+	"Finish or cancel Reload from Disk before closing":        "请先完成或取消重新加载，再关闭窗口",
+	"Finish or cancel Replace in Files before closing":        "请先完成或取消多文件替换，再关闭窗口",
+	"Opened a new VivaPad window":                             "已打开新的 VivaPad 窗口",
+	"Completed path":                                          "已完成路径补全",
+	"Place the caret within a function name to complete it":   "请将光标放在函数名内再触发补全",
+	"No function completion":                                  "没有匹配的函数补全项",
+	"Place the caret within a word to complete it":            "请将光标放在单词内再触发补全",
+	"No word completion":                                      "没有匹配的单词补全项",
+	"Place the caret within a path to complete it":            "请将光标放在文件路径中再触发补全",
+	"No path completion":                                      "没有匹配的路径补全项",
 }
 
 func (state *model) preferenceText(label string) string {
@@ -623,6 +692,42 @@ func (state *model) statusMessage(message string) string {
 		if detail, ok := strings.CutPrefix(message, "Settings not saved: "); ok {
 			return "设置未保存：" + detail
 		}
+		if rest, ok := strings.CutPrefix(message, "Compare: "); ok {
+			dense := ""
+			if prefix, trimmed := strings.CutSuffix(rest, " (dense changes grouped)"); trimmed {
+				rest = prefix
+				dense = "（密集变更已合并）"
+			}
+			if count, ok := strings.CutSuffix(rest, " difference blocks"); ok {
+				return "对比：共 " + count + " 处差异" + dense
+			}
+			if ofIdx := strings.Index(rest, " of "); ofIdx >= 0 && strings.HasPrefix(rest, "difference ") {
+				cur := rest[len("difference "):ofIdx]
+				total := rest[ofIdx+4:]
+				return "对比：第 " + cur + " / " + total + " 处差异" + dense
+			}
+		}
+		if detail, ok := strings.CutPrefix(message, "Compare with Saved: "); ok {
+			return "与已保存文件对比失败：" + detail
+		}
+		if detail, ok := strings.CutPrefix(message, "Date time format: "); ok {
+			return "日期时间格式：" + detail
+		}
+		if count, ok := strings.CutPrefix(message, "Played macro "); ok {
+			if n, ok := strings.CutSuffix(count, " time(s)"); ok {
+				return "已回放宏 " + n + " 次"
+			}
+		}
+		if rest, ok := strings.CutPrefix(message, "Recorded "); ok {
+			if n, ok := strings.CutSuffix(rest, " macro steps"); ok {
+				return "已录制 " + n + " 步宏操作"
+			}
+		}
+		if count, ok := strings.CutPrefix(message, "Submitted print job ("); ok {
+			if n, ok := strings.CutSuffix(count, " pages)"); ok {
+				return "已提交打印任务（共 " + n + " 页）"
+			}
+		}
 		if detail, ok := strings.CutPrefix(message, "Distraction Free Mode unavailable: "); ok {
 			return "专注模式不可用：" + detail
 		}
@@ -745,18 +850,74 @@ func (state *model) paintSessionPreferences(canvas *gfx.Canvas, body gfx.Rect, h
 		state.saveGeneralPreferences()
 	}
 	body.Y += height*3 + settingsCardGap
-	adminCard := state.settingsCard(canvas, body, height*2)
+	adminCard := state.settingsCard(canvas, body, height*3)
 	cacheValues := []int{0, 5, 10, 15}
 	cacheLabels := []string{state.tr("Off", "关闭"), state.tr("5m", "5分"), state.tr("10m", "10分"), state.tr("15m", "15分")}
 	selectedCache := slices.Index(cacheValues, state.adminSaveCacheMinutes)
 	if index := state.settingsSegments(canvas, adminCard.row(canvas, 0, height), state.tr("Admin save cache", "提权保存缓存"), adminSaveCacheScope, cacheLabels, cacheLabels, selectedCache); index >= 0 {
 		state.adminSaveCacheMinutes = cacheValues[index]
+		state.syncAdminSaveCacheDraft()
 		privilegedsave.SetSessionIdleTimeout(time.Duration(state.adminSaveCacheMinutes) * time.Minute)
 		state.saveGeneralPreferences()
 	}
-	if state.settingsAction(canvas, adminCard.row(canvas, height, height), state.tr("Admin session", "提权会话"), clearAdminSessionID, state.tr("Clear Session", "立即清除")) {
+	if state.adminSaveCacheDraft == nil {
+		state.syncAdminSaveCacheDraft()
+	}
+	customRow := adminCard.row(canvas, height, height)
+	applyLabel := state.tr("Apply", "应用")
+	applyBounds := settingsControl(customRow, max(54, state.settingsButtonWidth(canvas, applyLabel)), 26)
+	unitText := state.tr("min", "分钟")
+	unitW := canvas.TextWidth(unitText, state.interfaceSize(11)) + 8
+	unitRect := gfx.Rect{X: applyBounds.X - unitW - 4, Y: customRow.Y, Width: unitW, Height: customRow.Height}
+	inputW := min(float32(64), max(42, unitRect.X-customRow.X-88))
+	inputRect := gfx.Rect{X: unitRect.X - inputW - 4, Y: customRow.Y + (customRow.Height-26)/2, Width: inputW, Height: 26}
+	state.settingsRowLabel(canvas, state.tr("Custom duration", "自定义时长"), customRow, inputRect)
+	inputTheme := state.uiTheme()
+	inputTheme.Metrics.ControlHeight, inputTheme.Metrics.FontSizeM, inputTheme.Metrics.RadiusControl = 26, state.interfaceSize(11), 6
+	palette := state.palette()
+	inputTheme.Border, inputTheme.Ring = palette.border, palette.accent
+	inputTheme.Background, inputTheme.Foreground = palette.inputBackground, palette.text
+	components.PaintInput(canvas, inputTheme, inputRect, components.InputSnapshot{
+		ID:              adminSaveCacheInputID,
+		Label:           state.tr("Custom admin save cache minutes", "自定义提权保存缓存分钟数"),
+		Placeholder:     "0-1440",
+		Value:           state.adminSaveCacheDraft.String(),
+		PlatformEditing: canvas.Focused() == adminSaveCacheInputID,
+	})
+	state.interfaceLabel(canvas, unitText, unitRect, palette.muted, 11)
+	if state.settingsButton(canvas, adminSaveCacheApplyID, applyBounds, applyLabel, false) {
+		state.applyAdminSaveCacheDraft()
+	}
+	if state.settingsAction(canvas, adminCard.row(canvas, height*2, height), state.tr("Admin session", "提权会话"), clearAdminSessionID, state.tr("Clear Session", "立即清除")) {
 		privilegedsave.CloseSession()
 		state.preferencesNotice = state.tr("Admin save session cleared", "已清除提权保存会话")
+	}
+}
+
+func (state *model) adminSaveCacheField(id gfx.ID) bool {
+	return state.preferencesPage == preferencesSessionPage && id == adminSaveCacheInputID
+}
+
+func (state *model) applyAdminSaveCacheDraft() {
+	raw := ""
+	if state.adminSaveCacheDraft != nil {
+		raw = strings.TrimSpace(state.adminSaveCacheDraft.String())
+	}
+	minutes, err := strconv.Atoi(raw)
+	if err != nil || minutes < 0 || minutes > 1440 {
+		state.preferencesNotice = state.tr("Enter minutes from 0 to 1440", "请输入 0 到 1440 之间的分钟数")
+		return
+	}
+	state.adminSaveCacheMinutes = minutes
+	state.syncAdminSaveCacheDraft()
+	privilegedsave.SetSessionIdleTimeout(time.Duration(minutes) * time.Minute)
+	state.saveGeneralPreferences()
+	if state.preferencesNotice == "" {
+		if minutes == 0 {
+			state.preferencesNotice = state.tr("Admin save cache disabled", "已关闭提权保存缓存")
+		} else {
+			state.preferencesNotice = fmt.Sprintf(state.tr("Admin save cache set to %d min", "提权保存缓存已设为 %d 分钟"), minutes)
+		}
 	}
 }
 

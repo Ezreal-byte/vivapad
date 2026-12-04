@@ -91,6 +91,32 @@ func (details buildDetails) rows(mode uint8) []string {
 	return rows
 }
 
+func (details buildDetails) localizedRows(mode uint8, chinese bool) []string {
+	if !chinese {
+		return details.rows(mode)
+	}
+	translateVal := func(val string) string {
+		switch val {
+		case "Development build":
+			return "开发构建"
+		case "Unavailable":
+			return "不可用"
+		case "Local build":
+			return "本地构建"
+		}
+		return strings.ReplaceAll(val, " (modified)", "（已修改）")
+	}
+	rows := []string{
+		"构建：" + translateVal(details.build),
+		"提交版本：" + translateVal(details.revision),
+		"平台：" + details.platform,
+	}
+	if mode == debugHelp {
+		rows = append(rows, "Go："+translateVal(details.goVersion), "Viva："+translateVal(details.viva))
+	}
+	return rows
+}
+
 func (details buildDetails) report() string {
 	return "VivaPad\n" + strings.Join(details.rows(debugHelp), "\n")
 }
@@ -127,11 +153,11 @@ func (state *model) openHelpLink(command string, openURL func(string) error) {
 
 func (state *model) paintHelp(canvas *gfx.Canvas, size gfx.Size) {
 	palette := state.palette()
-	title := aboutHelpCommand
+	title := state.tr(aboutHelpCommand, "关于 VivaPad")
 	if state.helpMode == debugHelp {
-		title = "Debug Info"
+		title = state.tr("Debug Info", "调试信息")
 	}
-	rows := state.helpDetails.rows(state.helpMode)
+	rows := state.helpDetails.localizedRows(state.helpMode, state.chineseUI)
 	width := min(float32(536), size.Width-24)
 	height := min(float32(114+len(rows)*25), size.Height-24)
 	x, y := (size.Width-width)/2, (size.Height-height)/2
@@ -164,15 +190,15 @@ func (state *model) paintHelp(canvas *gfx.Canvas, size gfx.Size) {
 		return hitButton(canvas, id, field, label)
 	}
 	if state.helpMode == debugHelp {
-		if button(helpCopyID, "Copy", x+width-202) {
-			state.helpCopyStatus = "Copied"
+		if button(helpCopyID, state.tr("Copy", "复制"), x+width-202) {
+			state.helpCopyStatus = state.tr("Copied", "已复制")
 			if err := app.SetClipboardText(state.helpDetails.report()); err != nil {
-				state.helpCopyStatus = "Could not copy debug info"
+				state.helpCopyStatus = state.tr("Could not copy debug info", "无法复制调试信息")
 			}
 		}
 		smallLabel(canvas, state.helpCopyStatus, gfx.Rect{X: x + 18, Y: buttonY, Width: width - 228, Height: 28}, palette.muted, 11)
 	}
-	if button(helpCloseID, "Close", x+width-106) {
+	if button(helpCloseID, state.tr("Close", "关闭"), x+width-106) {
 		state.closeHelp()
 	}
 	canvas.PopLayer()

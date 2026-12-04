@@ -836,6 +836,7 @@ func (state *model) command(command string) {
 		state.preferencesOpen, state.preferencesPage = true, preferencesEditingPage
 		state.preferencesNotice = ""
 		state.openPrintPreferenceFields()
+		state.syncAdminSaveCacheDraft()
 		state.invalidator.Invalidate()
 	case shortcutMapperCommand:
 		state.openShortcutMapper()

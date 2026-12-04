@@ -98,6 +98,7 @@ func (state *model) openUpdatePreferences() {
 	state.preferencesOpen, state.preferencesPage = true, preferencesAboutPage
 	state.preferencesNotice = ""
 	state.openPrintPreferenceFields()
+	state.syncAdminSaveCacheDraft()
 	state.invalidator.Invalidate()
 }
 

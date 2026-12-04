@@ -136,25 +136,25 @@ func (state *model) paintRenameDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.SetEscapeTarget(renameCancelID)
 	canvas.PushLayer(3)
 	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(0, 0, 0, 0.25))
-	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, "Rename dialog", gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, state.tr("Rename dialog", "重命名对话框"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 	canvas.PushLayer(4)
 	width := min(float32(388), size.Width-32)
 	x, y := (size.Width-width)/2, (size.Height-158)/2
 	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: 158}, 4, 1, palette.border, palette.popup)
 	if state.renameDoc != nil {
-		smallLabel(canvas, "Rename Current Tab", gfx.Rect{X: x + 20, Y: y + 16, Width: width - 40, Height: 30}, palette.text, 15)
+		smallLabel(canvas, state.tr("Rename Current Tab", "重命名当前标签页"), gfx.Rect{X: x + 20, Y: y + 16, Width: width - 40, Height: 30}, palette.text, 15)
 		theme := state.uiTheme()
 		theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 28, 12, 2
 		theme.Border, theme.Ring = palette.border, palette.accent
 		components.PaintInput(canvas, theme, gfx.Rect{X: x + 20, Y: y + 55, Width: width - 40, Height: 28}, components.InputSnapshot{
-			ID: renameFieldID, Label: "New tab name", Value: state.renameField.String(), PlatformEditing: canvas.Focused() == renameFieldID,
+			ID: renameFieldID, Label: state.tr("New tab name", "新标签名称"), Value: state.renameField.String(), PlatformEditing: canvas.Focused() == renameFieldID,
 		})
 		if state.renameFocus {
 			canvas.RequestFocus(renameFieldID)
 			state.renameFocus = false
 		}
 	} else {
-		smallLabel(canvas, "Replace existing file?", gfx.Rect{X: x + 20, Y: y + 16, Width: width - 40, Height: 30}, palette.text, 15)
+		smallLabel(canvas, state.tr("Replace existing file?", "替换已有文件？"), gfx.Rect{X: x + 20, Y: y + 16, Width: width - 40, Height: 30}, palette.text, 15)
 		name := canvas.FitLine(filepath.Base(state.renamePlan.Target), 13, gfx.WeightRegular, width-40)
 		smallLabel(canvas, name, gfx.Rect{X: x + 20, Y: y + 50, Width: width - 40, Height: 24}, palette.text, 13)
 		directory := canvas.FitLine(filepath.Dir(state.renamePlan.Target), 10, gfx.WeightRegular, width-40)
@@ -165,15 +165,15 @@ func (state *model) paintRenameDialog(canvas *gfx.Canvas, size gfx.Size) {
 		label string
 		x     float32
 	}{
-		{renameCancelID, "Cancel", x + width - 104},
-		{renameApplyID, "Rename", x + width - 196},
+		{renameCancelID, state.tr("Cancel", "取消"), x + width - 104},
+		{renameApplyID, state.tr("Rename", "重命名"), x + width - 196},
 	}
 	if state.renamePlan != nil {
 		buttons[1] = struct {
 			id    gfx.ID
 			label string
 			x     float32
-		}{renameConfirmID, "Replace", x + width - 196}
+		}{renameConfirmID, state.tr("Replace", "替换"), x + width - 196}
 	}
 	for _, button := range buttons {
 		bounds := gfx.Rect{X: button.x, Y: y + 105, Width: 80, Height: 30}

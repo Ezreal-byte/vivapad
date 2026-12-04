@@ -97,14 +97,14 @@ func (state *model) paintRunDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.SetEscapeTarget(runDialogCancelID)
 	canvas.PushLayer(3)
 	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(0, 0, 0, 0.25))
-	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, "Run dialog", gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, state.tr("Run dialog", "运行命令对话框"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 	canvas.PushLayer(4)
 	width, height := min(float32(480), size.Width-32), float32(210)
 	x, y := (size.Width-width)/2, (size.Height-height)/2
 	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 4, 1, palette.border, palette.popup)
-	title := "Run..."
+	title := state.tr("Run...", "运行...")
 	if state.runSaveMode {
-		title = "Save Run Command"
+		title = state.tr("Save Run Command", "保存运行命令")
 	}
 	smallLabel(canvas, title, gfx.Rect{X: x + 20, Y: y + 14, Width: width - 40, Height: 27}, palette.text, 15)
 	theme := state.uiTheme()
@@ -112,13 +112,13 @@ func (state *model) paintRunDialog(canvas *gfx.Canvas, size gfx.Size) {
 	theme.Border, theme.Ring = palette.border, palette.accent
 	if state.runSaveMode {
 		components.PaintInput(canvas, theme, gfx.Rect{X: x + 20, Y: y + 55, Width: width - 40, Height: 30}, components.InputSnapshot{
-			ID: runDialogNameID, Label: "Run command name", Value: state.runName.String(), PlatformEditing: canvas.Focused() == runDialogNameID,
+			ID: runDialogNameID, Label: state.tr("Run command name", "命令名称"), Value: state.runName.String(), PlatformEditing: canvas.Focused() == runDialogNameID,
 		})
 		label := canvas.FitLine(state.runInput.String(), 11, gfx.WeightRegular, width-40)
 		smallLabel(canvas, label, gfx.Rect{X: x + 20, Y: y + 101, Width: width - 40, Height: 22}, palette.muted, 11)
 	} else {
 		components.PaintInput(canvas, theme, gfx.Rect{X: x + 20, Y: y + 55, Width: width - 112, Height: 30}, components.InputSnapshot{
-			ID: runDialogInputID, Label: "Program to Run", Value: state.runInput.String(), PlatformEditing: canvas.Focused() == runDialogInputID,
+			ID: runDialogInputID, Label: state.tr("Program to Run", "要运行的程序或命令"), Value: state.runInput.String(), PlatformEditing: canvas.Focused() == runDialogInputID,
 		})
 		for _, button := range []struct {
 			id    gfx.ID
@@ -126,8 +126,8 @@ func (state *model) paintRunDialog(canvas *gfx.Canvas, size gfx.Size) {
 			label string
 			x     float32
 		}{
-			{runDialogBrowseID, openIcon, "Choose program", x + width - 86},
-			{runDialogVariablesID, newAccentIcon, "Insert variable", x + width - 53},
+			{runDialogBrowseID, openIcon, state.tr("Choose program", "选择程序"), x + width - 86},
+			{runDialogVariablesID, newAccentIcon, state.tr("Insert variable", "插入变量"), x + width - 53},
 		} {
 			bounds := gfx.Rect{X: button.x, Y: y + 56, Width: 27, Height: 28}
 			canvas.Border(bounds, 1, palette.border, palette.toolbar)
@@ -150,20 +150,20 @@ func (state *model) paintRunDialog(canvas *gfx.Canvas, size gfx.Size) {
 		state.runDialogFocus = false
 	}
 	if state.runDialogError != "" {
-		smallLabel(canvas, canvas.FitLine(state.runDialogError, 11, gfx.WeightRegular, width-40), gfx.Rect{X: x + 20, Y: y + 129, Width: width - 40, Height: 20}, palette.accent, 11)
+		smallLabel(canvas, canvas.FitLine(state.statusMessage(state.runDialogError), 11, gfx.WeightRegular, width-40), gfx.Rect{X: x + 20, Y: y + 129, Width: width - 40, Height: 20}, palette.accent, 11)
 	}
 	buttons := []struct {
 		id    gfx.ID
 		label string
 		x     float32
 	}{
-		{runDialogExecuteID, "Run", x + width - 278},
-		{runDialogSaveID, "Save...", x + width - 188},
-		{runDialogCancelID, "Cancel", x + width - 98},
+		{runDialogExecuteID, state.tr("Run", "运行"), x + width - 278},
+		{runDialogSaveID, state.tr("Save...", "保存..."), x + width - 188},
+		{runDialogCancelID, state.tr("Cancel", "取消"), x + width - 98},
 	}
 	if state.runSaveMode {
 		buttons = buttons[1:]
-		buttons[0].label, buttons[1].label = "Save", "Back"
+		buttons[0].label, buttons[1].label = state.tr("Save", "保存"), state.tr("Back", "返回")
 	}
 	for _, button := range buttons {
 		bounds := gfx.Rect{X: button.x, Y: y + height - 45, Width: 80, Height: 28}

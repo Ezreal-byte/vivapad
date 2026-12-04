@@ -52,6 +52,9 @@ type compareView struct {
 func (state *model) compareCommand(command string) bool {
 	switch command {
 	case compareSplitCommand, compareSavedCommand:
+		if command == compareSplitCommand && !state.splitEnabled && len(state.space.Documents) >= 2 {
+			state.toggleSplit()
+		}
 		view := &compareView{current: -1, wasSplit: state.splitEnabled, positionDirty: true}
 		if command == compareSplitCommand {
 			if !state.splitEnabled || state.paneDocument(0) == state.paneDocument(1) {
@@ -206,11 +209,11 @@ func (view *compareView) hunkOffset(side int) int {
 	return view.offset(side, start)
 }
 
-func inlineDiffSpan(lineText, peerText string) (int, int, bool) {
+func inlineDiffSpans(lineText, peerText string) []text.Span {
 	lineTrimmed := strings.TrimRight(lineText, "\r\n")
 	peerTrimmed := strings.TrimRight(peerText, "\r\n")
 	if lineTrimmed == peerTrimmed {
-		return 0, 0, false
+		return nil
 	}
 	prefix := 0
 	limit := min(len(lineTrimmed), len(peerTrimmed))
@@ -230,10 +233,70 @@ func inlineDiffSpan(lineText, peerText string) (int, int, bool) {
 	for end < len(lineTrimmed) && lineTrimmed[end]&0xC0 == 0x80 {
 		end++
 	}
+	peerEnd := len(peerTrimmed) - (len(lineTrimmed) - end)
 	if end <= prefix {
-		return 0, 0, false
+		return nil
 	}
-	return prefix, end, true
+	if peerEnd <= prefix {
+		return []text.Span{{Start: prefix, End: end}}
+	}
+	midLine := lineTrimmed[prefix:end]
+	midPeer := peerTrimmed[prefix:peerEnd]
+	a := make([]rune, 0, len(midLine))
+	offsets := make([]int, 0, len(midLine)+1)
+	for pos, r := range midLine {
+		a = append(a, r)
+		offsets = append(offsets, pos)
+	}
+	offsets = append(offsets, len(midLine))
+	b := []rune(midPeer)
+	if len(a) == 0 || len(b) == 0 || len(a)*len(b) > 65536 {
+		return []text.Span{{Start: prefix, End: end}}
+	}
+	cols := len(b) + 1
+	dp := make([]int, (len(a)+1)*cols)
+	for i := len(a) - 1; i >= 0; i-- {
+		row := i * cols
+		nextRow := (i + 1) * cols
+		for j := len(b) - 1; j >= 0; j-- {
+			if a[i] == b[j] {
+				dp[row+j] = dp[nextRow+j+1] + 1
+			} else {
+				dp[row+j] = max(dp[nextRow+j], dp[row+j+1])
+			}
+		}
+	}
+	matched := make([]bool, len(a))
+	for i, j := 0, 0; i < len(a) && j < len(b); {
+		if a[i] == b[j] {
+			matched[i] = true
+			i++
+			j++
+		} else if dp[(i+1)*cols+j] >= dp[i*cols+j+1] {
+			i++
+		} else {
+			j++
+		}
+	}
+	var spans []text.Span
+	for i := 0; i < len(a); {
+		if matched[i] {
+			i++
+			continue
+		}
+		startI := i
+		for i < len(a) && !matched[i] {
+			i++
+		}
+		spans = append(spans, text.Span{
+			Start: prefix + offsets[startI],
+			End:   prefix + offsets[i],
+		})
+	}
+	if len(spans) == 0 {
+		return []text.Span{{Start: prefix, End: end}}
+	}
+	return spans
 }
 
 func (view *compareView) style(palette *themePalette) {
@@ -245,9 +308,13 @@ func (view *compareView) style(palette *themePalette) {
 		layers := make([]components.CodeEditorMarkLayer, len(palette.diff)+1)
 		for index, color := range palette.diff {
 			layers[index].Color = color
-			layers[index].Color.Alpha = 0.14
+			layers[index].Color.Alpha = 0.16
 		}
-		layers[len(palette.diff)].Color = palette.diff[2]
+		inlineSide := side
+		if view.saved && view.savedPane == 1 {
+			inlineSide = 1 - side
+		}
+		layers[len(palette.diff)].Color = palette.diff[inlineSide]
 		layers[len(palette.diff)].Color.Alpha = 0.36
 		bars := view.bars[side][:0]
 		for _, hunk := range view.result.Hunks {
@@ -270,8 +337,8 @@ func (view *compareView) style(palette *themePalette) {
 					layers[kind].Spans = append(layers[kind].Spans, text.Span{Start: from, End: to})
 					if peerLine >= 0 {
 						pFrom, pTo := view.offset(1-side, peerLine), view.offset(1-side, peerLine+1)
-						if spanStart, spanEnd, ok := inlineDiffSpan(view.values[side][from:to], view.values[1-side][pFrom:pTo]); ok {
-							layers[len(palette.diff)].Spans = append(layers[len(palette.diff)].Spans, text.Span{Start: from + spanStart, End: from + spanEnd})
+						for _, span := range inlineDiffSpans(view.values[side][from:to], view.values[1-side][pFrom:pTo]) {
+							layers[len(palette.diff)].Spans = append(layers[len(palette.diff)].Spans, text.Span{Start: from + span.Start, End: from + span.End})
 						}
 					}
 				}
@@ -349,13 +416,13 @@ func (state *model) paintComparison(canvas *gfx.Canvas, bounds gfx.Rect, view *c
 	if view.docs[0] != nil {
 		leftLabel = view.docs[0].Name
 	} else if view.docs[1] != nil {
-		leftLabel = view.docs[1].Name + " (Saved)"
+		leftLabel = view.docs[1].Name + state.tr(" (Saved)", "（已保存）")
 	}
 	rightLabel := ""
 	if view.docs[1] != nil {
 		rightLabel = view.docs[1].Name
 	} else if view.docs[0] != nil {
-		rightLabel = view.docs[0].Name + " (Saved)"
+		rightLabel = view.docs[0].Name + state.tr(" (Saved)", "（已保存）")
 	}
 	title := canvas.FitLine(leftLabel+"  ⇄  "+rightLabel, 11, gfx.WeightSemibold, max(40, badgeRect.X-bar.X-18))
 	canvas.Label(title, gfx.Rect{X: bar.X + 10, Y: bar.Y, Width: max(40, badgeRect.X-bar.X-18), Height: bar.Height}, gfx.TextStyle{Size: 11, Weight: gfx.WeightSemibold, Color: palette.text})
@@ -365,7 +432,7 @@ func (state *model) paintComparison(canvas *gfx.Canvas, bounds gfx.Rect, view *c
 	canvas.Fill(divider, palette.tabs)
 	canvas.Fill(gfx.Rect{X: divider.X + 3, Y: divider.Y, Width: 1, Height: divider.Height}, palette.chromeLine)
 	if state.splitEnabled && !view.saved {
-		canvas.HitWithOptions(splitterID, divider, "Resize editor views", gfx.HitOptions{Role: gfx.RoleSlider, Cursor: gfx.PointerCursorResizeHorizontal})
+		canvas.HitWithOptions(splitterID, divider, state.tr("Resize editor views", "调整左右分栏宽度"), gfx.HitOptions{Role: gfx.RoleSlider, Cursor: gfx.PointerCursorResizeHorizontal})
 	}
 	left := gfx.Rect{X: bounds.X, Y: bounds.Y, Width: position, Height: bounds.Height}
 	right := gfx.Rect{X: divider.X + divider.Width, Y: bounds.Y, Width: bounds.Width - position - 8, Height: bounds.Height}
@@ -374,10 +441,10 @@ func (state *model) paintComparison(canvas *gfx.Canvas, bounds gfx.Rect, view *c
 		if doc := view.docs[side]; doc != nil {
 			label = doc.Name
 			if view.saved {
-				label += " (Current)"
+				label += state.tr(" (Current)", "（当前）")
 			}
 		} else {
-			label = view.docs[1-side].Name + " (Saved, Read-Only)"
+			label = view.docs[1-side].Name + state.tr(" (Saved, Read-Only)", "（已保存，只读）")
 		}
 		header := gfx.Rect{X: pane.X, Y: pane.Y, Width: pane.Width, Height: 23}
 		canvas.Border(header, 1, palette.border, palette.tabs)
@@ -387,7 +454,7 @@ func (state *model) paintComparison(canvas *gfx.Canvas, bounds gfx.Rect, view *c
 			state.paintPane(canvas, pane, side, doc)
 		} else {
 			theme := state.editorTheme()
-			snapshot := components.CodeEditorSnapshot{ID: comparePreviewID, Label: "Saved version (Read-Only)", ReadOnly: true,
+			snapshot := components.CodeEditorSnapshot{ID: comparePreviewID, Label: state.tr("Saved version (Read-Only)", "已保存版本（只读）"), ReadOnly: true,
 				Value: view.values[side], FontSize: float32(state.paneFontSize(1 - side)), TabWidth: state.tabWidth,
 				LineNumbers: state.showLineNumbers, Wrap: state.wrap, ScrollbarID: compareScrollID, HorizontalScrollbarID: compareHorizID}
 			view.decorate(&snapshot, side, palette)

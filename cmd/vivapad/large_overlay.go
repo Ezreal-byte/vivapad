@@ -195,7 +195,7 @@ func (state *model) paintOverlayDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.SetEscapeTarget(overlayCancelID)
 	canvas.PushLayer(9)
 	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(0, 0, 0, .25))
-	canvas.HitWithOptions(overlayBackdrop, gfx.Rect{Width: size.Width, Height: size.Height}, "Large file operation", gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
+	canvas.HitWithOptions(overlayBackdrop, gfx.Rect{Width: size.Width, Height: size.Height}, state.tr("Large file operation", "大文件操作"), gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	canvas.PushLayer(10)
 	width, height := min(float32(620), size.Width-24), float32(395)
 	x, y := (size.Width-width)/2, (size.Height-height)/2

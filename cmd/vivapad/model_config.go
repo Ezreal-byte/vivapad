@@ -121,11 +121,22 @@ func newConfig(state *model) app.Config {
 					w -= 2 * dx
 				case 5:
 					h -= 2 * dy
+				case 6:
+					w -= 2 * dx
+					h -= 2 * dy
+				case 7:
+					w += 2 * dx
+					h -= 2 * dy
+				case 8:
+					w -= 2 * dx
+					h += 2 * dy
 				}
-				if state.prefsResizeMode == 1 || state.prefsResizeMode == 3 || state.prefsResizeMode == 4 {
+				switch state.prefsResizeMode {
+				case 1, 3, 4, 6, 7, 8:
 					state.prefsCustomWidth = max(minW, min(w, maxW))
 				}
-				if state.prefsResizeMode == 2 || state.prefsResizeMode == 3 || state.prefsResizeMode == 5 {
+				switch state.prefsResizeMode {
+				case 2, 3, 5, 6, 7, 8:
 					state.prefsCustomHeight = max(minH, min(h, maxH))
 				}
 				return gfx.EventResult{Handled: true, Repaint: true}
@@ -146,6 +157,12 @@ func newConfig(state *model) app.Config {
 				mode = 4
 			case prefsResizeTopID:
 				mode = 5
+			case prefsResizeTopLeftID:
+				mode = 6
+			case prefsResizeTopRightID:
+				mode = 7
+			case prefsResizeBottomLeftID:
+				mode = 8
 			}
 			if mode != 0 {
 				state.prefsResizeMode = mode
@@ -714,6 +731,9 @@ func newConfig(state *model) app.Config {
 			return gfx.EventResult{Handled: true}
 		}
 		if state.preferencesOpen {
+			if state.adminSaveCacheField(event.Target) || state.printPreferenceField(event.Target) {
+				return gfx.EventResult{}
+			}
 			return gfx.EventResult{Handled: true}
 		}
 		if state.runDialogOpen {
@@ -897,7 +917,11 @@ func newConfig(state *model) app.Config {
 				state.escapePreferences()
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
-			if state.printPreferenceField(event.Target) {
+			if event.Key == gfx.KeyEnter && state.adminSaveCacheField(event.Target) {
+				state.applyAdminSaveCacheDraft()
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
+			if state.adminSaveCacheField(event.Target) || state.printPreferenceField(event.Target) {
 				return gfx.EventResult{}
 			}
 			return gfx.EventResult{Handled: true, Repaint: true}

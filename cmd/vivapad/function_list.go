@@ -243,7 +243,7 @@ func (state *model) paintFunctionPanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 		canvas.Rounded(closeBounds, 5, palette.hover)
 	}
 	canvas.DrawIcon(closeIcon, closeBounds.Inset(gfx.All(3)), palette.muted)
-	if hitButton(canvas, functionCloseID, closeBounds, "Close Function List") {
+	if hitButton(canvas, functionCloseID, closeBounds, state.tr("Close Function List", "关闭函数列表")) {
 		state.functionListVisible = false
 		if state.folderVisible {
 			state.activeLeftDock = "workspace"
@@ -257,14 +257,14 @@ func (state *model) paintFunctionPanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 26, 11, 6
 	theme.Border, theme.Ring = palette.border, palette.accent
 	components.PaintInput(canvas, theme, gfx.Rect{X: 8, Y: bounds.Y + 39, Width: bounds.Width - 17, Height: 26}, components.InputSnapshot{
-		ID: functionFilterID, Label: "Filter functions", Placeholder: "Filter", Value: state.functionFilter.String(), PlatformEditing: canvas.Focused() == functionFilterID,
+		ID: functionFilterID, Label: state.tr("Filter functions", "过滤函数"), Placeholder: state.tr("Filter", "过滤"), Value: state.functionFilter.String(), PlatformEditing: canvas.Focused() == functionFilterID,
 	})
 	if state.functionFilterFocus {
 		canvas.RequestFocus(functionFilterID)
 		state.functionFilterFocus = false
 	}
 	rowArea := gfx.Rect{X: 1, Y: bounds.Y + 72, Width: bounds.Width - 2, Height: max(0, bounds.Height-72)}
-	canvas.HitWithOptions(functionPanelID, rowArea, "Function List results", gfx.HitOptions{Role: gfx.RoleGroup})
+	canvas.HitWithOptions(functionPanelID, rowArea, state.tr("Function List results", "函数列表结果"), gfx.HitOptions{Role: gfx.RoleGroup})
 	doc := state.space.Current()
 	if state.splitEnabled {
 		doc = state.paneDocument(state.activePane)
@@ -310,17 +310,17 @@ func (state *model) paintFunctionPanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 			canvas.Rounded(item, 5, palette.hover)
 		}
 		state.interfaceLabel(canvas, symbol.Name, gfx.Rect{X: item.X + 10, Y: item.Y, Width: item.Width - 17, Height: item.Height}, palette.text, 11)
-		canvas.HitWithOptions(id, item, symbol.Name, gfx.HitOptions{Role: gfx.RoleButton, Hint: symbol.Kind + " on line " + strconv.Itoa(symbol.Line)})
+		canvas.HitWithOptions(id, item, symbol.Name, gfx.HitOptions{Role: gfx.RoleButton, Hint: symbol.Kind + state.tr(" on line ", " 第 ") + strconv.Itoa(symbol.Line) + state.tr("", " 行")})
 		if canvas.Clicked(id) {
 			selected = position
 		}
 	}
 	if len(state.functionMatches) == 0 {
-		message := "No symbols"
+		message := state.tr("No symbols", "无符号")
 		if query != "" {
-			message = "No matches"
+			message = state.tr("No matches", "无匹配结果")
 		} else if cached.err != nil {
-			message = "Symbols unavailable"
+			message = state.tr("Symbols unavailable", "符号不可用")
 		}
 		smallLabel(canvas, message, gfx.Rect{X: 12, Y: rowArea.Y + 8, Width: rowArea.Width - 24, Height: 24}, palette.muted, 11)
 	}

@@ -253,26 +253,27 @@ func (state *model) paintWindowsDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.SetEscapeTarget(windowsOKID)
 	canvas.PushLayer(3)
 	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(0, 0, 0, 0.25))
-	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, "Windows dialog", gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, state.tr("Windows dialog", "窗口管理对话框"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 	canvas.PushLayer(4)
 	width, height := min(float32(620), size.Width-24), min(float32(360), max(260, float32(len(state.windowsRows))*23+150), size.Height-28)
 	x, y := (size.Width-width)/2, (size.Height-height)/2
 	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 4, 1, palette.border, palette.popup)
-	title := "Windows - " + strconv.Itoa(len(state.windowsRows)) + " documents"
+	title := state.tr("Windows - ", "窗口 - ") + strconv.Itoa(len(state.windowsRows)) + state.tr(" documents", " 个文档")
 	smallLabel(canvas, title, gfx.Rect{X: x + 14, Y: y + 10, Width: width - 28, Height: 27}, palette.text, 15)
 	list := gfx.Rect{X: x + 12, Y: y + 45, Width: width - 143, Height: height - 83}
 	canvas.Border(list, 1, palette.border, palette.popup)
 	columns := windowDialogColumns(list.Width)
 	columnX := list.X
 	for index, label := range windowsColumns {
+		localizedCol := state.tr(label, [...]string{"名称", "路径", "类型", "长度", "修改时间"}[index])
 		bounds := gfx.Rect{X: columnX, Y: list.Y + 1, Width: columns[index], Height: 24}
 		id := windowsHeaderScope.At(index)
 		if canvas.Hovered() == id {
 			canvas.Fill(bounds, palette.hover)
 		}
-		short := canvas.FitLine(label, 10, gfx.WeightRegular, bounds.Width-8)
+		short := canvas.FitLine(localizedCol, 10, gfx.WeightRegular, bounds.Width-8)
 		smallLabel(canvas, short, gfx.Rect{X: bounds.X + 4, Y: bounds.Y, Width: bounds.Width - 8, Height: bounds.Height}, palette.text, 10)
-		canvas.HitWithOptions(id, bounds, "Sort by "+label, gfx.HitOptions{Role: gfx.RoleButton})
+		canvas.HitWithOptions(id, bounds, state.tr("Sort by ", "按")+" "+localizedCol, gfx.HitOptions{Role: gfx.RoleButton})
 		if canvas.Clicked(id) {
 			state.sortWindowsDialogBy(index)
 		}
@@ -286,7 +287,7 @@ func (state *model) paintWindowsDialog(canvas *gfx.Canvas, size gfx.Size) {
 		state.revealWindowsRow(slices.Index(state.windowsRows, state.windowsFocused))
 	}
 	state.windowsOffset = min(max(0, state.windowsOffset), max(0, len(state.windowsRows)-state.windowsVisible))
-	canvas.HitWithOptions(windowsPanelID, rowArea, "Open windows", gfx.HitOptions{Role: gfx.RoleGroup})
+	canvas.HitWithOptions(windowsPanelID, rowArea, state.tr("Open windows", "已打开窗口"), gfx.HitOptions{Role: gfx.RoleGroup})
 	canvas.Clip(rowArea)
 	for index := state.windowsOffset; index < len(state.windowsRows) && index-state.windowsOffset < state.windowsVisible; index++ {
 		doc := state.windowsRows[index]
@@ -352,11 +353,11 @@ func (state *model) paintWindowsDialog(canvas *gfx.Canvas, size gfx.Size) {
 		id    gfx.ID
 		label string
 	}{
-		{windowsActivateID, "Activate"},
-		{windowsSaveID, "Save"},
-		{windowsCloseID, "Close window(s)"},
-		{windowsSortTabsID, "Sort tabs"},
-		{windowsOKID, "OK"},
+		{windowsActivateID, state.tr("Activate", "激活窗口")},
+		{windowsSaveID, state.tr("Save", "保存")},
+		{windowsCloseID, state.tr("Close window(s)", "关闭窗口")},
+		{windowsSortTabsID, state.tr("Sort tabs", "排序标签")},
+		{windowsOKID, state.tr("OK", "确定")},
 	} {
 		bounds := gfx.Rect{X: x + width - 117, Y: y + 47 + float32(index)*40, Width: 102, Height: 29}
 		canvas.Border(bounds, 1, palette.border, palette.toolbar)

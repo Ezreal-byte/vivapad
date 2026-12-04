@@ -255,13 +255,13 @@ func (state *model) paintExternalBar(canvas *gfx.Canvas, bounds gfx.Rect, doc *d
 	revision := state.externalChanges[doc]
 	palette := state.palette()
 	canvas.Border(bounds, 1, palette.border, palette.selectedRow)
-	message := doc.Name + " changed on disk"
+	message := doc.Name + state.tr(" changed on disk", " 已在磁盘上更改")
 	missing := revision == "missing"
 	if missing {
-		message = doc.Name + " is missing on disk"
+		message = doc.Name + state.tr(" is missing on disk", " 在磁盘上已丢失")
 	}
 	if doc.Dirty() {
-		message += " (unsaved edits)"
+		message += state.tr(" (unsaved edits)", "（有未保存的编辑）")
 	}
 	buttons := [...]struct {
 		id       gfx.ID
@@ -269,9 +269,9 @@ func (state *model) paintExternalBar(canvas *gfx.Canvas, bounds gfx.Rect, doc *d
 		width    float32
 		disabled bool
 	}{
-		{externalReloadID, "Reload", 58, missing},
-		{externalCompareID, compareSavedCommand, 119, missing || !canCompareDocument(doc)},
-		{externalIgnoreID, "Ignore", 54, false},
+		{externalReloadID, state.tr("Reload", "重新加载"), 72, missing},
+		{externalCompareID, state.preferenceText(compareSavedCommand), 124, missing || !canCompareDocument(doc)},
+		{externalIgnoreID, state.tr("Ignore", "忽略"), 58, false},
 	}
 	x := bounds.X + bounds.Width - 5
 	for index := len(buttons) - 1; index >= 0; index-- {

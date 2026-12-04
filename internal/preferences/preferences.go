@@ -113,7 +113,7 @@ func (state State) validate() error {
 	if !state.RestorePreviousSession && (state.RestoreUnsavedChanges || state.RestoreTemporaryFiles) {
 		return fmt.Errorf("session sub-options require restoring previous session")
 	}
-	if state.AdminSaveCacheMinutes < 0 || state.AdminSaveCacheMinutes > 60 {
+	if state.AdminSaveCacheMinutes < 0 || state.AdminSaveCacheMinutes > 1440 {
 		return fmt.Errorf("invalid admin save cache timeout %d", state.AdminSaveCacheMinutes)
 	}
 	for _, theme := range []Theme{ClassicLight, ModernDark, Monokai} {

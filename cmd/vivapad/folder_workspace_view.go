@@ -71,20 +71,20 @@ func (state *model) paintFolderPanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 	canvas.Fill(bounds, palette.dock)
 	canvas.Fill(gfx.Rect{X: bounds.Width - 1, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
 	canvas.Fill(gfx.Rect{Y: bounds.Y + 33, Width: bounds.Width, Height: 1}, palette.border)
-	title := "Folder as Workspace"
+	title := state.tr("Folder as Workspace", "文件夹工作区")
 	if bounds.Width < 210 {
-		title = "Workspace"
+		title = state.tr("Workspace", "工作区")
 	}
-	state.interfaceLabel(canvas, state.preferenceText(title), gfx.Rect{X: 8, Y: bounds.Y + 5, Width: bounds.Width - 77, Height: 23}, palette.text, 11)
+	state.interfaceLabel(canvas, title, gfx.Rect{X: 8, Y: bounds.Y + 5, Width: bounds.Width - 77, Height: 23}, palette.text, 11)
 	for _, button := range []struct {
 		id    gfx.ID
 		icon  gfx.Icon
 		label string
 		x     float32
 	}{
-		{folderAddID, newIcon, "Add folder", bounds.Width - 69},
-		{folderRefreshID, redoIcon, "Refresh folders", bounds.Width - 47},
-		{folderCloseID, closeIcon, "Close Folder as Workspace", bounds.Width - 25},
+		{folderAddID, newIcon, state.tr("Add folder", "添加文件夹"), bounds.Width - 69},
+		{folderRefreshID, redoIcon, state.tr("Refresh folders", "刷新文件夹"), bounds.Width - 47},
+		{folderCloseID, closeIcon, state.tr("Close Folder as Workspace", "关闭文件夹工作区"), bounds.Width - 25},
 	} {
 		buttonBounds := gfx.Rect{X: button.x, Y: bounds.Y + 7, Width: 20, Height: 20}
 		if canvas.Hovered() == button.id {

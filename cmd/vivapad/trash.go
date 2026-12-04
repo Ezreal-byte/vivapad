@@ -120,19 +120,19 @@ func (state *model) paintTrashDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.SetEscapeTarget(trashCancelID)
 	canvas.PushLayer(3)
 	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(0, 0, 0, 0.25))
-	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, "Move to Recycle Bin", gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, state.tr("Move to Recycle Bin", "移到回收站"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 	canvas.PushLayer(4)
 	width, height := min(float32(440), size.Width-32), float32(184)
 	x, y := (size.Width-width)/2, (size.Height-height)/2
 	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 4, 1, palette.border, palette.popup)
-	smallLabel(canvas, "Move to Recycle Bin?", gfx.Rect{X: x + 20, Y: y + 16, Width: width - 40, Height: 28}, palette.text, 15)
+	smallLabel(canvas, state.tr("Move to Recycle Bin?", "确定移到回收站？"), gfx.Rect{X: x + 20, Y: y + 16, Width: width - 40, Height: 28}, palette.text, 15)
 	name := canvas.FitLine(request.doc.Name, 13, gfx.WeightRegular, width-40)
 	smallLabel(canvas, name, gfx.Rect{X: x + 20, Y: y + 52, Width: width - 40, Height: 22}, palette.text, 13)
 	directory := canvas.FitLine(filepath.Dir(request.doc.Path), 11, gfx.WeightRegular, width-40)
 	smallLabel(canvas, directory, gfx.Rect{X: x + 20, Y: y + 77, Width: width - 40, Height: 19}, palette.muted, 11)
-	message := "The file will be moved to the system Trash."
+	message := state.tr("The file will be moved to the system Trash.", "文件将被移到系统回收站。")
 	if request.doc.Dirty() {
-		message = "Unsaved changes in this tab will be lost."
+		message = state.tr("Unsaved changes in this tab will be lost.", "此标签页中未保存的更改将会丢失。")
 	}
 	smallLabel(canvas, message, gfx.Rect{X: x + 20, Y: y + 107, Width: width - 40, Height: 22}, palette.accent, 11)
 	canvas.Fill(gfx.Rect{X: x + 1, Y: y + height - 51, Width: width - 2, Height: 1}, palette.border)
@@ -141,8 +141,8 @@ func (state *model) paintTrashDialog(canvas *gfx.Canvas, size gfx.Size) {
 		label  string
 		bounds gfx.Rect
 	}{
-		{trashConfirmID, "Move to Trash", gfx.Rect{X: x + width - 240, Y: y + height - 42, Width: 122, Height: 29}},
-		{trashCancelID, "Cancel", gfx.Rect{X: x + width - 104, Y: y + height - 42, Width: 86, Height: 29}},
+		{trashConfirmID, state.tr("Move to Trash", "移到回收站"), gfx.Rect{X: x + width - 240, Y: y + height - 42, Width: 122, Height: 29}},
+		{trashCancelID, state.tr("Cancel", "取消"), gfx.Rect{X: x + width - 104, Y: y + height - 42, Width: 86, Height: 29}},
 	} {
 		canvas.Border(button.bounds, 1, palette.border, palette.toolbar)
 		canvas.LabelCenter(button.label, button.bounds, gfx.TextStyle{Size: 12, Color: palette.text})

@@ -78,32 +78,37 @@ func (state *model) paintSummary(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.SetEscapeTarget(summaryCloseID)
 	canvas.PushLayer(3)
 	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(0, 0, 0, 0.25))
-	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, "Summary dialog", gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, state.tr("Summary dialog", "文档摘要对话框"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 	canvas.PushLayer(4)
 	width := min(float32(580), size.Width-24)
 	height := min(float32(340), size.Height-24)
 	x, y := (size.Width-width)/2, (size.Height-height)/2
 	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 4, 1, palette.border, palette.popup)
-	smallLabel(canvas, "Summary", gfx.Rect{X: x + 18, Y: y + 12, Width: width - 36, Height: 26}, palette.text, 15)
+	smallLabel(canvas, state.tr("Summary", "文档摘要"), gfx.Rect{X: x + 18, Y: y + 12, Width: width - 36, Height: 26}, palette.text, 15)
 	canvas.Fill(gfx.Rect{X: x + 18, Y: y + 43, Width: width - 36, Height: 1}, palette.border)
 	printer := message.NewPrinter(language.English)
 	rows := make([]string, 0, 8)
+	unavailable := state.tr("Unavailable", "不可用")
 	if state.summary.path != "" {
 		created, modified := state.summary.created, state.summary.modified
 		if created == "" {
-			created = "Unavailable"
+			created = unavailable
 		}
 		if modified == "" {
-			modified = "Unavailable"
+			modified = unavailable
 		}
-		rows = append(rows, "Full file path: "+state.summary.path, "Created: "+created, "Modified: "+modified)
+		rows = append(rows,
+			state.tr("Full file path: ", "完整文件路径：")+state.summary.path,
+			state.tr("Created: ", "创建时间：")+created,
+			state.tr("Modified: ", "修改时间：")+modified,
+		)
 	}
 	rows = append(rows,
-		"Characters (without line endings): "+printer.Sprint(state.summary.characters),
-		"Words: "+printer.Sprint(state.summary.words),
-		"Lines: "+printer.Sprint(state.summary.lines),
-		"Document length: "+printer.Sprint(state.summary.bytes),
-		printer.Sprintf("%d selected characters (%d bytes) in %d ranges", state.summary.selectedCharacters, state.summary.selectedBytes, state.summary.ranges),
+		state.tr("Characters (without line endings): ", "字符数（不含换行符）：")+printer.Sprint(state.summary.characters),
+		state.tr("Words: ", "单词数：")+printer.Sprint(state.summary.words),
+		state.tr("Lines: ", "行数：")+printer.Sprint(state.summary.lines),
+		state.tr("Document length: ", "文档字节数：")+printer.Sprint(state.summary.bytes),
+		printer.Sprintf(state.tr("%d selected characters (%d bytes) in %d ranges", "已选 %d 个字符（%d 字节），共 %d 个选区"), state.summary.selectedCharacters, state.summary.selectedBytes, state.summary.ranges),
 	)
 	rowHeight := min(float32(27), (height-100)/float32(len(rows)))
 	for index, row := range rows {
@@ -113,8 +118,8 @@ func (state *model) paintSummary(canvas *gfx.Canvas, size gfx.Size) {
 	}
 	closeBounds := gfx.Rect{X: x + width - 100, Y: y + height - 43, Width: 80, Height: 28}
 	canvas.Border(closeBounds, 1, palette.border, palette.toolbar)
-	canvas.LabelCenter("OK", closeBounds, gfx.TextStyle{Size: 12, Color: palette.text})
-	if hitButton(canvas, summaryCloseID, closeBounds, "Close Summary") {
+	canvas.LabelCenter(state.tr("OK", "确定"), closeBounds, gfx.TextStyle{Size: 12, Color: palette.text})
+	if hitButton(canvas, summaryCloseID, closeBounds, state.tr("Close Summary", "关闭摘要")) {
 		state.summaryOpen = false
 		canvas.RequestFocus(state.commandEditorFocusID())
 	}

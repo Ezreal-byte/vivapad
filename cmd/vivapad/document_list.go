@@ -39,9 +39,9 @@ func (state *model) openDocumentRows() []documentListRow {
 		if pane == 1 && !state.splitEnabled {
 			break
 		}
-		heading := "Main View"
+		heading := state.tr("Main View", "主视图")
 		if pane == 1 {
-			heading = "Sub View"
+			heading = state.tr("Sub View", "副视图")
 		}
 		rows = append(rows, documentListRow{pane: pane, heading: heading})
 		var docs []*document.Document
@@ -85,7 +85,7 @@ func (state *model) paintDocumentList(canvas *gfx.Canvas, bounds gfx.Rect) {
 		canvas.Rounded(closeBounds, 5, palette.hover)
 	}
 	canvas.DrawIcon(closeIcon, closeBounds.Inset(gfx.All(3)), palette.muted)
-	if hitButton(canvas, documentListCloseID, closeBounds, "Close Document List") {
+	if hitButton(canvas, documentListCloseID, closeBounds, state.tr("Close Document List", "关闭文档列表")) {
 		state.documentListVisible = false
 		state.activeLeftDock = state.activeDock()
 		return
@@ -123,8 +123,8 @@ func (state *model) paintDocumentList(canvas *gfx.Canvas, bounds gfx.Rect) {
 			y     float32
 			step  int
 		}{
-			{documentListPreviousID, upIcon, "Previous documents", bounds.Y + 34, -1},
-			{documentListNextID, downIcon, "Next documents", bounds.Y + bounds.Height - 22, 1},
+			{documentListPreviousID, upIcon, state.tr("Previous documents", "上一批文档"), bounds.Y + 34, -1},
+			{documentListNextID, downIcon, state.tr("Next documents", "下一批文档"), bounds.Y + bounds.Height - 22, 1},
 		} {
 			button := gfx.Rect{X: 1, Y: control.y, Width: bounds.Width - 2, Height: 22}
 			canvas.DrawIcon(control.icon, gfx.Rect{X: button.X + button.Width/2 - 8, Y: button.Y + 3, Width: 16, Height: 16}, palette.muted)
@@ -134,7 +134,7 @@ func (state *model) paintDocumentList(canvas *gfx.Canvas, bounds gfx.Rect) {
 		}
 	}
 	rowArea := gfx.Rect{X: 1, Y: bounds.Y + 34 + controlHeight, Width: bounds.Width - 2, Height: max(0, available-2*controlHeight)}
-	canvas.HitWithOptions(documentListPanelID, rowArea, "Open documents", gfx.HitOptions{Role: gfx.RoleGroup})
+	canvas.HitWithOptions(documentListPanelID, rowArea, state.tr("Open documents", "已打开文档"), gfx.HitOptions{Role: gfx.RoleGroup})
 	canvas.Clip(rowArea)
 	var activating, closing *documentListRow
 	for index := state.documentListOffset; index < len(rows) && index-state.documentListOffset < visible; index++ {
@@ -174,17 +174,17 @@ func (state *model) paintDocumentList(canvas *gfx.Canvas, bounds gfx.Rect) {
 		state.interfaceLabel(canvas, name, gfx.Rect{X: nameX, Y: item.Y, Width: max(12, item.X+item.Width-nameX-27), Height: item.Height}, palette.text, 11)
 		hint := []string{row.doc.Path}
 		if row.doc.Dirty() {
-			hint = append(hint, "Modified")
+			hint = append(hint, state.tr("Modified", "已修改"))
 		}
 		if state.isPinned(row.doc) {
-			hint = append(hint, "Pinned")
+			hint = append(hint, state.tr("Pinned", "已固定"))
 		}
 		if color := state.tabColorHint(row.doc); color != "" {
 			hint = append(hint, color)
 		}
-		label := "Open " + row.doc.Name
+		label := state.tr("Open ", "打开 ") + row.doc.Name
 		if state.splitEnabled && row.pane == 1 && state.paneDocs[0] == row.doc {
-			label += " from sub view"
+			label += state.tr(" from sub view", "（来自副视图）")
 		}
 		canvas.HitWithOptions(rowID, item, label, gfx.HitOptions{Role: gfx.RoleButton, Selected: selected, Hint: strings.Join(hint, ", ")})
 		if canvas.Clicked(rowID) {
@@ -192,9 +192,9 @@ func (state *model) paintDocumentList(canvas *gfx.Canvas, bounds gfx.Rect) {
 		}
 		closeBounds := gfx.Rect{X: item.X + item.Width - 23, Y: item.Y + 3, Width: 19, Height: 18}
 		canvas.DrawIcon(closeIcon, closeBounds.Inset(gfx.All(3)), palette.muted)
-		closeLabel := "Close " + row.doc.Name
+		closeLabel := state.tr("Close ", "关闭 ") + row.doc.Name
 		if state.splitEnabled && row.pane == 1 && state.paneDocs[0] == row.doc {
-			closeLabel += " from sub view"
+			closeLabel += state.tr(" from sub view", "（来自副视图）")
 		}
 		if hitButton(canvas, closeID, closeBounds, closeLabel) {
 			closing = &row

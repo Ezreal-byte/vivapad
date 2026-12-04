@@ -97,12 +97,13 @@ func (state *model) paintStyleConfigurator(canvas *gfx.Canvas, bounds gfx.Rect, 
 	label := string(dialog.theme)
 	for _, option := range themeOptions {
 		if option.choice == dialog.theme {
-			label = option.label
+			label = state.preferenceText(option.label)
 		}
 	}
+	styleZh := [...]string{"背景", "前景", "关键字", "字符串", "注释", "数字", "函数"}
 	left, top, width := bounds.X, bounds.Y, bounds.Width
-	smallLabel(canvas, "Style Configurator  /  "+label, gfx.Rect{X: left, Y: top, Width: width, Height: 24}, palette.text, 15)
-	smallLabel(canvas, fmt.Sprintf("Editor font size: %d", dialog.size), gfx.Rect{X: left, Y: top + 31, Width: 144, Height: 25}, palette.text, 12)
+	smallLabel(canvas, state.tr("Style Configurator", "配色与样式配置")+"  /  "+label, gfx.Rect{X: left, Y: top, Width: width, Height: 24}, palette.text, 15)
+	smallLabel(canvas, fmt.Sprintf(state.tr("Editor font size: %d", "编辑器字号：%d"), dialog.size), gfx.Rect{X: left, Y: top + 31, Width: 144, Height: 25}, palette.text, 12)
 	if palette.m5Button(canvas, styleSizeDownID, gfx.Rect{X: left + 144, Y: top + 31, Width: 28, Height: 25}, "-", dialog.size <= 9) {
 		dialog.size--
 		state.invalidator.Invalidate()
@@ -114,21 +115,24 @@ func (state *model) paintStyleConfigurator(canvas *gfx.Canvas, bounds gfx.Rect, 
 	state.paintStyleSample(canvas, gfx.Rect{X: left + 218, Y: top + 28, Width: width - 218, Height: 34}, dialog.size)
 	columnWidth := (width - 14) / 2
 	colors := dialog.styleColors()
-	for index, label := range styleLabels {
+	defaultPlaceholder := state.tr("Default", "默认")
+	for index, engLabel := range styleLabels {
+		rowLabel := state.tr(engLabel, styleZh[index])
 		column, row := index/4, index%4
 		x, y := left+float32(column)*(columnWidth+14), top+69+float32(row)*32
 		button := gfx.Rect{X: x, Y: y, Width: columnWidth - 100, Height: 27}
 		if dialog.styleRow == index {
 			canvas.Fill(button, palette.selectedRow)
 		}
-		smallLabel(canvas, label, button.Inset(gfx.Insets{Left: 6}), palette.text, 12)
-		if hitButton(canvas, styleRows.At(index), button, label) || canvas.Clicked(m5Fields.At(index)) {
+		smallLabel(canvas, rowLabel, button.Inset(gfx.Insets{Left: 6}), palette.text, 12)
+		if hitButton(canvas, styleRows.At(index), button, rowLabel) || canvas.Clicked(m5Fields.At(index)) {
 			dialog.styleRow = index
 		}
 		_, valid := preferences.ParseStyleColor(colors[index])
-		state.paintM5Field(canvas, gfx.Rect{X: x + columnWidth - 96, Y: y, Width: 96, Height: 27}, index, label+" color", "Default", colors[index] != "" && !valid)
+		state.paintM5Field(canvas, gfx.Rect{X: x + columnWidth - 96, Y: y, Width: 96, Height: 27}, index, rowLabel+state.tr(" color", "颜色"), defaultPlaceholder, colors[index] != "" && !valid)
 	}
-	smallLabel(canvas, styleLabels[dialog.styleRow], gfx.Rect{X: left, Y: top + 204, Width: 96, Height: 24}, palette.muted, 11)
+	activeRowLabel := state.tr(styleLabels[dialog.styleRow], styleZh[dialog.styleRow])
+	smallLabel(canvas, activeRowLabel, gfx.Rect{X: left, Y: top + 204, Width: 96, Height: 24}, palette.muted, 11)
 	for index, color := range stylePresets {
 		id := styleSwatches.At(index)
 		value := fmt.Sprintf("#%06X", color)
@@ -138,7 +142,7 @@ func (state *model) paintStyleConfigurator(canvas *gfx.Canvas, bounds gfx.Rect, 
 			border = palette.accent
 		}
 		canvas.Border(cell, 2, border, gfx.RGB24(color))
-		canvas.HitWithOptions(id, cell, value, gfx.HitOptions{Role: gfx.RoleButton, Hint: styleLabels[dialog.styleRow], Selected: colors[dialog.styleRow] == value})
+		canvas.HitWithOptions(id, cell, value, gfx.HitOptions{Role: gfx.RoleButton, Hint: activeRowLabel, Selected: colors[dialog.styleRow] == value})
 		if canvas.Clicked(id) {
 			dialog.fields[dialog.styleRow] = text.NewEditor(value)
 			state.invalidator.Invalidate()
@@ -147,24 +151,24 @@ func (state *model) paintStyleConfigurator(canvas *gfx.Canvas, bounds gfx.Rect, 
 	validation := colors.Validate()
 	message := dialog.message
 	if validation != nil {
-		message = "Use #RRGGBB or leave a field empty for the default."
+		message = state.tr("Use #RRGGBB or leave a field empty for the default.", "请输入 #RRGGBB 格式颜色，或留空以使用默认值。")
 	}
 	smallLabel(canvas, canvas.FitLine(message, 11, gfx.WeightRegular, width), gfx.Rect{X: left, Y: top + 236, Width: width, Height: 24}, palette.diff[0], 11)
 	bottom := top + bounds.Height - 29
-	if palette.m5Button(canvas, styleResetID, gfx.Rect{X: left, Y: bottom, Width: 118, Height: 29}, "Restore Defaults", false) {
+	if palette.m5Button(canvas, styleResetID, gfx.Rect{X: left, Y: bottom, Width: 118, Height: 29}, state.tr("Restore Defaults", "恢复默认设置"), false) {
 		for index := range dialog.fields {
 			dialog.fields[index] = text.NewEditor("")
 		}
 		dialog.size, dialog.message = preferences.Default().FontSize, ""
 		state.invalidator.Invalidate()
 	}
-	if palette.m5Button(canvas, styleApplyID, gfx.Rect{X: left + width - 156, Y: bottom, Width: 74, Height: 29}, "Save", validation != nil) {
+	if palette.m5Button(canvas, styleApplyID, gfx.Rect{X: left + width - 156, Y: bottom, Width: 74, Height: 29}, state.tr("Save", "保存"), validation != nil) {
 		previous, main, sub := state.styles, state.fontSize, state.subFontSize
 		*state.styles.ForTheme(dialog.theme) = colors
 		state.fontSize, state.subFontSize = dialog.size, dialog.size
 		if err := state.savePreferences(); err != nil {
 			state.styles, state.fontSize, state.subFontSize = previous, main, sub
-			dialog.message = state.notice
+			dialog.message = state.statusMessage(state.notice)
 		} else {
 			state.notice = "Editor style saved"
 			state.closeM5Dialog()

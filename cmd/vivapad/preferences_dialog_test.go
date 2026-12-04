@@ -6,11 +6,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 	"vivapad/internal/preferences"
+	"vivapad/internal/privilegedsave"
 )
 
 func TestPreferencesDialogEditsExistingSettingsAndPersists(t *testing.T) {
@@ -322,5 +324,128 @@ func TestPreferencesDialogDragResize(t *testing.T) {
 	}
 	if problems := headless.CheckLayout(driver.Snapshot()); len(problems) != 0 {
 		t.Fatalf("resized About layout problems: %+v", problems)
+	}
+
+	// Verify all remaining 3 corners (top-left, top-right, bottom-left) and left/top/bottom edges.
+	cornerCases := []struct {
+		name             string
+		id               gfx.ID
+		dx, dy           float32
+		wantWGT, wantHGT bool
+	}{
+		{"top-left expand", prefsResizeTopLeftID, -35, -35, true, true},
+		{"top-right shrink-w expand-h", prefsResizeTopRightID, -25, -25, false, true},
+		{"bottom-left shrink-w shrink-h", prefsResizeBottomLeftID, 30, -30, false, false},
+		{"left edge expand", prefsResizeLeftID, -30, 0, true, false},
+		{"top edge expand", prefsResizeTopID, 0, -25, false, true},
+		{"bottom edge shrink", prefsResizeBottomID, 0, -20, false, false},
+	}
+	for _, tc := range cornerCases {
+		t.Run(tc.name, func(t *testing.T) {
+			w0, h0 := state.preferencesDialogSize(gfx.Size{Width: 1280, Height: 800})
+			var target gfx.Rect
+			for _, hit := range driver.Snapshot().Hits {
+				if hit.ID == tc.id {
+					target = hit.Bounds
+					break
+				}
+			}
+			if target.Width == 0 {
+				t.Fatalf("missing handle %v", tc.id)
+			}
+			hx, hy := target.X+target.Width/2, target.Y+target.Height/2
+			if err := driver.Press(hx, hy, gfx.PointerButtonPrimary); err != nil {
+				t.Fatal(err)
+			}
+			if err := driver.Move(hx+tc.dx, hy+tc.dy); err != nil {
+				t.Fatal(err)
+			}
+			if err := driver.Release(hx+tc.dx, hy+tc.dy, gfx.PointerButtonPrimary); err != nil {
+				t.Fatal(err)
+			}
+			w1, h1 := state.preferencesDialogSize(gfx.Size{Width: 1280, Height: 800})
+			if tc.dx != 0 && (w1 > w0) != tc.wantWGT {
+				t.Fatalf("%s width change wrong: w0=%v w1=%v", tc.name, w0, w1)
+			}
+			if tc.dy != 0 && (h1 > h0) != tc.wantHGT {
+				t.Fatalf("%s height change wrong: h0=%v h1=%v", tc.name, h0, h1)
+			}
+			if problems := headless.CheckLayout(driver.Snapshot()); len(problems) != 0 {
+				t.Fatalf("%s layout problems: %+v", tc.name, problems)
+			}
+		})
+	}
+}
+
+func TestPreferencesCustomAdminSaveCacheDuration(t *testing.T) {
+	origTimeout := privilegedsave.SessionIdleTimeout()
+	t.Cleanup(func() {
+		privilegedsave.SetSessionIdleTimeout(origTimeout)
+	})
+
+	path := filepath.Join(t.TempDir(), "session.json")
+	state := newStartupModel(nil, path)
+	state.chineseUI = true
+	driver, err := app.NewDriver(newConfig(state), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close()
+
+	state.command("Preferences...")
+	if err := driver.Resize(1280, 800); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, preferencesSessionID)
+	clickID(t, driver, adminSaveCacheInputID)
+	if _, err := driver.ShortcutChord(primary(), 'a'); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Type("45"); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, adminSaveCacheApplyID)
+	if state.adminSaveCacheMinutes != 45 || privilegedsave.SessionIdleTimeout() != 45*time.Minute {
+		t.Fatalf("custom cache minutes = %d timeout = %v", state.adminSaveCacheMinutes, privilegedsave.SessionIdleTimeout())
+	}
+	stored, err := preferences.Load(state.preferencesPath)
+	if err != nil || stored.AdminSaveCacheMinutes != 45 {
+		t.Fatalf("persisted admin cache = %+v, err=%v", stored.AdminSaveCacheMinutes, err)
+	}
+
+	// Test invalid inputs are rejected and previous value preserved.
+	for _, bad := range []string{"2000", "abc"} {
+		clickID(t, driver, adminSaveCacheInputID)
+		if _, err := driver.ShortcutChord(primary(), 'a'); err != nil {
+			t.Fatal(err)
+		}
+		if err := driver.Type(bad); err != nil {
+			t.Fatal(err)
+		}
+		clickID(t, driver, adminSaveCacheApplyID)
+		if state.adminSaveCacheMinutes != 45 || !strings.Contains(state.preferencesNotice, "1440") {
+			t.Fatalf("invalid input %q accepted or bad notice: mins=%d notice=%q", bad, state.adminSaveCacheMinutes, state.preferencesNotice)
+		}
+	}
+
+	// Test KeyEnter submits custom minutes.
+	clickID(t, driver, adminSaveCacheInputID)
+	if _, err := driver.ShortcutChord(primary(), 'a'); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Type("120"); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	if state.adminSaveCacheMinutes != 120 || privilegedsave.SessionIdleTimeout() != 120*time.Minute {
+		t.Fatalf("enter custom cache = %d timeout = %v", state.adminSaveCacheMinutes, privilegedsave.SessionIdleTimeout())
+	}
+	if problems := headless.CheckLayout(driver.Snapshot()); len(problems) != 0 {
+		t.Fatalf("session layout problems: %+v", problems)
 	}
 }

@@ -168,13 +168,13 @@ func (state *model) paintHashDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.SetEscapeTarget(hashCloseID)
 	canvas.PushLayer(3)
 	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(0, 0, 0, 0.25))
-	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, "Hash tool", gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, state.tr("Hash tool", "哈希计算工具"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 	canvas.PushLayer(4)
 	width := min(float32(500), size.Width-32)
 	height := min(float32(310), size.Height-24)
 	x, y := (size.Width-width)/2, (size.Height-height)/2
 	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 4, 1, palette.border, palette.popup)
-	smallLabel(canvas, "Generate "+state.hashAlgorithm.String(), gfx.Rect{X: x + 20, Y: y + 13, Width: width - 40, Height: 28}, palette.text, 15)
+	smallLabel(canvas, state.tr("Generate ", "生成 ")+state.hashAlgorithm.String(), gfx.Rect{X: x + 20, Y: y + 13, Width: width - 40, Height: 28}, palette.text, 15)
 	theme := state.uiTheme()
 	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 28, 12, 2
 	theme.Border, theme.Ring = palette.border, palette.accent
@@ -182,7 +182,7 @@ func (state *model) paintHashDialog(canvas *gfx.Canvas, size gfx.Size) {
 		input := state.hashInput.String()
 		selection := state.hashInput.Selection()
 		components.PaintTextarea(canvas, theme, gfx.Rect{X: x + 20, Y: y + 46, Width: width - 40, Height: 83}, components.TextareaSnapshot{
-			ID: hashInputID, Label: "Text to hash", Value: input, Placeholder: "Text", HideEditorText: true, Layout: &state.hashInputLayout,
+			ID: hashInputID, Label: state.tr("Text to hash", "待计算文本"), Value: input, Placeholder: state.tr("Text", "输入文本"), HideEditorText: true, Layout: &state.hashInputLayout,
 			ShowCaret: true, Caret: state.hashInput.ByteOffset(state.hashInput.Caret()),
 			SelectionStart: state.hashInput.ByteOffset(selection.Start), SelectionEnd: state.hashInput.ByteOffset(selection.End),
 		})
@@ -199,14 +199,15 @@ func (state *model) paintHashDialog(canvas *gfx.Canvas, size gfx.Size) {
 		if state.hashEachLine {
 			canvas.DrawIcon(checkIcon, box.Inset(gfx.All(2)), palette.accent)
 		}
-		smallLabel(canvas, "Hash each line", gfx.Rect{X: checkbox.X + 26, Y: checkbox.Y, Width: checkbox.Width - 26, Height: 23}, palette.text, 11)
-		canvas.HitWithOptions(hashEachLineID, checkbox, "Hash each line", gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: state.hashEachLine})
+		eachLineLabel := state.tr("Hash each line", "按行分别计算哈希")
+		smallLabel(canvas, eachLineLabel, gfx.Rect{X: checkbox.X + 26, Y: checkbox.Y, Width: checkbox.Width - 26, Height: 23}, palette.text, 11)
+		canvas.HitWithOptions(hashEachLineID, checkbox, eachLineLabel, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: state.hashEachLine})
 		state.refreshTextHash(input)
 	} else {
 		choose := gfx.Rect{X: x + 20, Y: y + 52, Width: 146, Height: 28}
 		canvas.Border(choose, 1, palette.border, palette.toolbar)
-		canvas.LabelCenter("Choose files...", choose, gfx.TextStyle{Size: 11, Color: palette.text})
-		if hitButton(canvas, hashBrowseID, choose, "Choose files to hash") {
+		canvas.LabelCenter(state.tr("Choose files...", "选择文件..."), choose, gfx.TextStyle{Size: 11, Color: palette.text})
+		if hitButton(canvas, hashBrowseID, choose, state.tr("Choose files to hash", "选择要计算哈希的文件")) {
 			state.chooseHashFiles()
 		}
 	}
@@ -215,10 +216,10 @@ func (state *model) paintHashDialog(canvas *gfx.Canvas, size gfx.Size) {
 		resultY = y + 90
 	}
 	components.PaintTextarea(canvas, theme, gfx.Rect{X: x + 20, Y: resultY, Width: width - 40, Height: y + height - 60 - resultY}, components.TextareaSnapshot{
-		ID: hashResultID, Label: "Hash result", Value: state.hashResult, ReadOnly: true, Placeholder: "Result", Layout: &state.hashResultLayout,
+		ID: hashResultID, Label: state.tr("Hash result", "哈希结果"), Value: state.hashResult, ReadOnly: true, Placeholder: state.tr("Result", "结果"), Layout: &state.hashResultLayout,
 	})
 	if state.hashError != "" {
-		message := canvas.FitLine(state.hashError, 11, gfx.WeightRegular, width-40)
+		message := canvas.FitLine(state.statusMessage(state.hashError), 11, gfx.WeightRegular, width-40)
 		smallLabel(canvas, message, gfx.Rect{X: x + 20, Y: y + height - 52, Width: width - 40, Height: 18}, palette.accent, 11)
 	}
 	for _, button := range []struct {
@@ -226,8 +227,8 @@ func (state *model) paintHashDialog(canvas *gfx.Canvas, size gfx.Size) {
 		label string
 		x     float32
 	}{
-		{hashCopyID, "Copy", x + width - 190},
-		{hashCloseID, "Close", x + width - 100},
+		{hashCopyID, state.tr("Copy", "复制"), x + width - 190},
+		{hashCloseID, state.tr("Close", "关闭"), x + width - 100},
 	} {
 		bounds := gfx.Rect{X: button.x, Y: y + height - 43, Width: 80, Height: 28}
 		canvas.Border(bounds, 1, palette.border, palette.toolbar)

@@ -189,7 +189,7 @@ func (state *model) paintMacroDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.SetEscapeTarget(macroCancelID)
 	canvas.PushLayer(3)
 	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(0, 0, 0, 0.25))
-	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, "Macro dialog", gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, state.tr("Macro dialog", "宏对话框"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 	canvas.PushLayer(4)
 	width := min(float32(420), size.Width-32)
 	height := float32(170)
@@ -202,13 +202,13 @@ func (state *model) paintMacroDialog(canvas *gfx.Canvas, size gfx.Size) {
 	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 30, 12, 2
 	theme.Border, theme.Ring = palette.border, palette.accent
 	if state.macroSaveOpen {
-		smallLabel(canvas, "Save Current Recorded Macro", gfx.Rect{X: x + 20, Y: y + 14, Width: width - 40, Height: 26}, palette.text, 15)
+		smallLabel(canvas, state.tr("Save Current Recorded Macro", "保存当前录制的宏"), gfx.Rect{X: x + 20, Y: y + 14, Width: width - 40, Height: 26}, palette.text, 15)
 		components.PaintInput(canvas, theme, gfx.Rect{X: x + 20, Y: y + 50, Width: width - 40, Height: 30}, components.InputSnapshot{
-			ID: macroNameID, Label: "Macro name", Value: state.macroName.String(), PlatformEditing: canvas.Focused() == macroNameID,
+			ID: macroNameID, Label: state.tr("Macro name", "宏名称"), Value: state.macroName.String(), PlatformEditing: canvas.Focused() == macroNameID,
 		})
 	} else {
-		smallLabel(canvas, "Run a Macro Multiple Times", gfx.Rect{X: x + 20, Y: y + 14, Width: width - 40, Height: 26}, palette.text, 15)
-		sourceName := "Current recorded macro"
+		smallLabel(canvas, state.tr("Run a Macro Multiple Times", "多次运行宏"), gfx.Rect{X: x + 20, Y: y + 14, Width: width - 40, Height: 26}, palette.text, 15)
+		sourceName := state.tr("Current recorded macro", "当前录制的宏")
 		if state.macroRunIndex >= 0 && state.macroRunIndex < len(state.namedMacros) {
 			sourceName = state.namedMacros[state.macroRunIndex].Name
 		}
@@ -217,17 +217,17 @@ func (state *model) paintMacroDialog(canvas *gfx.Canvas, size gfx.Size) {
 		label := canvas.FitLine(sourceName, 12, gfx.WeightRegular, source.Width-48)
 		smallLabel(canvas, label, gfx.Rect{X: source.X + 10, Y: source.Y, Width: source.Width - 42, Height: 30}, palette.text, 12)
 		canvas.DrawIcon(downIcon, gfx.Rect{X: source.X + source.Width - 27, Y: source.Y + 7, Width: 16, Height: 16}, palette.muted)
-		canvas.HitWithOptions(macroSourceID, source, "Macro to run", gfx.HitOptions{Role: gfx.RoleButton, Expanded: state.macroSourceOpen})
+		canvas.HitWithOptions(macroSourceID, source, state.tr("Macro to run", "要运行的宏"), gfx.HitOptions{Role: gfx.RoleButton, Expanded: state.macroSourceOpen})
 		if canvas.Clicked(macroSourceID) {
 			state.macroSourceOpen = !state.macroSourceOpen
 			state.macroSourceOffset = 0
 		}
-		state.macroRadio(canvas, macroCountModeID, gfx.Rect{X: x + 20, Y: y + 101, Width: 70, Height: 26}, "Run", !state.macroUntilEOF)
+		state.macroRadio(canvas, macroCountModeID, gfx.Rect{X: x + 20, Y: y + 101, Width: 70, Height: 26}, state.tr("Run", "运行"), !state.macroUntilEOF)
 		components.PaintInput(canvas, theme, gfx.Rect{X: x + 99, Y: y + 98, Width: 85, Height: 30}, components.InputSnapshot{
-			ID: macroCountID, Label: "Repeat count", Value: state.macroCount.String(), PlatformEditing: canvas.Focused() == macroCountID,
+			ID: macroCountID, Label: state.tr("Repeat count", "重复次数"), Value: state.macroCount.String(), PlatformEditing: canvas.Focused() == macroCountID,
 		})
-		smallLabel(canvas, "times", gfx.Rect{X: x + 193, Y: y + 101, Width: 70, Height: 26}, palette.text, 12)
-		state.macroRadio(canvas, macroEOFModeID, gfx.Rect{X: x + 20, Y: y + 142, Width: width - 40, Height: 26}, "Run until end of file", state.macroUntilEOF)
+		smallLabel(canvas, state.tr("times", "次"), gfx.Rect{X: x + 193, Y: y + 101, Width: 70, Height: 26}, palette.text, 12)
+		state.macroRadio(canvas, macroEOFModeID, gfx.Rect{X: x + 20, Y: y + 142, Width: width - 40, Height: 26}, state.tr("Run until end of file", "运行到文件末尾"), state.macroUntilEOF)
 	}
 	if state.macroDialogFocus {
 		focus := macroNameID
@@ -242,7 +242,7 @@ func (state *model) paintMacroDialog(canvas *gfx.Canvas, size gfx.Size) {
 		if state.macroRunOpen {
 			errorY = y + 181
 		}
-		message := canvas.FitLine(state.macroDialogError, 11, gfx.WeightRegular, width-40)
+		message := canvas.FitLine(state.statusMessage(state.macroDialogError), 11, gfx.WeightRegular, width-40)
 		smallLabel(canvas, message, gfx.Rect{X: x + 20, Y: errorY, Width: width - 40, Height: 21}, palette.accent, 11)
 	}
 	buttonY := y + height - 48
@@ -251,11 +251,11 @@ func (state *model) paintMacroDialog(canvas *gfx.Canvas, size gfx.Size) {
 		label string
 		x     float32
 	}{
-		{macroCancelID, "Cancel", x + width - 190},
-		{macroRunID, "Run macro", x + width - 100},
+		{macroCancelID, state.tr("Cancel", "取消"), x + width - 190},
+		{macroRunID, state.tr("Run macro", "运行宏"), x + width - 100},
 	} {
 		if state.macroSaveOpen && button.id == macroRunID {
-			button.id, button.label = macroSaveID, "Save macro"
+			button.id, button.label = macroSaveID, state.tr("Save macro", "保存宏")
 		}
 		bounds := gfx.Rect{X: button.x, Y: buttonY, Width: 80, Height: 30}
 		canvas.Border(bounds, 1, palette.border, palette.toolbar)

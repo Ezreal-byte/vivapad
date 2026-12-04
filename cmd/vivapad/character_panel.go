@@ -120,11 +120,11 @@ func (state *model) paintCharacterPanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 	}
 	canvas.Fill(bounds, palette.dock)
 	canvas.Fill(gfx.Rect{X: bounds.Width - 1, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
-	canvas.HitWithOptions(characterPanelID, bounds, characterPanelCommand, gfx.HitOptions{Role: gfx.RoleGroup})
-	smallLabel(canvas, characterPanelCommand, gfx.Rect{X: 8, Y: bounds.Y + 3, Width: bounds.Width - 37, Height: 23}, palette.text, 11)
+	canvas.HitWithOptions(characterPanelID, bounds, state.preferenceText(characterPanelCommand), gfx.HitOptions{Role: gfx.RoleGroup})
+	smallLabel(canvas, state.preferenceText(characterPanelCommand), gfx.Rect{X: 8, Y: bounds.Y + 3, Width: bounds.Width - 37, Height: 23}, palette.text, 11)
 	close := gfx.Rect{X: bounds.Width - 25, Y: bounds.Y + 6, Width: 18, Height: 18}
 	canvas.DrawIcon(closeIcon, close.Inset(gfx.All(3)), palette.muted)
-	if hitButton(canvas, characterCloseID, close, "Close Character Panel") {
+	if hitButton(canvas, characterCloseID, close, state.tr("Close Character Panel", "关闭字符面板")) {
 		state.toggleCharacterPanel()
 		canvas.RequestFocus(state.commandEditorFocusID())
 		return
@@ -136,16 +136,16 @@ func (state *model) paintCharacterPanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 	if encoding == document.Windows1252 {
 		canvas.Border(mode, 1, palette.border, palette.toolbar)
 		canvas.LabelCenter("HTML", mode, gfx.TextStyle{Size: 10, Color: palette.text})
-		canvas.HitWithOptions(characterHTMLID, mode, "HTML representations", gfx.HitOptions{Role: gfx.RoleButton, Checked: state.characterHTML})
+		canvas.HitWithOptions(characterHTMLID, mode, state.tr("HTML representations", "HTML 实体表示"), gfx.HitOptions{Role: gfx.RoleButton, Checked: state.characterHTML})
 		if canvas.Clicked(characterHTMLID) {
 			state.characterHTML = !state.characterHTML
 		}
 	}
 	htmlMode := encoding == document.Windows1252 && state.characterHTML
-	headers := [3]string{"Dec", "Hex", "Character"}
+	headers := [3]string{state.tr("Dec", "十进制"), state.tr("Hex", "十六进制"), state.tr("Character", "字符")}
 	cellSize := float32(11)
 	if htmlMode {
-		headers = [3]string{"Name", "HTML dec", "HTML hex"}
+		headers = [3]string{state.tr("Name", "名称"), state.tr("HTML dec", "HTML十进制"), state.tr("HTML hex", "HTML十六进制")}
 		cellSize = 10
 	}
 	columnWidth := (bounds.Width - 12) / 3

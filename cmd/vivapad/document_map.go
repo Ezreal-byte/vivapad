@@ -57,9 +57,9 @@ func (state *model) paintDocumentMap(canvas *gfx.Canvas, bounds gfx.Rect, editor
 	canvas.Fill(bounds, palette.mapBackground)
 	canvas.Fill(gfx.Rect{X: bounds.X, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
 	canvas.Fill(gfx.Rect{X: bounds.X, Y: bounds.Y + 30, Width: bounds.Width, Height: 1}, palette.border)
-	title := "Document Map"
+	title := state.tr("Document Map", "文档结构图")
 	if bounds.Width < 130 {
-		title = "Map"
+		title = state.tr("Map", "结构图")
 	}
 	smallLabel(canvas, title, gfx.Rect{X: bounds.X + 10, Y: bounds.Y + 3, Width: bounds.Width - 42, Height: 26}, palette.text, 11)
 	closeBounds := gfx.Rect{X: bounds.X + bounds.Width - 26, Y: bounds.Y + 6, Width: 18, Height: 18}
@@ -67,7 +67,7 @@ func (state *model) paintDocumentMap(canvas *gfx.Canvas, bounds gfx.Rect, editor
 		canvas.Fill(closeBounds, palette.hover)
 	}
 	canvas.DrawIcon(closeIcon, closeBounds.Inset(gfx.All(3)), palette.muted)
-	if hitButton(canvas, documentMapCloseID, closeBounds, "Close Document Map") {
+	if hitButton(canvas, documentMapCloseID, closeBounds, state.tr("Close Document Map", "关闭文档结构图")) {
 		state.documentMapVisible = false
 		state.documentMapDragging = false
 	}

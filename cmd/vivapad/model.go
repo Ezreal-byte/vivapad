@@ -802,6 +802,7 @@ type model struct {
 	restoreUnsavedChanges         bool
 	restoreTemporaryFiles         bool
 	adminSaveCacheMinutes         int
+	adminSaveCacheDraft           *text.Editor
 	autoCheckUpdates              bool
 	autoUpdate                    bool
 	updateChannel                 string
@@ -945,7 +946,7 @@ func newModel() *model {
 		tabWidth: 4, indentMode: "language", autoIndent: true, autoClose: true, npcMode: "abbreviation",
 		printSettings:  printing.DefaultSettings(),
 		dateTimeFormat: datetime.DefaultFormat, clock: time.Now,
-		language: "system", uiTextSize: "medium", restorePreviousSession: true, adminSaveCacheMinutes: 10, updateChannel: defaultUpdateChannel(),
+		language: "system", uiTextSize: "medium", restorePreviousSession: true, adminSaveCacheMinutes: 10, adminSaveCacheDraft: text.NewEditor("10"), updateChannel: defaultUpdateChannel(),
 		lastRecovery: recovery.State{Active: -1},
 	}
 	state.shortcuts, _ = shortcuts.Load("", state.shortcutCatalog())

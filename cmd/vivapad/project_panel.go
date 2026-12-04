@@ -45,15 +45,16 @@ func (state *model) updateProjects(groups []projects.Group) error {
 
 func (state *model) paintProjectName(canvas *gfx.Canvas, bounds gfx.Rect, dialog *m5Dialog) {
 	palette := state.palette()
-	label := "New Project"
+	label := state.tr("New Project", "新建工程")
 	if dialog.index >= 0 {
-		label = "Rename Project"
+		label = state.tr("Rename Project", "重命名工程")
 	}
 	smallLabel(canvas, label, gfx.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: 23}, palette.text, 15)
-	state.paintM5Field(canvas, gfx.Rect{X: bounds.X, Y: bounds.Y + 28, Width: bounds.Width, Height: 29}, 0, "Project name", "Project name", false)
-	smallLabel(canvas, canvas.FitLine(dialog.message, 11, gfx.WeightRegular, bounds.Width), gfx.Rect{X: bounds.X, Y: bounds.Y + 61, Width: bounds.Width, Height: 24}, palette.diff[0], 11)
+	nameLabel := state.tr("Project name", "工程名称")
+	state.paintM5Field(canvas, gfx.Rect{X: bounds.X, Y: bounds.Y + 28, Width: bounds.Width, Height: 29}, 0, nameLabel, nameLabel, false)
+	smallLabel(canvas, canvas.FitLine(state.statusMessage(dialog.message), 11, gfx.WeightRegular, bounds.Width), gfx.Rect{X: bounds.X, Y: bounds.Y + 61, Width: bounds.Width, Height: 24}, palette.diff[0], 11)
 	button := gfx.Rect{X: bounds.X + bounds.Width - 156, Y: bounds.Y + bounds.Height - 29, Width: 74, Height: 29}
-	if palette.m5Button(canvas, projectSaveID, button, "Save", false) {
+	if palette.m5Button(canvas, projectSaveID, button, state.tr("Save", "保存"), false) {
 		groups, index := slices.Clone(state.projects.groups), dialog.index
 		name := strings.TrimSpace(dialog.fields[0].String())
 		if index < 0 {
@@ -82,7 +83,7 @@ func (state *model) paintProjectPanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 		canvas.Rounded(closeBounds, 5, palette.hover)
 	}
 	canvas.DrawIcon(closeIcon, closeBounds.Inset(gfx.All(3)), palette.muted)
-	if hitButton(canvas, projectsCloseID, closeBounds, "Close Projects") {
+	if hitButton(canvas, projectsCloseID, closeBounds, state.tr("Close Projects", "关闭工程面板")) {
 		panel.visible = false
 		state.activeLeftDock = state.activeDock()
 		return
@@ -90,15 +91,15 @@ func (state *model) paintProjectPanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 	valid := panel.selected >= 0 && panel.selected < len(panel.groups)
 	buttonWidth := (bounds.Width - 22) / 3
 	button := gfx.Rect{X: 6, Y: bounds.Y + 33, Width: buttonWidth, Height: 24}
-	if palette.m5Button(canvas, projectNewID, button, "New", false) {
+	if palette.m5Button(canvas, projectNewID, button, state.tr("New", "新建"), false) {
 		state.openM5Dialog(projectPanelCommand, -1, "")
 	}
 	button.X += buttonWidth + 5
-	if palette.m5Button(canvas, projectRenameID, button, "Rename", !valid) {
+	if palette.m5Button(canvas, projectRenameID, button, state.tr("Rename", "重命名"), !valid) {
 		state.openM5Dialog(projectPanelCommand, panel.selected, panel.groups[panel.selected].Name)
 	}
 	button.X += buttonWidth + 5
-	if palette.m5Button(canvas, projectDeleteID, button, "Delete", !valid) {
+	if palette.m5Button(canvas, projectDeleteID, button, state.tr("Delete", "删除"), !valid) {
 		groups := slices.Delete(slices.Clone(panel.groups), panel.selected, panel.selected+1)
 		if state.updateProjects(groups) == nil {
 			panel.selected = min(panel.selected, len(groups)-1)
@@ -108,7 +109,7 @@ func (state *model) paintProjectPanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 	}
 	path := state.space.Current().Path
 	add := gfx.Rect{X: 6, Y: bounds.Y + 62, Width: bounds.Width - 12, Height: 24}
-	if palette.m5Button(canvas, projectAddID, add, "Add Current File", !valid || path == "") {
+	if palette.m5Button(canvas, projectAddID, add, state.tr("Add Current File", "添加当前文件"), !valid || path == "") {
 		group := panel.groups[panel.selected]
 		if state.isPrivateDataPath(path) {
 			state.notice = "Private configuration cannot be added to a project"
@@ -138,16 +139,16 @@ func (state *model) paintProjectPanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 		prev := gfx.Rect{X: list.X, Y: list.Y + float32(visible)*rowHeight, Width: list.Width / 2, Height: rowHeight}
 		next := prev
 		next.X += next.Width
-		if palette.m5Button(canvas, projectPrevID, prev, "Previous", panel.offset <= 0) {
+		if palette.m5Button(canvas, projectPrevID, prev, state.tr("Previous", "上一页"), panel.offset <= 0) {
 			panel.offset--
 		}
-		if palette.m5Button(canvas, projectNextID, next, "Next", panel.offset >= rows-visible) {
+		if palette.m5Button(canvas, projectNextID, next, state.tr("Next", "下一页"), panel.offset >= rows-visible) {
 			panel.offset++
 		}
 	}
 	panel.offset = min(max(0, panel.offset), max(0, rows-visible))
 	list.Height = min(list.Height, float32(visible)*rowHeight)
-	canvas.HitWithOptions(projectsPanelID, list, "Project groups and files", gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
+	canvas.HitWithOptions(projectsPanelID, list, state.tr("Project groups and files", "工程分组与文件"), gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	canvas.Clip(list)
 	defer canvas.Unclip()
 	fileCount := rows - len(panel.groups)
@@ -191,7 +192,7 @@ func (state *model) paintProjectPanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 			canvas.Rounded(item, 5, palette.hover)
 		}
 		state.interfaceLabel(canvas, name, item.Inset(gfx.Insets{Left: 4, Right: 3}), palette.text, 11)
-		canvas.HitWithOptions(id, item, "Open "+name, gfx.HitOptions{Role: gfx.RoleButton, Hint: path})
+		canvas.HitWithOptions(id, item, state.tr("Open ", "打开 ")+name, gfx.HitOptions{Role: gfx.RoleButton, Hint: path})
 		if canvas.Clicked(id) {
 			if state.openDocumentPaths([]string{path}) {
 				state.focusEditorOnTabClick(canvas)
@@ -199,7 +200,7 @@ func (state *model) paintProjectPanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 			return
 		}
 		canvas.DrawIcon(closeIcon, remove.Inset(gfx.All(3)), palette.muted)
-		if hitButton(canvas, projectRemoveRows.At(fileIndex), remove, "Remove reference to "+name) {
+		if hitButton(canvas, projectRemoveRows.At(fileIndex), remove, state.tr("Remove reference to ", "移除引用 ")+name) {
 			groups := slices.Clone(panel.groups)
 			group := &groups[panel.selected]
 			group.Files = slices.Delete(slices.Clone(group.Files), fileIndex, fileIndex+1)

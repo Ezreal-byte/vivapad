@@ -113,7 +113,7 @@ func (state *model) saveWebSearchSettings() {
 
 func (state *model) paintWebSearchSettings(canvas *gfx.Canvas, size gfx.Size) {
 	palette := state.palette()
-	const title = "Search Engine"
+	title := state.tr("Search Engine", "搜索引擎")
 	width, height := min(float32(530), size.Width-24), float32(246)
 	x, y := (size.Width-width)/2, (size.Height-height)/2
 	canvas.PushFocusScope(webSearchDialogID)
@@ -138,9 +138,13 @@ func (state *model) paintWebSearchSettings(canvas *gfx.Canvas, size gfx.Size) {
 		if checked {
 			fill = palette.hover
 		}
+		label := engine.Label
+		if engine.ID == "custom" {
+			label = state.tr("Custom", "自定义")
+		}
 		canvas.RoundedBorder(bounds, 4, 1, border, fill)
-		canvas.LabelCenter(canvas.FitLine(engine.Label, 11, gfx.WeightRegular, bounds.Width-8), bounds, gfx.TextStyle{Size: 11, Color: palette.text})
-		canvas.HitWithOptions(id, bounds, engine.Label, gfx.HitOptions{Role: gfx.RoleButton, Checked: checked})
+		canvas.LabelCenter(canvas.FitLine(label, 11, gfx.WeightRegular, bounds.Width-8), bounds, gfx.TextStyle{Size: 11, Color: palette.text})
+		canvas.HitWithOptions(id, bounds, label, gfx.HitOptions{Role: gfx.RoleButton, Checked: checked})
 		if canvas.Clicked(id) {
 			state.webSearchChoice, state.webSearchError = engine.ID, ""
 			if engine.ID == "custom" {
@@ -155,16 +159,16 @@ func (state *model) paintWebSearchSettings(canvas *gfx.Canvas, size gfx.Size) {
 			state.webSearchError = ""
 		}
 		components.PaintInput(canvas, state.uiTheme(), input, components.InputSnapshot{
-			ID: webSearchTemplateID, Label: "HTTPS search template", Value: value,
+			ID: webSearchTemplateID, Label: state.tr("HTTPS search template", "HTTPS 搜索模板"), Value: value,
 			Placeholder: "https://example.com/search?q=" + websearch.Placeholder, PlatformEditing: canvas.Focused() == webSearchTemplateID,
 		})
 	}
 	errBounds := gfx.Rect{X: x + 18, Y: y + 154, Width: width - 36, Height: 26}
-	smallLabel(canvas, canvas.FitLine(state.webSearchError, 11, gfx.WeightRegular, errBounds.Width), errBounds, palette.text, 11)
+	smallLabel(canvas, canvas.FitLine(state.statusMessage(state.webSearchError), 11, gfx.WeightRegular, errBounds.Width), errBounds, palette.text, 11)
 	for i, item := range []struct {
 		id    gfx.ID
 		label string
-	}{{webSearchSaveID, "Save"}, {webSearchCancelID, "Cancel"}} {
+	}{{webSearchSaveID, state.tr("Save", "保存")}, {webSearchCancelID, state.tr("Cancel", "取消")}} {
 		bounds := gfx.Rect{X: x + width - 194 + float32(i)*92, Y: y + height - 45, Width: 84, Height: 28}
 		border := palette.border
 		if canvas.FocusVisible() == item.id {

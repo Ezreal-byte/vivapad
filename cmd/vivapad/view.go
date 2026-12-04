@@ -107,9 +107,9 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 		canvas.DrawIcon(fullscreenRestoreIcon, bounds.Inset(gfx.All(6)), palette.text)
 		hint := state.postIt.failure
 		if hint == "" {
-			hint = "Exit Post-It (F12)"
+			hint = state.tr("Exit Post-It (F12)", "退出便签模式 (F12)")
 		}
-		canvas.HitWithOptions(postItRestoreID, bounds, "Exit Post-It", gfx.HitOptions{Role: gfx.RoleButton, Hint: hint, Disabled: state.postIt.pending})
+		canvas.HitWithOptions(postItRestoreID, bounds, state.tr("Exit Post-It", "退出便签模式"), gfx.HitOptions{Role: gfx.RoleButton, Hint: hint, Disabled: state.postIt.pending})
 		if !state.postIt.pending && canvas.Clicked(postItRestoreID) {
 			state.command(postItCommand)
 		}
@@ -117,11 +117,11 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 		bounds := gfx.Rect{X: size.Width - 30, Width: 30, Height: tabHeight}
 		canvas.Border(bounds, 1, palette.border, palette.tabs)
 		canvas.DrawIcon(fullscreenRestoreIcon, bounds.Inset(gfx.All(6)), palette.text)
-		label := "Exit full screen"
+		label := state.tr("Exit full screen", "退出全屏")
 		if state.distractionFree {
-			label = "Exit Distraction Free Mode"
+			label = state.tr("Exit Distraction Free Mode", "退出专注模式")
 		}
-		canvas.HitWithOptions(fullscreenRestoreID, bounds, label, gfx.HitOptions{Role: gfx.RoleButton, Hint: "Restore window"})
+		canvas.HitWithOptions(fullscreenRestoreID, bounds, label, gfx.HitOptions{Role: gfx.RoleButton, Hint: state.tr("Restore window", "恢复窗口")})
 		if canvas.Clicked(fullscreenRestoreID) {
 			state.command(state.fullscreenExitCommand())
 		}
@@ -490,7 +490,7 @@ func (state *model) paintMenuBar(canvas *gfx.Canvas, width float32) {
 			canvas.Rounded(button.Inset(gfx.All(2)), 4, palette.toolbarHover)
 		}
 		canvas.DrawIcon(rightIcon, button.Inset(gfx.All(5)), palette.text)
-		canvas.HitWithOptions(menuOverflowID, button, "More menus", gfx.HitOptions{Role: gfx.RoleButton, Hint: "Show hidden menus"})
+		canvas.HitWithOptions(menuOverflowID, button, state.tr("More menus", "更多菜单"), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.tr("Show hidden menus", "显示隐藏菜单")})
 		if canvas.Clicked(menuOverflowID) {
 			state.menuOpen, state.menuOverflowOpen = -1, !state.menuOverflowOpen
 			state.windowSortMenuOpen = false
