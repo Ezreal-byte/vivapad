@@ -78,7 +78,7 @@ func (state *model) paintSearchGuidance(canvas *gfx.Canvas, width, y float32) {
 		bounds := gfx.Rect{X: 12, Y: y + 114, Width: width - 24, Height: 40}
 		fontSize := state.interfaceSize(11)
 		for index, line := range canvas.WrapLines(nil, message, fontSize, gfx.WeightRegular, bounds.Width, 2) {
-			smallLabel(canvas, line, gfx.Rect{X: bounds.X, Y: bounds.Y + float32(index)*19, Width: bounds.Width, Height: 19}, palette.accent, fontSize)
+			smallLabel(canvas, line, gfx.Rect{X: bounds.X, Y: bounds.Y + float32(index)*19, Width: bounds.Width, Height: 19}, palette.danger, fontSize)
 		}
 		canvas.HitWithOptions(searchErrorHintID, bounds, message, gfx.HitOptions{SkipFocus: true, Hint: message})
 	}

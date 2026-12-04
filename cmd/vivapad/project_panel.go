@@ -78,6 +78,9 @@ func (state *model) paintProjectPanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 	canvas.Fill(gfx.Rect{X: bounds.Width - 1, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
 	state.interfaceLabel(canvas, state.preferenceText("Projects"), gfx.Rect{X: 9, Y: bounds.Y + 3, Width: bounds.Width - 40, Height: 26}, palette.text, 12)
 	closeBounds := gfx.Rect{X: bounds.Width - 25, Y: bounds.Y + 7, Width: 18, Height: 18}
+	if canvas.Hovered() == projectsCloseID {
+		canvas.Rounded(closeBounds, 5, palette.hover)
+	}
 	canvas.DrawIcon(closeIcon, closeBounds.Inset(gfx.All(3)), palette.muted)
 	if hitButton(canvas, projectsCloseID, closeBounds, "Close Projects") {
 		panel.visible = false
@@ -158,8 +161,11 @@ func (state *model) paintProjectPanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 			group := panel.groups[groupIndex]
 			id := projectRows.At(groupIndex)
 			selected := groupIndex == panel.selected
-			if selected || canvas.Hovered() == id {
-				canvas.Fill(item, palette.selectedRow)
+			if selected {
+				canvas.Rounded(item, 5, palette.selectedRow)
+				canvas.Rounded(gfx.Rect{X: item.X + 2, Y: item.Y + 4, Width: 2, Height: item.Height - 8}, 1, palette.accent)
+			} else if canvas.Hovered() == id {
+				canvas.Rounded(item, 5, palette.hover)
 			}
 			icon := rightIcon
 			if selected {
@@ -182,7 +188,7 @@ func (state *model) paintProjectPanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 		remove := gfx.Rect{X: item.X + item.Width - 23, Y: item.Y + 3, Width: 19, Height: 18}
 		item.X, item.Width = item.X+19, item.Width-43
 		if canvas.Hovered() == id || canvas.FocusVisible() == id {
-			canvas.Fill(item, palette.hover)
+			canvas.Rounded(item, 5, palette.hover)
 		}
 		state.interfaceLabel(canvas, name, item.Inset(gfx.Insets{Left: 4, Right: 3}), palette.text, 11)
 		canvas.HitWithOptions(id, item, "Open "+name, gfx.HitOptions{Role: gfx.RoleButton, Hint: path})

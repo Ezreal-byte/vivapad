@@ -77,5 +77,7 @@ func Defaults() []Command {
 		{ID: CommandPalette, Default: Chord{Primary | Shift, "P"}, OptionalDefault: true},
 		{ID: QuickSwitcher, Default: Chord{Primary, "P"}, OptionalDefault: true},
 		{ID: "Format Document", Default: Chord{Alt | Shift, "F"}, OptionalDefault: true},
+		{ID: "Preferences...", Default: Chord{Primary, ","}, OptionalDefault: true},
+		{ID: "Folder as Workspace", Default: Chord{Primary | Shift, "E"}, OptionalDefault: true},
 	}
 }

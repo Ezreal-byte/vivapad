@@ -239,6 +239,9 @@ func (state *model) paintFunctionPanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 	canvas.Fill(gfx.Rect{X: 0, Y: bounds.Y + 32, Width: bounds.Width, Height: 1}, palette.border)
 	state.interfaceLabel(canvas, state.preferenceText("Function List"), gfx.Rect{X: 9, Y: bounds.Y + 3, Width: bounds.Width - 39, Height: 27}, palette.text, 11)
 	closeBounds := gfx.Rect{X: bounds.Width - 26, Y: bounds.Y + 7, Width: 18, Height: 18}
+	if canvas.Hovered() == functionCloseID {
+		canvas.Rounded(closeBounds, 5, palette.hover)
+	}
 	canvas.DrawIcon(closeIcon, closeBounds.Inset(gfx.All(3)), palette.muted)
 	if hitButton(canvas, functionCloseID, closeBounds, "Close Function List") {
 		state.functionListVisible = false
@@ -251,7 +254,7 @@ func (state *model) paintFunctionPanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 		}
 	}
 	theme := state.uiTheme()
-	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 26, 11, 2
+	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 26, 11, 6
 	theme.Border, theme.Ring = palette.border, palette.accent
 	components.PaintInput(canvas, theme, gfx.Rect{X: 8, Y: bounds.Y + 39, Width: bounds.Width - 17, Height: 26}, components.InputSnapshot{
 		ID: functionFilterID, Label: "Filter functions", Placeholder: "Filter", Value: state.functionFilter.String(), PlatformEditing: canvas.Focused() == functionFilterID,
@@ -300,8 +303,11 @@ func (state *model) paintFunctionPanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 		symbol := cached.symbols[state.functionMatches[position]]
 		item := gfx.Rect{X: 4, Y: rowArea.Y + float32(position-state.functionOffset)*23, Width: rowArea.Width - 7, Height: 23}
 		id := functionSymbolScope.At((state.functionRowIDBase + position) & functionRowIndexMask)
-		if position == state.functionSelected || canvas.Hovered() == id {
-			canvas.Fill(item, palette.hover)
+		if position == state.functionSelected {
+			canvas.Rounded(item, 5, palette.selectedRow)
+			canvas.Rounded(gfx.Rect{X: item.X + 2, Y: item.Y + 4, Width: 2, Height: item.Height - 8}, 1, palette.accent)
+		} else if canvas.Hovered() == id {
+			canvas.Rounded(item, 5, palette.hover)
 		}
 		state.interfaceLabel(canvas, symbol.Name, gfx.Rect{X: item.X + 10, Y: item.Y, Width: item.Width - 17, Height: item.Height}, palette.text, 11)
 		canvas.HitWithOptions(id, item, symbol.Name, gfx.HitOptions{Role: gfx.RoleButton, Hint: symbol.Kind + " on line " + strconv.Itoa(symbol.Line)})

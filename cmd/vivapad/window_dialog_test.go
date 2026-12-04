@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,6 +15,16 @@ import (
 	"github.com/vivaui/viva/text"
 	"vivapad/internal/document"
 )
+
+func openWindowMenuForTest(t *testing.T, driver *app.Driver) {
+	t.Helper()
+	if slices.ContainsFunc(driver.Snapshot().Hits, func(hit gfx.Hit) bool { return hit.ID == menuScope.At(11) }) {
+		clickID(t, driver, menuScope.At(11))
+		return
+	}
+	clickID(t, driver, menuOverflowID)
+	clickID(t, driver, hiddenMenuScope.At(11))
+}
 
 func TestWindowsDialogActivatesAndSortsCurrentView(t *testing.T) {
 	state, driver := startDriver(t)
@@ -57,8 +68,7 @@ func TestWindowsDialogSortTabsDefaultsToAscendingName(t *testing.T) {
 	if err := driver.Resize(640, 400); err != nil {
 		t.Fatal(err)
 	}
-	clickID(t, driver, menuOverflowID)
-	clickID(t, driver, hiddenMenuScope.At(11))
+	openWindowMenuForTest(t, driver)
 	clickID(t, driver, menuItemScope.At(1))
 	clickLabeledControl(t, driver, "Select file2.txt")
 	clickID(t, driver, windowsSortTabsID)
@@ -158,8 +168,7 @@ func TestWindowsDialogRejectsReleaseAfterModifiedSortReordersRows(t *testing.T) 
 	if err := driver.Resize(640, 400); err != nil {
 		t.Fatal(err)
 	}
-	clickID(t, driver, menuOverflowID)
-	clickID(t, driver, hiddenMenuScope.At(11))
+	openWindowMenuForTest(t, driver)
 	clickID(t, driver, menuItemScope.At(1))
 	clickID(t, driver, windowsHeaderScope.At(4))
 	bounds := func(label string) gfx.Rect {
@@ -317,8 +326,7 @@ func TestWindowsDialogActivationKeepsFocusAndTabOwnership(t *testing.T) {
 			if err := driver.Resize(640, 400); err != nil {
 				t.Fatal(err)
 			}
-			clickID(t, driver, menuOverflowID)
-			clickID(t, driver, hiddenMenuScope.At(11))
+			openWindowMenuForTest(t, driver)
 			clickID(t, driver, menuItemScope.At(1))
 			clickLabeledControl(t, driver, "Select target.txt")
 			if tc.button {
@@ -382,8 +390,7 @@ func TestWindowsDialogDismissalReturnsFocusWithoutActivatingOtherTab(t *testing.
 			if err := driver.Resize(640, 400); err != nil {
 				t.Fatal(err)
 			}
-			clickID(t, driver, menuOverflowID)
-			clickID(t, driver, hiddenMenuScope.At(11))
+			openWindowMenuForTest(t, driver)
 			clickID(t, driver, menuItemScope.At(1))
 			clickLabeledControl(t, driver, "Select other.txt")
 			if tc.button {
@@ -459,8 +466,7 @@ func TestWindowsDialogCompactMultiSelectAndWheel(t *testing.T) {
 	if err := driver.Resize(640, 400); err != nil {
 		t.Fatal(err)
 	}
-	clickID(t, driver, menuOverflowID)
-	clickID(t, driver, hiddenMenuScope.At(11))
+	openWindowMenuForTest(t, driver)
 	clickID(t, driver, menuItemScope.At(1))
 	panel := gfx.Rect{}
 	for _, hit := range driver.Snapshot().Hits {
@@ -504,8 +510,7 @@ func TestWindowsDialogOpensWithActiveDocumentVisible(t *testing.T) {
 	if err := driver.Resize(640, 400); err != nil {
 		t.Fatal(err)
 	}
-	clickID(t, driver, menuOverflowID)
-	clickID(t, driver, hiddenMenuScope.At(11))
+	openWindowMenuForTest(t, driver)
 	clickID(t, driver, menuItemScope.At(1))
 
 	activeVisible := func() bool {
@@ -534,8 +539,7 @@ func TestWindowsDialogOpensWithActiveDocumentVisible(t *testing.T) {
 	}
 
 	state.space.Select(state.documentIndex(first))
-	clickID(t, driver, menuOverflowID)
-	clickID(t, driver, hiddenMenuScope.At(11))
+	openWindowMenuForTest(t, driver)
 	clickID(t, driver, menuItemScope.At(1))
 	if state.windowsOffset != 0 {
 		t.Fatal("reopening with the first document active retained the old scroll position")
@@ -563,8 +567,7 @@ func TestWindowsDialogSortKeepsKeyboardTargetVisible(t *testing.T) {
 			if err := driver.Resize(640, 400); err != nil {
 				t.Fatal(err)
 			}
-			clickID(t, driver, menuOverflowID)
-			clickID(t, driver, hiddenMenuScope.At(11))
+			openWindowMenuForTest(t, driver)
 			clickID(t, driver, menuItemScope.At(1))
 			clickLabeledControl(t, driver, "Select z.txt")
 			clickID(t, driver, action.id)
@@ -614,8 +617,7 @@ func TestWindowsDialogSpaceTogglesOnlyTheFocusedRow(t *testing.T) {
 	if err := driver.Resize(640, 400); err != nil {
 		t.Fatal(err)
 	}
-	clickID(t, driver, menuOverflowID)
-	clickID(t, driver, hiddenMenuScope.At(11))
+	openWindowMenuForTest(t, driver)
 	clickID(t, driver, menuItemScope.At(1))
 
 	press := func(key gfx.Key, modifiers gfx.Modifiers) {

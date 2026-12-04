@@ -201,3 +201,41 @@ func TestSaveToastExpiresWithoutClearingStatus(t *testing.T) {
 		t.Fatal("expired toast is still visible")
 	}
 }
+
+func TestCommandPaletteExpandedCatalogMRUAndMatchHighlights(t *testing.T) {
+	state, driver := startDriver(t)
+	state.chineseUI = false
+	doc := state.space.Current()
+	doc.Editor.Insert("hello")
+	clickID(t, driver, editorID)
+
+	pressPaletteShortcut(t, driver, gfx.ModifierShift)
+	if err := driver.Type("b64enc"); err != nil {
+		t.Fatal(err)
+	}
+	if len(state.commandPalette.matches) == 0 || state.commandPalette.matches[0].command != "Base64 Encode" {
+		t.Fatalf("expected Base64 Encode match, got %+v", state.commandPalette.matches)
+	}
+	accent := state.palette().accent
+	hasAccentSegment := slices.ContainsFunc(driver.Snapshot().Texts, func(label gfx.Text) bool {
+		return label.Layer > 0 && label.Style.Color == accent && label.Style.Weight == gfx.WeightSemibold
+	})
+	if !hasAccentSegment {
+		t.Fatal("command palette did not render accent-highlighted match segments")
+	}
+	if problems := headless.CheckLayout(driver.Snapshot()); len(problems) != 0 {
+		t.Fatalf("command palette layout problems: %+v", problems)
+	}
+
+	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Editor.String() != "aGVsbG8=" {
+		t.Fatalf("Base64 Encode via palette produced %q", doc.Editor.String())
+	}
+
+	pressPaletteShortcut(t, driver, gfx.ModifierShift)
+	if len(state.commandPalette.matches) == 0 || state.commandPalette.matches[0].command != "Base64 Encode" {
+		t.Fatalf("MRU command not promoted to top: %+v", state.commandPalette.matches[:min(3, len(state.commandPalette.matches))])
+	}
+}

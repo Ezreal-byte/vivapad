@@ -14,21 +14,22 @@ func (state *model) paintSymbolMenu(canvas *gfx.Canvas, size gfx.Size, parentRig
 	x := parentRight
 	y := min(menuHeight+4+9*27, max(menuHeight, size.Height-statusHeight-height-4))
 	canvas.PushLayer(3)
-	canvas.Border(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 1, palette.border, palette.popup)
+	state.paintElevatedSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: height}, 8)
 	selected := -1
 	for index, command := range symbolCommands {
 		item := gfx.Rect{X: x + 4, Y: y + 4 + float32(index)*27, Width: width - 8, Height: 27}
 		id := symbolScope.At(index)
 		if canvas.Hovered() == id {
-			canvas.Fill(item, palette.hover)
+			canvas.Rounded(item, 5, palette.hover)
 		}
 		checked := state.menuSelected(command)
 		if checked {
 			canvas.DrawIcon(checkIcon, gfx.Rect{X: item.X + 4, Y: item.Y + 6, Width: 14, Height: 14}, palette.accent)
 		}
-		label := canvas.FitLine(command, 11, gfx.WeightRegular, item.Width-35)
+		display := state.preferenceText(command)
+		label := canvas.FitLine(display, 11, gfx.WeightRegular, item.Width-35)
 		smallLabel(canvas, label, gfx.Rect{X: item.X + 24, Y: item.Y, Width: item.Width - 30, Height: item.Height}, palette.text, 11)
-		canvas.HitWithOptions(id, item, command, gfx.HitOptions{Role: gfx.RoleMenuItem, Checked: checked})
+		canvas.HitWithOptions(id, item, command, gfx.HitOptions{Role: gfx.RoleMenuItem, Checked: checked, Hint: display})
 		if canvas.Clicked(id) {
 			selected = index
 		}

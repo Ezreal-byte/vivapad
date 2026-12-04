@@ -88,7 +88,7 @@ func (state *model) paintFolderPanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 	} {
 		buttonBounds := gfx.Rect{X: button.x, Y: bounds.Y + 7, Width: 20, Height: 20}
 		if canvas.Hovered() == button.id {
-			canvas.Fill(buttonBounds, palette.hover)
+			canvas.Rounded(buttonBounds, 5, palette.hover)
 		}
 		canvas.DrawIcon(button.icon, buttonBounds.Inset(gfx.All(3)), palette.muted)
 		if hitButton(canvas, button.id, buttonBounds, button.label) {
@@ -138,9 +138,12 @@ func (state *model) paintFolderPanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 	var chosen *folderRow
 	for index, row := range visibleRows {
 		id := hits[index].id
-		item := gfx.Rect{X: 2, Y: rowArea.Y + float32(index)*22, Width: rowArea.Width - 3, Height: 22}
-		if row.path == state.folderSelected || canvas.Hovered() == id {
-			canvas.Fill(item, palette.hover)
+		item := gfx.Rect{X: 4, Y: rowArea.Y + float32(index)*22, Width: rowArea.Width - 7, Height: 22}
+		if row.path == state.folderSelected {
+			canvas.Rounded(item, 5, palette.selectedRow)
+			canvas.Rounded(gfx.Rect{X: item.X + 2, Y: item.Y + 4, Width: 2, Height: item.Height - 8}, 1, palette.accent)
+		} else if canvas.Hovered() == id {
+			canvas.Rounded(item, 5, palette.hover)
 		}
 		indent := min(float32(row.depth*13), bounds.Width-64)
 		icon := fileIcon

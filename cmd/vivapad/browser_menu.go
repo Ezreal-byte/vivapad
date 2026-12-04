@@ -52,7 +52,7 @@ func (state *model) paintNamedBrowserMenu(canvas *gfx.Canvas, size gfx.Size, par
 	x := min(parentRight, size.Width-width-4)
 	y := max(menuHeight, min(parentY, size.Height-statusHeight-height-4))
 	canvas.PushLayer(3)
-	canvas.Border(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 1, palette.border, palette.popup)
+	state.paintElevatedSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: height}, 8)
 	for index, browser := range viewNamedBrowsers {
 		bounds := gfx.Rect{X: x + 4, Y: y + 4 + float32(index)*rowHeight, Width: width - 8, Height: rowHeight}
 		id := namedBrowserScope.At(index)
@@ -61,7 +61,7 @@ func (state *model) paintNamedBrowserMenu(canvas *gfx.Canvas, size gfx.Size, par
 		if available {
 			color = palette.text
 			if canvas.Hovered() == id {
-				canvas.Fill(bounds, palette.hover)
+				canvas.Rounded(bounds, 5, palette.hover)
 			}
 		}
 		label := canvas.FitLine(string(browser), 11, gfx.WeightRegular, bounds.Width-18)

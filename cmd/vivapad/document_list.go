@@ -81,6 +81,9 @@ func (state *model) paintDocumentList(canvas *gfx.Canvas, bounds gfx.Rect) {
 	canvas.Fill(gfx.Rect{Y: bounds.Y + 33, Width: bounds.Width, Height: 1}, palette.border)
 	state.interfaceLabel(canvas, state.preferenceText("Document List"), gfx.Rect{X: 9, Y: bounds.Y + 3, Width: bounds.Width - 39, Height: 27}, palette.text, 11)
 	closeBounds := gfx.Rect{X: bounds.Width - 26, Y: bounds.Y + 7, Width: 18, Height: 18}
+	if canvas.Hovered() == documentListCloseID {
+		canvas.Rounded(closeBounds, 5, palette.hover)
+	}
 	canvas.DrawIcon(closeIcon, closeBounds.Inset(gfx.All(3)), palette.muted)
 	if hitButton(canvas, documentListCloseID, closeBounds, "Close Document List") {
 		state.documentListVisible = false
@@ -146,14 +149,16 @@ func (state *model) paintDocumentList(canvas *gfx.Canvas, bounds gfx.Rect) {
 		rowID := documentListRowScope.At(rowIndex)
 		closeID := documentListRowCloseScope.At(rowIndex)
 		selected := row.doc == state.paneDocument(row.pane) && (!state.splitEnabled || row.pane == state.activePane)
-		if selected || canvas.Hovered() == rowID || canvas.Hovered() == closeID {
-			canvas.Fill(item, palette.hover)
+		if selected {
+			canvas.Rounded(item, 5, palette.selectedRow)
+		} else if canvas.Hovered() == rowID || canvas.Hovered() == closeID {
+			canvas.Rounded(item, 5, palette.hover)
 		}
 		if selected {
 			_, accent := state.tabColorPaint(row.doc, true)
-			canvas.Fill(gfx.Rect{X: item.X, Y: item.Y, Width: 2, Height: item.Height}, accent)
+			canvas.Rounded(gfx.Rect{X: item.X + 2, Y: item.Y + 4, Width: 2, Height: item.Height - 8}, 1, accent)
 		} else if color := state.tabColors[row.doc]; color >= 1 && color <= 5 {
-			canvas.Fill(gfx.Rect{X: item.X, Y: item.Y, Width: 2, Height: item.Height}, tabColorPastels[color-1])
+			canvas.Rounded(gfx.Rect{X: item.X + 2, Y: item.Y + 4, Width: 2, Height: item.Height - 8}, 1, tabColorPastels[color-1])
 		}
 		name := row.doc.Name
 		if row.doc.Dirty() {

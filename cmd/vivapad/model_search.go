@@ -69,6 +69,36 @@ func (state *model) searchMarks() []text.Span {
 	return spans
 }
 
+func (state *model) searchMatchCount() (current, total int, ok bool) {
+	if !state.searchOpen || state.query.String() == "" {
+		return 0, 0, false
+	}
+	doc := state.space.Current()
+	if doc == nil || doc.LargeFile() != nil || doc.Lightweight() {
+		return 0, 0, false
+	}
+	if state.searchOptions.Regex {
+		if _, err := state.searchEngineInfo(); err != nil {
+			return 0, 0, false
+		}
+	}
+	spans := state.searchMarks()
+	total = len(spans)
+	sel := doc.Editor.Selection()
+	selStart, selEnd := doc.Editor.ByteOffset(sel.Start), doc.Editor.ByteOffset(sel.End)
+	if selStart > selEnd {
+		selStart, selEnd = selEnd, selStart
+	}
+	caret := doc.Editor.ByteOffset(doc.Editor.Caret())
+	for index, span := range spans {
+		if selStart == span.Start && selEnd == span.End || selStart == selEnd && caret >= span.Start && caret <= span.End {
+			current = index + 1
+			break
+		}
+	}
+	return current, total, true
+}
+
 func (state *model) markAll() {
 	state.markCurrentDocument()
 }

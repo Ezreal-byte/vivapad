@@ -26,7 +26,7 @@ func (state *model) paintChangeHistoryMenu(canvas *gfx.Canvas, size gfx.Size, pa
 	y := min(parentY, max(menuHeight, size.Height-statusHeight-height-4))
 	canvas.PushLayer(3)
 	panel := gfx.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.Border(panel, 1, palette.border, palette.popup)
+	state.paintElevatedSurface(canvas, panel, 8)
 	canvas.HitWithOptions(changeHistoryScope.At(len(changeHistoryItems)), panel, "Change History", gfx.HitOptions{Role: gfx.RoleMenu})
 	// An unavailable history keeps the entries visible but inert, and the reason
 	// replaces "no changes" rather than pretending the document is clean.
@@ -52,15 +52,16 @@ func (state *model) paintChangeHistoryMenu(canvas *gfx.Canvas, size gfx.Size, pa
 		id := changeHistoryScope.At(index)
 		enabled := unavailable == "" || item.command == "Clear Change History"
 		if hot == id && enabled {
-			canvas.Fill(rect, palette.hover)
+			canvas.Rounded(rect, 5, palette.hover)
 		}
 		color := palette.text
 		if !enabled {
 			color = palette.muted
 		}
-		label := canvas.FitLine(item.label, 11, gfx.WeightRegular, rect.Width-18)
+		display := state.preferenceText(item.label)
+		label := canvas.FitLine(display, 11, gfx.WeightRegular, rect.Width-18)
 		smallLabel(canvas, label, gfx.Rect{X: rect.X + 9, Y: rect.Y, Width: rect.Width - 18, Height: rect.Height}, color, 11)
-		canvas.HitWithOptions(id, rect, item.label, gfx.HitOptions{Role: gfx.RoleMenuItem, Disabled: !enabled})
+		canvas.HitWithOptions(id, rect, item.label, gfx.HitOptions{Role: gfx.RoleMenuItem, Disabled: !enabled, Hint: display})
 		if enabled && canvas.Clicked(id) {
 			selected = index
 		}

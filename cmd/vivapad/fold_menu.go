@@ -14,7 +14,7 @@ func (state *model) paintFoldLevelMenu(canvas *gfx.Canvas, size gfx.Size, parent
 	height := 8*rowHeight + 8
 	y := max(menuHeight, min(menuHeight+4+15*20, size.Height-statusHeight-height-4))
 	canvas.PushLayer(3)
-	canvas.Border(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 1, palette.border, palette.popup)
+	state.paintElevatedSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: height}, 8)
 	selected := -1
 	for index := range 8 {
 		label := "Fold Level " + strconv.Itoa(index+1)
@@ -24,10 +24,11 @@ func (state *model) paintFoldLevelMenu(canvas *gfx.Canvas, size gfx.Size, parent
 		item := gfx.Rect{X: x + 4, Y: y + 4 + float32(index)*rowHeight, Width: width - 8, Height: rowHeight}
 		id := foldLevelScope.At(index)
 		if canvas.Hovered() == id {
-			canvas.Fill(item, palette.hover)
+			canvas.Rounded(item, 5, palette.hover)
 		}
-		smallLabel(canvas, label, gfx.Rect{X: item.X + 9, Y: item.Y, Width: item.Width - 18, Height: item.Height}, palette.text, 11)
-		canvas.HitWithOptions(id, item, label, gfx.HitOptions{Role: gfx.RoleMenuItem})
+		display := state.preferenceText(label)
+		smallLabel(canvas, display, gfx.Rect{X: item.X + 9, Y: item.Y, Width: item.Width - 18, Height: item.Height}, palette.text, 11)
+		canvas.HitWithOptions(id, item, label, gfx.HitOptions{Role: gfx.RoleMenuItem, Hint: display})
 		if canvas.Clicked(id) {
 			selected = index
 		}

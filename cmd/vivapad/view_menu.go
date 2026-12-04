@@ -2,6 +2,14 @@ package main
 
 import "github.com/vivaui/viva/gfx"
 
+func isViewSubmenu(command string) bool {
+	switch command {
+	case "Show Symbol", "Tab", "Fold Level", "Unfold Level", namedBrowserMenuCommand, themeMenuCommand, compareMenu:
+		return true
+	}
+	return false
+}
+
 func (state *model) paintViewMenu(canvas *gfx.Canvas, size gfx.Size, origin float32) {
 	palette := state.palette()
 	commands := menuCommands[3]
@@ -25,7 +33,7 @@ func (state *model) paintViewMenu(canvas *gfx.Canvas, size gfx.Size, origin floa
 	canvas.PushLayer(2)
 	canvas.PushOverlayClip(gfx.Rect{Width: size.Width, Height: size.Height})
 	panel := gfx.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.Border(panel, 1, palette.border, palette.popup)
+	state.paintElevatedSurface(canvas, panel, 8)
 	canvas.HitWithOptions(viewMenuPanelID, panel, "View menu", gfx.HitOptions{Role: gfx.RoleMenu})
 	if controls != 0 {
 		for _, control := range []struct {
@@ -54,12 +62,17 @@ func (state *model) paintViewMenu(canvas *gfx.Canvas, size gfx.Size, origin floa
 		command := commands[index]
 		item := gfx.Rect{X: rows.X, Y: rows.Y + float32(row)*rowHeight, Width: rows.Width, Height: rowHeight}
 		id := menuItemScope.At(index)
+		if row > 0 && menuDividerBefore(3, index) {
+			canvas.Fill(gfx.Rect{X: item.X + 8, Y: item.Y, Width: item.Width - 16, Height: 1}, palette.chromeLine)
+		}
 		if canvas.Hovered() == id {
-			canvas.Fill(item, palette.hover)
+			canvas.Rounded(item, 5, palette.hover)
 		}
 		checked := state.menuSelected(command)
 		if checked {
 			canvas.DrawIcon(checkIcon, gfx.Rect{X: item.X + 6, Y: item.Y + (rowHeight-14)/2, Width: 14, Height: 14}, palette.accent)
+		} else if icon, ok := menuCommandIcon(command); ok {
+			canvas.DrawIcon(icon, gfx.Rect{X: item.X + 6, Y: item.Y + (rowHeight-14)/2, Width: 14, Height: 14}, menuIconColor(palette, command, canvas.Hovered() == id, false))
 		}
 		switch command {
 		case "Show Symbol", "Tab", "Fold Level", "Unfold Level", namedBrowserMenuCommand, themeMenuCommand, compareMenu:
@@ -74,9 +87,21 @@ func (state *model) paintViewMenu(canvas *gfx.Canvas, size gfx.Size, origin floa
 		if command == compareMenu {
 			compareY = item.Y
 		}
-		label := canvas.FitLine(command, 11, gfx.WeightRegular, item.Width-35)
-		smallLabel(canvas, label, gfx.Rect{X: item.X + 27, Y: item.Y, Width: item.Width - 34, Height: item.Height}, palette.text, 11)
-		canvas.HitWithOptions(id, item, command, gfx.HitOptions{Role: gfx.RoleMenuItem, Checked: checked})
+		shortcut := ""
+		if !isViewSubmenu(command) {
+			if binding := state.shortcuts.Binding(command); !binding.Empty() {
+				shortcut = formatShortcut(binding)
+			}
+		}
+		shortcutWidth := float32(0)
+		if shortcut != "" {
+			shortcutWidth = canvas.TextWidth(shortcut, 11) + 12
+			smallLabel(canvas, shortcut, gfx.Rect{X: item.X + item.Width - shortcutWidth - 4, Y: item.Y, Width: shortcutWidth, Height: item.Height}, palette.muted, 11)
+		}
+		display := state.preferenceText(command)
+		label := canvas.FitLine(display, 11, gfx.WeightRegular, max(20, item.Width-35-shortcutWidth))
+		smallLabel(canvas, label, gfx.Rect{X: item.X + 27, Y: item.Y, Width: max(20, item.Width-34-shortcutWidth), Height: item.Height}, palette.text, 11)
+		canvas.HitWithOptions(id, item, command, gfx.HitOptions{Role: gfx.RoleMenuItem, Checked: checked, Hint: display})
 		if canvas.Clicked(id) {
 			chosen = command
 		}

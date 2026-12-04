@@ -64,7 +64,7 @@ func (state *model) paintOnSelectionMenu(canvas *gfx.Canvas, size gfx.Size, pare
 	y := min(menuHeight+4+23*24, max(menuHeight, size.Height-statusHeight-height-4))
 	canvas.PushLayer(3)
 	panel := gfx.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.Border(panel, 1, palette.border, palette.popup)
+	state.paintElevatedSurface(canvas, panel, 8)
 	canvas.HitWithOptions(onSelectionScope.At(3), panel, "On Selection", gfx.HitOptions{Role: gfx.RoleMenu})
 	for index, item := range []struct {
 		label, command string
@@ -82,10 +82,11 @@ func (state *model) paintOnSelectionMenu(canvas *gfx.Canvas, size gfx.Size, pare
 		}
 		id := onSelectionScope.At(hitIndex)
 		if canvas.Hovered() == id {
-			canvas.Fill(bounds, palette.hover)
+			canvas.Rounded(bounds, 5, palette.hover)
 		}
-		smallLabel(canvas, canvas.FitLine(item.label, 11, gfx.WeightRegular, bounds.Width-16), bounds.Inset(gfx.All(8)), palette.text, 11)
-		canvas.HitWithOptions(id, bounds, item.label, gfx.HitOptions{Role: gfx.RoleMenuItem})
+		display := state.preferenceText(item.label)
+		smallLabel(canvas, canvas.FitLine(display, 11, gfx.WeightRegular, bounds.Width-16), bounds.Inset(gfx.All(8)), palette.text, 11)
+		canvas.HitWithOptions(id, bounds, item.label, gfx.HitOptions{Role: gfx.RoleMenuItem, Hint: display})
 		if canvas.Clicked(id) {
 			command := item.command
 			if index == 2 && state.menuPointerShift {

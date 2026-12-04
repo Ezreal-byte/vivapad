@@ -43,16 +43,17 @@ func (state *model) paintMultiSelectMenu(canvas *gfx.Canvas, size gfx.Size, pare
 	y := max(menuHeight, size.Height-statusHeight-height-4)
 	canvas.PushLayer(3)
 	panel := gfx.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.Border(panel, 1, palette.border, palette.popup)
+	state.paintElevatedSurface(canvas, panel, 8)
 	canvas.HitWithOptions(scope.At(len(multiSelectModes)), panel, label, gfx.HitOptions{Role: gfx.RoleMenu})
 	for index, mode := range multiSelectModes {
 		item := gfx.Rect{X: x + 4, Y: y + 4 + float32(index)*26, Width: width - 8, Height: 26}
 		id := scope.At(index)
 		if canvas.Hovered() == id {
-			canvas.Fill(item, palette.hover)
+			canvas.Rounded(item, 5, palette.hover)
 		}
-		smallLabel(canvas, mode.label, item.Inset(gfx.All(8)), palette.text, 11)
-		canvas.HitWithOptions(id, item, mode.label, gfx.HitOptions{Role: gfx.RoleMenuItem})
+		display := state.preferenceText(mode.label)
+		smallLabel(canvas, display, item.Inset(gfx.All(8)), palette.text, 11)
+		canvas.HitWithOptions(id, item, mode.label, gfx.HitOptions{Role: gfx.RoleMenuItem, Hint: display})
 		if canvas.Clicked(id) {
 			state.command(label + " / " + mode.label)
 		}

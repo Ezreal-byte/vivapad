@@ -154,7 +154,7 @@ func (state *model) paintRecentMenu(canvas *gfx.Canvas, size gfx.Size, parentRig
 	x := parentRight
 	y := min(menuHeight+4+10*fileMenuRowHeight, max(menuHeight, size.Height-statusHeight-height-4))
 	canvas.PushLayer(3)
-	canvas.Border(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 1, palette.border, palette.popup)
+	state.paintElevatedSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: height}, 8)
 	hot := canvas.Hovered()
 	if visible := canvas.FocusVisible(); isRecentMenuItem(visible) {
 		hot = visible
@@ -164,7 +164,7 @@ func (state *model) paintRecentMenu(canvas *gfx.Canvas, size gfx.Size, parentRig
 		item := gfx.Rect{X: x + 4, Y: y + 4 + float32(index)*27, Width: width - 8, Height: 27}
 		id := recentScope.At(index)
 		if hot == id {
-			canvas.Fill(item, palette.hover)
+			canvas.Rounded(item, 5, palette.hover)
 		}
 		label := filepath.Base(entry.Path) + "   " + filepath.Dir(entry.Path)
 		label = canvas.FitLine(label, 11, gfx.WeightRegular, item.Width-18)
@@ -176,17 +176,18 @@ func (state *model) paintRecentMenu(canvas *gfx.Canvas, size gfx.Size, parentRig
 	}
 	row := len(state.recentEntries)
 	if len(state.recentEntries) == 0 {
-		smallLabel(canvas, "No recent files", gfx.Rect{X: x + 14, Y: y + 4, Width: width - 28, Height: 27}, palette.muted, 11)
+		smallLabel(canvas, state.preferenceText("No recent files"), gfx.Rect{X: x + 14, Y: y + 4, Width: width - 28, Height: 27}, palette.muted, 11)
 		row++
 	}
 	restore := false
 	if len(state.closedHistory) != 0 {
 		item := gfx.Rect{X: x + 4, Y: y + 4 + float32(row)*27, Width: width - 8, Height: 27}
 		if hot == recentRestoreID {
-			canvas.Fill(item, palette.hover)
+			canvas.Rounded(item, 5, palette.hover)
 		}
-		smallLabel(canvas, "Restore Recent Closed File", gfx.Rect{X: item.X + 9, Y: item.Y, Width: item.Width - 18, Height: 27}, palette.text, 11)
-		canvas.HitWithOptions(recentRestoreID, item, "Restore Recent Closed File", gfx.HitOptions{Role: gfx.RoleMenuItem})
+		restoreLabel := state.preferenceText("Restore Recent Closed File")
+		smallLabel(canvas, restoreLabel, gfx.Rect{X: item.X + 9, Y: item.Y, Width: item.Width - 18, Height: 27}, palette.text, 11)
+		canvas.HitWithOptions(recentRestoreID, item, "Restore Recent Closed File", gfx.HitOptions{Role: gfx.RoleMenuItem, Hint: restoreLabel})
 		restore = canvas.Clicked(recentRestoreID)
 		row++
 	}
@@ -194,10 +195,11 @@ func (state *model) paintRecentMenu(canvas *gfx.Canvas, size gfx.Size, parentRig
 	if len(state.recentEntries) != 0 || len(state.closedHistory) != 0 {
 		item := gfx.Rect{X: x + 4, Y: y + 4 + float32(row)*27, Width: width - 8, Height: 27}
 		if hot == recentClearID {
-			canvas.Fill(item, palette.hover)
+			canvas.Rounded(item, 5, palette.hover)
 		}
-		smallLabel(canvas, "Clear Recent Files", gfx.Rect{X: item.X + 9, Y: item.Y, Width: item.Width - 18, Height: 27}, palette.text, 11)
-		canvas.HitWithOptions(recentClearID, item, "Clear Recent Files", gfx.HitOptions{Role: gfx.RoleMenuItem})
+		clearLabel := state.preferenceText("Clear Recent Files")
+		smallLabel(canvas, clearLabel, gfx.Rect{X: item.X + 9, Y: item.Y, Width: item.Width - 18, Height: 27}, palette.text, 11)
+		canvas.HitWithOptions(recentClearID, item, "Clear Recent Files", gfx.HitOptions{Role: gfx.RoleMenuItem, Hint: clearLabel})
 		clear = canvas.Clicked(recentClearID)
 	}
 	canvas.PopLayer()

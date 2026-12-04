@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -169,5 +170,46 @@ func TestNativeEditingChordsRemainReserved(t *testing.T) {
 	var conflict *ConflictError
 	if err := registry.Set("New", Chord{Primary, "C"}); !errors.As(err, &conflict) || conflict.Command != "Copy" {
 		t.Fatalf("native Copy must conflict: %v", err)
+	}
+}
+
+func TestSystemConflictDetectionPerPlatform(t *testing.T) {
+	if sys, ok := SystemConflictFor("darwin", Chord{Primary, "H"}); !ok || sys.English == "" || sys.Chinese == "" {
+		t.Fatalf("expected macOS Primary+H system conflict, got ok=%t sys=%+v", ok, sys)
+	}
+	if sys, ok := SystemConflictFor("windows", Chord{Alt, "F4"}); !ok || sys.English == "" || sys.Chinese == "" {
+		t.Fatalf("expected Windows Alt+F4 system conflict, got ok=%t sys=%+v", ok, sys)
+	}
+	if sys, ok := SystemConflictFor("linux", Chord{Control | Alt, "T"}); !ok || sys.English == "" || sys.Chinese == "" {
+		t.Fatalf("expected Linux Ctrl+Alt+T system conflict, got ok=%t sys=%+v", ok, sys)
+	}
+	if _, ok := SystemConflictFor("darwin", Chord{0, "F9"}); ok {
+		t.Fatal("unexpected macOS system conflict for F9")
+	}
+}
+
+func TestReservedTabShortcutsAndReplaceConflict(t *testing.T) {
+	registry, err := Load("", Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var conflict *ConflictError
+	if err := registry.Conflict("New", Chord{Primary, "1"}); !errors.As(err, &conflict) || conflict.CommandID != "" || !strings.Contains(conflict.Command, "Tab 1") {
+		t.Fatalf("expected built-in Tab 1 conflict, got %v", err)
+	}
+	if err := registry.ReplaceConflict("New", Chord{Primary, "1"}); !errors.As(err, &conflict) {
+		t.Fatalf("ReplaceConflict must reject built-in Tab 1 chord, got %v", err)
+	}
+	if err := registry.ReplaceConflict("New", Chord{Primary, "C"}); err == nil {
+		t.Fatal("ReplaceConflict must reject fixed native Copy chord")
+	}
+	if err := registry.ReplaceConflict("New", Chord{Primary, "S"}); err != nil {
+		t.Fatalf("ReplaceConflict failed on non-fixed Save chord: %v", err)
+	}
+	if got := registry.Lookup(Chord{Primary, "S"}); got != "New" {
+		t.Fatalf("expected Primary+S to belong to New, got %q", got)
+	}
+	if !registry.Binding("Save").Empty() {
+		t.Fatalf("expected Save binding to be cleared after override, got %+v", registry.Binding("Save"))
 	}
 }

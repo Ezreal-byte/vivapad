@@ -117,7 +117,7 @@ func (state *model) paintViewTabMenu(canvas *gfx.Canvas, size gfx.Size, parentRi
 	y := min(menuHeight+4+10*27, max(menuHeight, size.Height-statusHeight-height-4))
 	canvas.PushLayer(3)
 	panel := gfx.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.Border(panel, 1, palette.border, palette.popup)
+	state.paintElevatedSurface(canvas, panel, 8)
 	canvas.HitWithOptions(viewTabPanelID, panel, "Tab commands", gfx.HitOptions{Role: gfx.RoleMenu})
 	if scrolling {
 		previous := gfx.Rect{X: x + 4, Y: y + 4, Width: width - 8, Height: 22}
@@ -138,7 +138,7 @@ func (state *model) paintViewTabMenu(canvas *gfx.Canvas, size gfx.Size, parentRi
 		item := gfx.Rect{X: x + 4, Y: y + 4 + controls/2 + float32(row)*rowHeight, Width: width - 8, Height: rowHeight}
 		id := viewTabScope.At(index)
 		if canvas.Hovered() == id {
-			canvas.Fill(item, palette.hover)
+			canvas.Rounded(item, 5, palette.hover)
 		}
 		checked := isTabColorCommand(command) && state.tabColors[state.paneDocument(state.activePane)] == tabColorCommand(command)
 		left := float32(9)
@@ -146,8 +146,9 @@ func (state *model) paintViewTabMenu(canvas *gfx.Canvas, size gfx.Size, parentRi
 			state.tabColorMenuRow(canvas, item, command, checked)
 			left = 28
 		}
-		smallLabel(canvas, command, gfx.Rect{X: item.X + left, Y: item.Y, Width: item.Width - left - 9, Height: item.Height}, palette.text, 11)
-		canvas.HitWithOptions(id, item, command, gfx.HitOptions{Role: gfx.RoleMenuItem, Checked: checked})
+		display := state.preferenceText(command)
+		smallLabel(canvas, canvas.FitLine(display, 11, gfx.WeightRegular, item.Width-left-9), gfx.Rect{X: item.X + left, Y: item.Y, Width: item.Width - left - 9, Height: item.Height}, palette.text, 11)
+		canvas.HitWithOptions(id, item, command, gfx.HitOptions{Role: gfx.RoleMenuItem, Checked: checked, Hint: display})
 		if canvas.Clicked(id) {
 			selected = index
 		}

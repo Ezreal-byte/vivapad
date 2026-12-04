@@ -12,7 +12,7 @@ import (
 
 func TestWindowMenuOverflowAndSortItemsFitCompactViewport(t *testing.T) {
 	state, driver := startDriver(t)
-	if err := driver.Resize(640, 400); err != nil {
+	if err := driver.Resize(520, 400); err != nil {
 		t.Fatal(err)
 	}
 	first := state.space.Current()
@@ -33,7 +33,7 @@ func TestWindowMenuOverflowAndSortItemsFitCompactViewport(t *testing.T) {
 		for index := range seen {
 			if hit.ID == windowSortScope.At(index) {
 				seen[index] = true
-				if hit.Bounds.X < 0 || hit.Bounds.Y < menuHeight || hit.Bounds.X+hit.Bounds.Width > 640 || hit.Bounds.Y+hit.Bounds.Height > 400-statusHeight {
+				if hit.Bounds.X < 0 || hit.Bounds.Y < menuHeight || hit.Bounds.X+hit.Bounds.Width > 520 || hit.Bounds.Y+hit.Bounds.Height > 400-statusHeight {
 					t.Fatalf("Window sort row %d clipped: %+v", index, hit.Bounds)
 				}
 			}
@@ -52,7 +52,7 @@ func TestWindowMenuOverflowAndSortItemsFitCompactViewport(t *testing.T) {
 
 func TestWindowMenuOverflowEscapePreservesDirtyTab(t *testing.T) {
 	state, driver := startDriver(t)
-	if err := driver.Resize(640, 400); err != nil {
+	if err := driver.Resize(520, 400); err != nil {
 		t.Fatal(err)
 	}
 	doc := state.space.Current()
@@ -76,7 +76,7 @@ func TestWindowRecentDynamicItemsFollowTabOrderAndDirtyState(t *testing.T) {
 	third := state.space.NewDocument()
 	third.Name = "third.txt"
 	state.space.Select(state.documentIndex(third))
-	if err := driver.Resize(640, 400); err != nil {
+	if err := driver.Resize(520, 400); err != nil {
 		t.Fatal(err)
 	}
 	clickID(t, driver, menuOverflowID)
@@ -120,7 +120,7 @@ func TestWindowRecentMenuScrollsAndCapsOriginalFortyItems(t *testing.T) {
 		doc.Name = "tab" + strconv.Itoa(index)
 		docs = append(docs, doc)
 	}
-	if err := driver.Resize(640, 400); err != nil {
+	if err := driver.Resize(520, 400); err != nil {
 		t.Fatal(err)
 	}
 	clickID(t, driver, menuOverflowID)
@@ -131,7 +131,7 @@ func TestWindowRecentMenuScrollsAndCapsOriginalFortyItems(t *testing.T) {
 			for index := range seen {
 				if hit.ID == windowRecentScope.At(index) {
 					seen[index] = true
-					if hit.Bounds.Y < menuHeight || hit.Bounds.Y+hit.Bounds.Height > 400-statusHeight || hit.Bounds.X+hit.Bounds.Width > 640 {
+					if hit.Bounds.Y < menuHeight || hit.Bounds.Y+hit.Bounds.Height > 400-statusHeight || hit.Bounds.X+hit.Bounds.Width > 520 {
 						t.Fatalf("recent window %d clipped: %+v", index, hit.Bounds)
 					}
 				}

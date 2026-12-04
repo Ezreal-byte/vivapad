@@ -2,12 +2,14 @@ package main
 
 import (
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/headless"
 	"vivapad/internal/macro"
 	"vivapad/internal/preferences"
 	"vivapad/internal/runcommand"
@@ -220,4 +222,127 @@ func clickMapperRow(t *testing.T, driver *app.Driver, name string) {
 		}
 	}
 	t.Fatalf("mapper row %q is not visible", name)
+}
+
+func TestShortcutMapperSystemConflictWarningAndReplaceAppConflict(t *testing.T) {
+	state, driver := startDriver(t)
+	state.chineseUI = false
+	if err := driver.Resize(1280, 800); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, editorID)
+	state.command(shortcutMapperCommand)
+	requireEditorCommandFocus(t, driver, mapperSearchID)
+	if err := driver.Type("New"); err != nil {
+		t.Fatal(err)
+	}
+	clickMapperRow(t, driver, "New")
+
+	// 1. Escape while capturing cancels capture without closing dialog.
+	clickID(t, driver, mapperCaptureID)
+	if !state.mapper.capturing {
+		t.Fatal("mapper did not enter capture mode")
+	}
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	if state.mapper == nil || state.mapper.capturing {
+		t.Fatal("Escape during capture should exit capture mode cleanly while keeping dialog open")
+	}
+
+	// 2. Built-in Primary+1 tab chord is blocked.
+	clickID(t, driver, mapperCaptureID)
+	if _, err := driver.ShortcutChord(primary(), '1'); err != nil {
+		t.Fatal(err)
+	}
+	if !state.mapper.failed || !strings.Contains(state.mapper.message, "Tab 1") {
+		t.Fatalf("expected built-in Tab 1 conflict, got failed=%t msg=%q", state.mapper.failed, state.mapper.message)
+	}
+
+	// 3. App conflict (Primary+S vs Save) offers one-click Override (mapperReplaceID).
+	clickID(t, driver, mapperCaptureID)
+	if _, err := driver.ShortcutChord(primary(), 's'); err != nil {
+		t.Fatal(err)
+	}
+	if !state.mapper.failed || state.mapper.conflictID != "Save" {
+		t.Fatalf("expected Save conflictID, got failed=%t conflictID=%q msg=%q", state.mapper.failed, state.mapper.conflictID, state.mapper.message)
+	}
+	clickID(t, driver, mapperReplaceID)
+	if state.shortcuts.Lookup(state.shortcuts.Binding("New")) != "New" || !state.shortcuts.Binding("Save").Empty() {
+		t.Fatalf("Override did not transfer shortcut cleanly: New=%+v Save=%+v", state.shortcuts.Binding("New"), state.shortcuts.Binding("Save"))
+	}
+
+	// 4. OS system shortcut conflict shows non-blocking warning and still allows Apply.
+	clickID(t, driver, mapperCaptureID)
+	switch runtime.GOOS {
+	case "darwin":
+		if _, err := driver.ShortcutChord(primary(), 'q'); err != nil {
+			t.Fatal(err)
+		}
+	case "windows":
+		if err := driver.Key(gfx.KeyF4, gfx.ModifierAlt); err != nil {
+			t.Fatal(err)
+		}
+	default:
+		if _, err := driver.ShortcutChord(gfx.ModifierControl|gfx.ModifierAlt, 't'); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if state.mapper.failed || state.mapper.warning == "" {
+		t.Fatalf("expected non-blocking system conflict warning on %s, got failed=%t warning=%q", runtime.GOOS, state.mapper.failed, state.mapper.warning)
+	}
+	if problems := headless.CheckLayout(driver.Snapshot()); len(problems) != 0 {
+		t.Fatalf("Shortcut Mapper layout problems with banner: %+v", problems)
+	}
+	clickID(t, driver, mapperApplyID)
+	if state.mapper.pending || state.shortcuts.Binding("New").Empty() {
+		t.Fatal("Apply should still succeed after OS conflict warning")
+	}
+}
+
+func TestShortcutMapperChineseLocalizationAndSearch(t *testing.T) {
+	state, driver := startDriver(t)
+	state.chineseUI = true
+	if err := driver.Resize(1280, 800); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, editorID)
+	state.command(shortcutMapperCommand)
+	requireEditorCommandFocus(t, driver, mapperSearchID)
+
+	for _, text := range driver.Snapshot().Texts {
+		if text.Value == "Unassigned" {
+			t.Fatal("Shortcut Mapper leaked English 'Unassigned' in Chinese UI mode")
+		}
+	}
+	if !slices.ContainsFunc(driver.Snapshot().Texts, func(text gfx.Text) bool { return text.Value == "未绑定" }) {
+		t.Fatal("Shortcut Mapper did not display Chinese '未绑定' for unassigned commands")
+	}
+
+	// Search by Chinese status keyword "未绑定"
+	if err := driver.Type("未绑定"); err != nil {
+		t.Fatal(err)
+	}
+	if len(state.mapper.rows) == 0 {
+		t.Fatal("searching '未绑定' returned zero unassigned commands")
+	}
+
+	// Clear search and search by Chinese command name "自动换行"
+	if _, err := driver.ShortcutChord(primary(), 'a'); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Type("自动换行"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(driver.Snapshot().Texts, func(text gfx.Text) bool { return text.Value == "自动换行" }) {
+		t.Fatal("searching '自动换行' did not display localized Chinese command name")
+	}
+	clickMapperRow(t, driver, "Word Wrap")
+	clickID(t, driver, mapperCaptureID)
+	if _, err := driver.ShortcutChord(primary(), '1'); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(state.mapper.message, "切换到第 1 个标签页") {
+		t.Fatalf("expected localized built-in Tab 1 conflict in Chinese, got %q", state.mapper.message)
+	}
 }

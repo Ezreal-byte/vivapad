@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"vivapad/internal/document"
+	"vivapad/internal/texttools"
 )
 
 var (
@@ -146,17 +147,24 @@ func (state *model) paintEditorContextMenu(canvas *gfx.Canvas, size gfx.Size) {
 		context.state = context.state.Close()
 		return
 	}
+	selected, rectangular, multiple := state.editorContextSelection()
+	query := state.editorContextQuery(rectangular, multiple)
+	readonly := state.isReadOnly(context.doc)
+	smartCommand, smartLabel := state.editorSmartSelectionAction(context.doc, readonly, selected, rectangular, multiple)
+	extraItems := 0
+	menuWidth := float32(236)
+	if smartCommand != "" {
+		extraItems = 1
+		menuWidth = 270
+	}
 	const rowHeight = float32(26)
 	menu := components.BeginContextMenu(canvas, state.uiTheme(), gfx.Rect{
 		X: context.point.X, Y: context.point.Y,
-		Width: 200, Height: float32(len(editorContextCommands))*rowHeight + 2*9 + 8,
+		Width: menuWidth, Height: float32(len(editorContextCommands)+extraItems)*rowHeight + float32(2+extraItems)*9 + 8,
 	}, components.ContextMenuOptions{
 		Layer: 6, Scope: editorContextScope, DismissID: editorContextDismissID,
 		Viewport: gfx.Rect{Width: size.Width, Height: size.Height}, RowHeight: rowHeight,
 	})
-	selected, rectangular, multiple := state.editorContextSelection()
-	query := state.editorContextQuery(rectangular, multiple)
-	readonly := state.isReadOnly(context.doc)
 	action := ""
 	for index, command := range editorContextCommands {
 		if index == 2 || index == 7 {
@@ -164,9 +172,28 @@ func (state *model) paintEditorContextMenu(canvas *gfx.Canvas, size gfx.Size) {
 		}
 		id := editorContextItems.At(index)
 		enabled := state.editorContextEnabled(command, readonly, selected, rectangular, multiple, query)
-		menu.AddItem(components.ContextMenuItem{ID: id, Label: state.editorContextLabel(command), Disabled: !enabled})
+		icon, _ := menuCommandIcon(command)
+		shortcut := ""
+		if binding := state.shortcuts.Binding(command); !binding.Empty() {
+			shortcut = formatShortcut(binding)
+		}
+		menu.AddItem(components.ContextMenuItem{
+			ID:       id,
+			Label:    state.editorContextLabel(command),
+			Icon:     icon,
+			Shortcut: shortcut,
+			Disabled: !enabled,
+		})
 		if enabled && canvas.Clicked(id) {
 			action = command
+		}
+	}
+	if smartCommand != "" {
+		menu.AddSeparator()
+		smartID := editorContextItems.At(len(editorContextCommands))
+		menu.AddItem(components.ContextMenuItem{ID: smartID, Label: smartLabel, Icon: sparklesIcon})
+		if canvas.Clicked(smartID) {
+			action = smartCommand
 		}
 	}
 	menu.End()
@@ -192,4 +219,34 @@ func (state *model) paintEditorContextMenu(canvas *gfx.Canvas, size gfx.Size) {
 	} else if canvas.Clicked(editorContextDismissID) {
 		context.state = context.state.OutsidePress()
 	}
+}
+
+func (state *model) editorSmartSelectionAction(doc *document.Document, readonly, selected, rectangular, multiple bool) (string, string) {
+	if doc == nil {
+		return "", ""
+	}
+	if state.canEnableOverlay(doc) {
+		return enableLargeEditCommand, state.tr("Enable Large File Editing", "启用大文件编辑")
+	}
+	if doc.LargeFile() != nil || readonly || !selected || rectangular || multiple {
+		return "", ""
+	}
+	sel := doc.Editor.Selection()
+	if sel.End <= sel.Start || sel.End-sel.Start > 8192 {
+		return "", ""
+	}
+	textVal := doc.Editor.String()[doc.Editor.ByteOffset(sel.Start):doc.Editor.ByteOffset(sel.End)]
+	trimmed := strings.TrimSpace(textVal)
+	if trimmed == "" {
+		return "", ""
+	}
+	if converted, err := texttools.ConvertTimestamp(trimmed, nil); err == nil && converted != "" {
+		return timestampCommand, state.tr("Timestamp → ", "时间戳 → ") + converted
+	}
+	if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+		if formatted, err := texttools.FormatJSON(trimmed, "  "); err == nil && strings.Contains(formatted, "\n") {
+			return "Format JSON (2 Spaces)", state.tr("Format Selected JSON", "格式化选中 JSON")
+		}
+	}
+	return "", ""
 }

@@ -13,6 +13,7 @@ var (
 	statusEncodingID  = tree.ID(page, "status-encoding")
 	statusEOLID       = tree.ID(page, "status-eol")
 	statusLanguageID  = tree.ID(page, "status-language")
+	statusLargeEditID = tree.ID(page, "status-large-edit")
 	statusDismissID   = tree.ID(page, "status-dismiss")
 	statusMenuID      = tree.ID(page, "status-menu")
 	statusPreviousID  = tree.ID(page, "status-previous")
@@ -72,25 +73,42 @@ func (state *model) paintStatusAction(canvas *gfx.Canvas, id gfx.ID, bounds gfx.
 			hint = "Change encoding"
 		case statusLanguageID:
 			hint = "Change language"
+		case statusLargeEditID:
+			hint = state.tr("Enable Large File Editing", "启用大文件编辑")
 		}
-		pill := bounds.Inset(gfx.Insets{Top: 2, Right: 3, Bottom: 3, Left: 3})
-		if canvas.Hovered() == id || state.statusPopup.kind == id {
-			canvas.Rounded(pill, 4, palette.toolbarHover)
+		pill := bounds.Inset(gfx.Insets{Top: 3, Right: 3, Bottom: 3, Left: 3})
+		if id == statusLargeEditID {
+			pillBg := palette.accent
+			pillBg.Alpha = 0.14
+			if canvas.Hovered() == id {
+				pillBg.Alpha = 0.22
+			}
+			canvas.Rounded(pill, 5, pillBg)
+		} else if canvas.Hovered() == id || state.statusPopup.kind == id {
+			canvas.Rounded(pill, 5, palette.toolbarHover)
 		}
 		if canvas.FocusVisible() == id {
-			canvas.RoundedBorder(pill, 4, 1, palette.toolbarFocus, gfx.Color{})
+			canvas.RoundedBorder(pill, 5, 1, palette.toolbarFocus, gfx.Color{})
 		}
 		canvas.HitWithOptions(id, bounds, hint+": "+label, gfx.HitOptions{Role: gfx.RoleButton, Hint: label, Expanded: state.statusPopup.kind == id})
 		if canvas.Clicked(id) {
 			state.useStatusAction(canvas, id, bounds)
 		}
 	}
-	canvas.Fill(gfx.Rect{X: bounds.X, Y: bounds.Y + 6, Width: 1, Height: 10}, palette.toolbarSeparator)
-	textBounds := gfx.Rect{X: bounds.X + 7, Y: bounds.Y, Width: bounds.Width - 9, Height: 21}
-	state.interfaceLabel(canvas, label, textBounds, palette.text, 11)
+	textBounds := gfx.Rect{X: bounds.X + 7, Y: bounds.Y, Width: bounds.Width - 10, Height: bounds.Height}
+	color := palette.text
+	if id == statusLargeEditID {
+		color = palette.accent
+	}
+	state.interfaceLabel(canvas, label, textBounds, color, 11)
 }
 
 func (state *model) useStatusAction(canvas *gfx.Canvas, id gfx.ID, bounds gfx.Rect) {
+	if id == statusLargeEditID {
+		state.statusPopup = statusPopup{}
+		state.command(enableLargeEditCommand)
+		return
+	}
 	if id == statusGoToID {
 		state.statusPopup = statusPopup{}
 		state.command("Go to Line...")
@@ -149,7 +167,7 @@ func (state *model) paintStatusPopup(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.HitWithOptions(statusDismissID, gfx.Rect{Width: size.Width, Height: size.Height - statusHeight}, "Dismiss status menu", gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 	canvas.PushLayer(4)
 	panel := gfx.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.Border(panel, 1, palette.border, palette.popup)
+	state.paintElevatedSurface(canvas, panel, 8)
 	canvas.HitWithOptions(statusMenuID, panel, title, gfx.HitOptions{Role: gfx.RoleMenu, SkipFocus: true})
 	if controls != 0 {
 		for _, control := range []struct {
@@ -161,7 +179,7 @@ func (state *model) paintStatusPopup(canvas *gfx.Canvas, size gfx.Size) {
 		}{{statusPreviousID, "Previous choices", upIcon, y + 4, -1}, {statusNextID, "More choices", downIcon, y + height - rowHeight - 4, 1}} {
 			bounds := gfx.Rect{X: x + 4, Y: control.y, Width: width - 8, Height: rowHeight}
 			if canvas.Hovered() == control.id {
-				canvas.Fill(bounds, palette.hover)
+				canvas.Rounded(bounds, 5, palette.hover)
 			}
 			canvas.DrawIcon(control.icon, gfx.Rect{X: x + (width-14)/2, Y: bounds.Y + 4, Width: 14, Height: 14}, palette.muted)
 			if hitButton(canvas, control.id, bounds, control.label) {
@@ -175,7 +193,7 @@ func (state *model) paintStatusPopup(canvas *gfx.Canvas, size gfx.Size) {
 		id := statusChoiceScope.At(row)
 		bounds := gfx.Rect{X: x + 4, Y: y + 4 + controls/2 + float32(row)*rowHeight, Width: width - 8, Height: rowHeight}
 		if canvas.Hovered() == id || canvas.FocusVisible() == id {
-			canvas.Fill(bounds, palette.hover)
+			canvas.Rounded(bounds, 5, palette.hover)
 		}
 		checked := state.menuSelected(command)
 		if checked {

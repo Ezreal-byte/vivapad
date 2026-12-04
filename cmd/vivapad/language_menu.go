@@ -51,11 +51,11 @@ func (state *model) paintLanguageMenu(canvas *gfx.Canvas, size gfx.Size, origin 
 	canvas.PushLayer(2)
 	canvas.PushOverlayClip(gfx.Rect{Width: size.Width, Height: size.Height})
 	panel := gfx.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.Border(panel, 1, palette.border, palette.popup)
+	state.paintElevatedSurface(canvas, panel, 8)
 	canvas.HitWithOptions(languagePanelID, panel, "Languages", gfx.HitOptions{Role: gfx.RoleMenu})
 	manager := gfx.Rect{X: x + 4, Y: y + 4, Width: width - 8, Height: rowHeight}
 	if canvas.Hovered() == udlManagerID {
-		canvas.Fill(manager, palette.hover)
+		canvas.Rounded(manager, 5, palette.hover)
 	}
 	managerLabel := state.tr(udlManagerCommand, "用户自定义语言…")
 	smallLabel(canvas, managerLabel, manager.Inset(gfx.Insets{Left: 9}), palette.text, 11)
@@ -92,15 +92,16 @@ func (state *model) paintLanguageMenu(canvas *gfx.Canvas, size gfx.Size, origin 
 		item := gfx.Rect{X: x + 4, Y: y + 4 + controls/2 + float32(row+1)*rowHeight, Width: width - 8, Height: rowHeight}
 		id := menuItemScope.At(index)
 		if canvas.Hovered() == id {
-			canvas.Fill(item, palette.hover)
+			canvas.Rounded(item, 5, palette.hover)
 		}
 		checked := state.menuSelected(spec.Label)
 		if checked {
 			canvas.DrawIcon(checkIcon, gfx.Rect{X: item.X + 5, Y: item.Y + 4, Width: 14, Height: 14}, palette.accent)
 		}
-		label := canvas.FitLine(spec.Label, 11, gfx.WeightRegular, item.Width-36)
+		display := state.preferenceText(spec.Label)
+		label := canvas.FitLine(display, 11, gfx.WeightRegular, item.Width-36)
 		smallLabel(canvas, label, gfx.Rect{X: item.X + 26, Y: item.Y, Width: item.Width - 32, Height: item.Height}, palette.text, 11)
-		canvas.HitWithOptions(id, item, spec.Label, gfx.HitOptions{Role: gfx.RoleMenuItem, Checked: checked})
+		canvas.HitWithOptions(id, item, spec.Label, gfx.HitOptions{Role: gfx.RoleMenuItem, Checked: checked, Hint: display})
 		if canvas.Clicked(id) {
 			selected = index
 		}

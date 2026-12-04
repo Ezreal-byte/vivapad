@@ -1,9 +1,111 @@
 package main
 
 import (
+	"path/filepath"
+	"slices"
+
 	"github.com/vivaui/viva/gfx"
 	"vivapad/internal/document"
 )
+
+func (state *model) tabDisplayName(doc *document.Document, index int) string {
+	name := doc.Name
+	if doc.Path != "" {
+		duplicate := false
+		for _, other := range state.space.Documents {
+			if other != doc && other.Name == doc.Name {
+				duplicate = true
+				break
+			}
+		}
+		if duplicate {
+			parent := filepath.Base(filepath.Dir(doc.Path))
+			if parent != "" && parent != "." && parent != string(filepath.Separator) {
+				name += " · " + parent
+			}
+		}
+	}
+	return state.numberedTabName(name, index)
+}
+
+func (state *model) reorderDraggedTab(doc *document.Document, pane, targetLocal int) {
+	if doc == nil {
+		return
+	}
+	tabs := state.space.Documents
+	if state.splitEnabled && pane >= 0 {
+		tabs = state.paneTabs(pane)
+		if state.paneOwner[doc] != pane {
+			return
+		}
+	}
+	fromLocal := slices.Index(tabs, doc)
+	if fromLocal < 0 {
+		return
+	}
+	firstUnpinned := len(tabs)
+	for index, candidate := range tabs {
+		if !state.isPinned(candidate) {
+			firstUnpinned = index
+			break
+		}
+	}
+	start, end := firstUnpinned, len(tabs)-1
+	if state.isPinned(doc) {
+		start, end = 0, firstUnpinned-1
+	}
+	if start > end {
+		return
+	}
+	target := min(max(targetLocal, start), end)
+	if target == fromLocal {
+		return
+	}
+	peer := tabs[target]
+	fromGlobal := state.documentIndex(doc)
+	if fromGlobal < 0 {
+		return
+	}
+	state.space.Documents = append(state.space.Documents[:fromGlobal], state.space.Documents[fromGlobal+1:]...)
+	insertAt := state.documentIndex(peer)
+	if target > fromLocal {
+		insertAt++
+	}
+	state.space.Documents = append(state.space.Documents, nil)
+	copy(state.space.Documents[insertAt+1:], state.space.Documents[insertAt:])
+	state.space.Documents[insertAt] = doc
+	state.space.Select(insertAt)
+	if pane >= 0 {
+		state.paneDocs[pane] = doc
+		state.paneTabAnchor[pane] = nil
+	} else {
+		state.paneDocs[state.activePane] = doc
+		state.paneTabAnchor[state.activePane] = nil
+	}
+	state.tabActive = -1
+	state.paneTabScratch = [2][]*document.Document{}
+}
+
+func (state *model) tabByHitTarget(target gfx.ID) (*document.Document, int, bool) {
+	scope := target.Scope()
+	pane := -1
+	switch scope {
+	case tabScope, tabPinScope, tabCloseScope:
+		pane = -2
+	case leftTabScope, leftPinScope, leftCloseScope:
+		pane = 0
+	case rightTabScope, rightPinScope, rightCloseScope:
+		pane = 1
+	default:
+		return nil, -1, false
+	}
+	for doc, idx := range state.tabHitIndices {
+		if scope.At(idx) == target {
+			return doc, pane, true
+		}
+	}
+	return nil, -1, false
+}
 
 func (state *model) tabHitIndex(doc *document.Document) int {
 	if index, ok := state.tabHitIndices[doc]; ok {
@@ -82,6 +184,15 @@ func (state *model) paintPaneTabs(canvas *gfx.Canvas, pane int, bounds gfx.Rect)
 	state.paneTabOffset[pane] = min(max(0, state.paneTabOffset[pane]), max(0, len(docs)-visible))
 	chosen, closing := -1, -1
 	var pinning *document.Document
+	hovered, focused := canvas.Hovered(), canvas.FocusVisible()
+	dragActive := state.tabDragging && state.splitEnabled && state.tabDragPane == pane
+	dragSlot := -1
+	if dragActive {
+		rel := state.tabDragX - (bounds.X + 7)
+		slot := int((rel + (tabWidth+4)/2) / (tabWidth + 4))
+		dragSlot = min(max(0, slot), min(visible, len(docs)-state.paneTabOffset[pane]))
+		state.tabDragTarget = state.paneTabOffset[pane] + min(dragSlot, max(0, min(visible, len(docs)-state.paneTabOffset[pane])-1))
+	}
 	for local := state.paneTabOffset[pane]; local < len(docs) && local-state.paneTabOffset[pane] < visible; local++ {
 		doc := docs[local]
 		global := state.documentIndex(doc)
@@ -89,35 +200,58 @@ func (state *model) paintPaneTabs(canvas *gfx.Canvas, pane int, bounds gfx.Rect)
 			continue
 		}
 		x := bounds.X + 7 + float32(local-state.paneTabOffset[pane])*(tabWidth+4)
-		rect := gfx.Rect{X: x, Y: bounds.Y + 2, Width: tabWidth, Height: tabHeight - 2}
-		label := state.numberedTabName(doc.Name, local)
+		rect := gfx.Rect{X: x, Y: bounds.Y + 4, Width: tabWidth, Height: tabHeight - 4}
+		label := state.tabDisplayName(doc, local)
 		hitIndex := state.tabHitIndex(doc)
 		id, pinID, closeID := tabScope.At(hitIndex), pinScope.At(hitIndex), closeScope.At(hitIndex)
-		state.paintTabFace(canvas, doc, rect, id, pinID, closeID, label, doc == selected)
-		canvas.HitWithOptions(id, rect, label, gfx.HitOptions{Role: gfx.RoleTab, Selected: doc == selected})
+		tabSelected := doc == selected
+		tabHovered := hovered == id || hovered == pinID || hovered == closeID
+		pinned := state.isPinned(doc)
+		showPin := pinned || tabHovered || focused == pinID
+		showDirtyDot := doc.Dirty() && hovered != closeID && focused != closeID
+		showCloseIcon := !showDirtyDot && (tabSelected || tabHovered || focused == closeID)
+		nextSelected := local+1 < len(docs) && docs[local+1] == selected
+		showSeparator := !tabHovered && local+1 < len(docs) && local-state.paneTabOffset[pane]+1 < visible && !nextSelected
+		state.paintTabFace(canvas, doc, rect, id, pinID, closeID, label, tabSelected, showPin, showDirtyDot || showCloseIcon, showSeparator)
+		canvas.HitWithOptions(id, rect, label, gfx.HitOptions{Role: gfx.RoleTab, Selected: tabSelected})
 		if canvas.Clicked(id) {
 			chosen = global
 		}
-		pinRect := gfx.Rect{X: x + tabWidth - 42, Y: bounds.Y + 5, Width: 17, Height: 18}
-		if canvas.Hovered() == pinID {
-			canvas.Rounded(pinRect, 4, palette.toolbarHover)
+		pinRect := gfx.Rect{X: x + tabWidth - 42, Y: bounds.Y + 7, Width: 17, Height: 18}
+		if showPin {
+			if hovered == pinID {
+				canvas.Rounded(pinRect, 4, palette.toolbarHover)
+			}
+			pinColor := palette.muted
+			if pinned {
+				pinColor = palette.pin
+			}
+			canvas.DrawIcon(pinIcon, controlIconBounds(pinRect), pinColor)
 		}
-		pinColor, pinLabel := palette.muted, "Pin "+doc.Name
-		if state.isPinned(doc) {
-			pinColor, pinLabel = palette.pin, "Unpin "+doc.Name
+		pinLabel := "Pin " + doc.Name
+		if pinned {
+			pinLabel = "Unpin " + doc.Name
 		}
-		canvas.DrawIcon(pinIcon, controlIconBounds(pinRect), pinColor)
 		if hitButton(canvas, pinID, pinRect, pinLabel) {
 			pinning = doc
 		}
-		closeRect := gfx.Rect{X: x + tabWidth - 22, Y: bounds.Y + 5, Width: 17, Height: 18}
-		if canvas.Hovered() == closeID {
-			canvas.Rounded(closeRect, 4, palette.toolbarHover)
+		closeRect := gfx.Rect{X: x + tabWidth - 22, Y: bounds.Y + 7, Width: 17, Height: 18}
+		if showDirtyDot {
+			dot := gfx.Rect{X: closeRect.X + (closeRect.Width-7)/2, Y: closeRect.Y + (closeRect.Height-7)/2, Width: 7, Height: 7}
+			canvas.Rounded(dot, 3.5, palette.accent)
+		} else if showCloseIcon {
+			if hovered == closeID {
+				canvas.Rounded(closeRect, 4, palette.toolbarHover)
+			}
+			canvas.DrawIcon(closeIcon, centeredIconBounds(closeRect, 13), palette.muted)
 		}
-		canvas.DrawIcon(closeIcon, centeredIconBounds(closeRect, 13), palette.muted)
 		if hitButton(canvas, closeID, closeRect, "Close "+doc.Name) {
 			closing = global
 		}
+	}
+	if dragActive && dragSlot >= 0 {
+		indicatorX := bounds.X + 5 + float32(dragSlot)*(tabWidth+4)
+		canvas.Rounded(gfx.Rect{X: indicatorX, Y: bounds.Y + 6, Width: 2, Height: tabHeight - 10}, 1, palette.accent)
 	}
 	if chosen >= 0 {
 		state.activePane = pane

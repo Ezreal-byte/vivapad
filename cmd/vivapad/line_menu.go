@@ -63,16 +63,16 @@ func (state *model) paintLineMenu(canvas *gfx.Canvas, size gfx.Size, parentRight
 	y := min(menuHeight+4+10*27, max(menuHeight, size.Height-statusHeight-height-4))
 	canvas.PushLayer(3)
 	panel := gfx.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.Border(panel, 1, palette.border, palette.popup)
+	state.paintElevatedSurface(canvas, panel, 8)
 	canvas.HitWithOptions(linePanelID, panel, "Line Operations", gfx.HitOptions{Role: gfx.RoleMenu})
 	if scrolling {
 		previous := gfx.Rect{X: x + 4, Y: y + 4, Width: width - 8, Height: 22}
 		next := gfx.Rect{X: x + 4, Y: y + height - 26, Width: width - 8, Height: 22}
 		if canvas.Hovered() == linePrevID {
-			canvas.Fill(previous, palette.hover)
+			canvas.Rounded(previous, 5, palette.hover)
 		}
 		if canvas.Hovered() == lineNextID {
-			canvas.Fill(next, palette.hover)
+			canvas.Rounded(next, 5, palette.hover)
 		}
 		canvas.DrawIcon(upIcon, gfx.Rect{X: previous.X + previous.Width/2 - 8, Y: previous.Y + 3, Width: 16, Height: 16}, palette.muted)
 		canvas.DrawIcon(downIcon, gfx.Rect{X: next.X + next.Width/2 - 8, Y: next.Y + 3, Width: 16, Height: 16}, palette.muted)
@@ -90,11 +90,12 @@ func (state *model) paintLineMenu(canvas *gfx.Canvas, size gfx.Size, parentRight
 		item := gfx.Rect{X: x + 4, Y: y + 4 + controls/2 + float32(row)*rowHeight, Width: width - 8, Height: rowHeight}
 		id := lineScope.At(index)
 		if canvas.Hovered() == id {
-			canvas.Fill(item, palette.hover)
+			canvas.Rounded(item, 5, palette.hover)
 		}
-		label := canvas.FitLine(command, 11, gfx.WeightRegular, item.Width-18)
+		display := state.preferenceText(command)
+		label := canvas.FitLine(display, 11, gfx.WeightRegular, item.Width-18)
 		smallLabel(canvas, label, gfx.Rect{X: item.X + 9, Y: item.Y, Width: item.Width - 18, Height: item.Height}, palette.text, 11)
-		canvas.HitWithOptions(id, item, command, gfx.HitOptions{Role: gfx.RoleMenuItem, Hint: command})
+		canvas.HitWithOptions(id, item, command, gfx.HitOptions{Role: gfx.RoleMenuItem, Hint: display})
 		if canvas.Clicked(id) {
 			selected = index
 		}

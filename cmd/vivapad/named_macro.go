@@ -137,7 +137,7 @@ func (state *model) paintSavedMacroMenu(canvas *gfx.Canvas, size gfx.Size, paren
 	y := max(menuHeight, min(menuHeight+4+7*27, size.Height-statusHeight-height-4))
 	canvas.PushLayer(3)
 	panel := gfx.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.Border(panel, 1, palette.border, palette.popup)
+	state.paintElevatedSurface(canvas, panel, 8)
 	canvas.HitWithOptions(savedMacroPanelID, panel, "Saved macros", gfx.HitOptions{Role: gfx.RoleMenu})
 	if scrolling {
 		for _, control := range []struct {
@@ -160,7 +160,7 @@ func (state *model) paintSavedMacroMenu(canvas *gfx.Canvas, size gfx.Size, paren
 	}
 	selected := -1
 	if len(state.namedMacros) == 0 {
-		smallLabel(canvas, "No saved macros", gfx.Rect{X: x + 12, Y: y + 4, Width: width - 24, Height: 24}, palette.muted, 11)
+		smallLabel(canvas, state.preferenceText("No saved macros"), gfx.Rect{X: x + 12, Y: y + 4, Width: width - 24, Height: 24}, palette.muted, 11)
 	}
 	for row := 0; row < visible && row+state.savedMacroOffset < len(state.namedMacros); row++ {
 		index := state.savedMacroOffset + row
@@ -168,7 +168,7 @@ func (state *model) paintSavedMacroMenu(canvas *gfx.Canvas, size gfx.Size, paren
 		item := gfx.Rect{X: x + 4, Y: y + 4 + controls/2 + float32(row)*rowHeight, Width: width - 8, Height: rowHeight}
 		id := savedMacroScope.At(index)
 		if canvas.Hovered() == id {
-			canvas.Fill(item, palette.hover)
+			canvas.Rounded(item, 5, palette.hover)
 		}
 		label := canvas.FitLine(name, 11, gfx.WeightRegular, item.Width-18)
 		smallLabel(canvas, label, gfx.Rect{X: item.X + 9, Y: item.Y, Width: item.Width - 18, Height: item.Height}, palette.text, 11)

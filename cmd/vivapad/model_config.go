@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"runtime"
 
 	"github.com/vivaui/viva/app"
@@ -100,6 +101,75 @@ func newConfig(state *model) app.Config {
 			(event.Target == editorID || event.Target == rightEditorID) &&
 			!state.editorCommandFocusBlocked() && state.statusPopup.kind.IsZero() {
 			return state.openEditorContextMenu(event)
+		}
+		if state.leftDockResizing {
+			if event.Kind == gfx.PointerMove {
+				state.leftDockCustomWidth = max(150, min(event.X, event.Viewport.Width-180, 420))
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
+			state.leftDockResizing = false
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary && event.Target == leftDockSplitterID {
+			state.leftDockResizing = true
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		if state.resultResizing {
+			if event.Kind == gfx.PointerMove {
+				delta := state.resultResizeStartY - event.Y
+				state.resultCustomHeight = max(110, min(state.resultResizeStartH+delta, max(120, event.Viewport.Height*0.65)))
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
+			state.resultResizing = false
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary && event.Target == resultsSplitterID {
+			state.resultResizing = true
+			state.resultResizeStartY = event.Y
+			state.resultResizeStartH = state.activeResultPaneHeight(event.Viewport.Height)
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		if state.tabDragDoc != nil {
+			if event.Kind == gfx.PointerMove {
+				if !state.tabDragging && math.Abs(float64(event.X-state.tabDragStartX)) >= 8 {
+					state.tabDragging = true
+				}
+				if state.tabDragging {
+					state.tabDragX = event.X
+					return gfx.EventResult{Handled: true, Repaint: true}
+				}
+			} else if event.Kind == gfx.PointerUp {
+				wasDragging := state.tabDragging
+				doc, pane, target := state.tabDragDoc, state.tabDragPane, state.tabDragTarget
+				state.tabDragDoc, state.tabDragging = nil, false
+				if wasDragging {
+					state.reorderDraggedTab(doc, pane, target)
+					return gfx.EventResult{Handled: true, Repaint: true}
+				}
+			}
+		}
+		if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary && event.ClickCount == 1 &&
+			!state.editorCommandFocusBlocked() && !state.menuOverflowOpen && state.statusPopup.kind.IsZero() {
+			scope := event.Target.Scope()
+			if scope == tabScope || scope == leftTabScope || scope == rightTabScope {
+				if doc, pane, ok := state.tabByHitTarget(event.Target); ok {
+					state.tabDragDoc, state.tabDragPane, state.tabDragStartX, state.tabDragX, state.tabDragging = doc, pane, event.X, event.X, false
+				}
+			}
+		}
+		if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonMiddle &&
+			!state.editorCommandFocusBlocked() && !state.menuOverflowOpen && state.statusPopup.kind.IsZero() {
+			if doc, pane, ok := state.tabByHitTarget(event.Target); ok {
+				state.cancelMacroForCommand()
+				if pane < 0 {
+					if index := state.documentIndex(doc); index >= 0 {
+						state.closeTab(index)
+					}
+				} else {
+					state.closePaneTab(pane, doc)
+				}
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
 		}
 		if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary && event.ClickCount == 2 &&
 			!state.editorCommandFocusBlocked() && !state.menuOverflowOpen && state.statusPopup.kind.IsZero() {
@@ -453,12 +523,36 @@ func newConfig(state *model) app.Config {
 			state.folderOffset = min(max(0, state.folderOffset+step), max(0, len(state.folderRows())-visible))
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
+		if _, pane, ok := state.tabByHitTarget(event.Target); ok || event.Target == tabBarID || (state.splitEnabled && (event.Target == leftPaneID || event.Target == rightPaneID)) {
+			delta := event.DeltaX
+			if delta == 0 {
+				delta = event.DeltaY
+			}
+			step := 0
+			if delta > 0 {
+				step = 1
+			} else if delta < 0 {
+				step = -1
+			}
+			if step != 0 {
+				if event.Target == rightPaneID || pane == 1 {
+					docs := state.paneTabs(1)
+					state.paneTabOffset[1] = min(max(0, state.paneTabOffset[1]+step), max(0, len(docs)-max(1, state.paneTabVisible[1])))
+				} else if event.Target == leftPaneID || pane == 0 {
+					docs := state.paneTabs(0)
+					state.paneTabOffset[0] = min(max(0, state.paneTabOffset[0]+step), max(0, len(docs)-max(1, state.paneTabVisible[0])))
+				} else if !state.splitEnabled && (ok || event.Target == tabBarID) {
+					state.tabOffset = min(max(0, state.tabOffset+step), max(0, len(state.space.Documents)-max(1, state.tabVisible)))
+				}
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
+		}
 		if event.Target == resultsPaneID || event.Target.Scope() == resultScope {
 			step := 1
 			if event.StepY(22) < 0 {
 				step = -1
 			}
-			visible := max(1, int((resultPaneHeight(event.Viewport.Height)-30)/22))
+			visible := max(1, int((state.activeResultPaneHeight(event.Viewport.Height)-30)/22))
 			offset := min(max(0, state.resultOffset+step), max(0, len(state.fileResults.Matches)-visible))
 			if offset != state.resultOffset {
 				state.resultOffset = offset

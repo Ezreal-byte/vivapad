@@ -86,7 +86,10 @@ type Command struct {
 	OptionalDefault bool
 }
 
-type ConflictError struct{ Command string }
+type ConflictError struct {
+	CommandID string
+	Command   string
+}
 
 func (err *ConflictError) Error() string {
 	return fmt.Sprintf("Shortcut already assigned to %s", err.Command)
@@ -136,13 +139,19 @@ func (registry *Registry) Conflict(id string, binding Chord) error {
 	if binding.Empty() {
 		return nil
 	}
+	if en, _, ok := ReservedBuiltinConflict(binding); ok {
+		return &ConflictError{Command: en}
+	}
 	for _, key := range physicalVariants(binding) {
 		if other := registry.Lookup(key); other != "" && other != id {
-			return &ConflictError{registry.commands[other].Name}
+			return &ConflictError{CommandID: other, Command: registry.commands[other].Name}
 		}
 	}
 	return nil
 }
+
+// IsFixed reports whether id is a native editing chord that cannot be reassigned or cleared.
+func (registry *Registry) IsFixed(id string) bool { return registry.commands[id].Fixed }
 
 func physicalVariants(binding Chord) []Chord {
 	other := binding
@@ -171,7 +180,7 @@ func (registry *Registry) index(overrides map[string]Chord) (map[Chord]string, e
 			}
 			for _, key := range physicalVariants(binding) {
 				if other := keys[key]; other != "" && other != id {
-					return nil, &ConflictError{registry.commands[other].Name}
+					return nil, &ConflictError{CommandID: other, Command: registry.commands[other].Name}
 				}
 			}
 			keys[binding] = id

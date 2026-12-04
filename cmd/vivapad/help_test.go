@@ -52,13 +52,16 @@ func TestHelpDialogsCopyExplicitlyAndRestoreFocus(t *testing.T) {
 				t.Fatal(err)
 			}
 			clickID(t, driver, editorID)
-			openHelp := func(index int) {
-				if layout.overflow {
-					clickID(t, driver, menuOverflowID)
-					clickID(t, driver, hiddenMenuScope.At(12))
-				} else {
+			openHelpMenu := func() {
+				if slices.ContainsFunc(driver.Snapshot().Hits, func(hit gfx.Hit) bool { return hit.ID == menuScope.At(12) }) {
 					clickID(t, driver, menuScope.At(12))
+					return
 				}
+				clickID(t, driver, menuOverflowID)
+				clickID(t, driver, hiddenMenuScope.At(12))
+			}
+			openHelp := func(index int) {
+				openHelpMenu()
 				clickID(t, driver, menuItemScope.At(index))
 			}
 			openHelp(0)
@@ -107,11 +110,11 @@ func TestHelpProjectPageOpensOnlyTheOfficialRepository(t *testing.T) {
 			if index < 0 {
 				t.Fatal("Help menu does not offer Project Page")
 			}
-			if layout.overflow {
+			if slices.ContainsFunc(driver.Snapshot().Hits, func(hit gfx.Hit) bool { return hit.ID == menuScope.At(12) }) {
+				clickID(t, driver, menuScope.At(12))
+			} else {
 				clickID(t, driver, menuOverflowID)
 				clickID(t, driver, hiddenMenuScope.At(12))
-			} else {
-				clickID(t, driver, menuScope.At(12))
 			}
 			if _, opened := driver.LastOpenedURL(); opened {
 				t.Fatal("opening the menu launched a URL")
@@ -211,11 +214,11 @@ func TestHelpOpensPublishedInstructions(t *testing.T) {
 				if index < 0 {
 					t.Fatalf("Help menu does not offer %s", item.label)
 				}
-				if layout.width == 640 {
+				if slices.ContainsFunc(driver.Snapshot().Hits, func(hit gfx.Hit) bool { return hit.ID == menuScope.At(12) }) {
+					clickID(t, driver, menuScope.At(12))
+				} else {
 					clickID(t, driver, menuOverflowID)
 					clickID(t, driver, hiddenMenuScope.At(12))
-				} else {
-					clickID(t, driver, menuScope.At(12))
 				}
 				if got, opened := driver.LastOpenedURL(); got != previousURL || opened != previouslyOpened {
 					t.Fatal("opening Help launched a browser")

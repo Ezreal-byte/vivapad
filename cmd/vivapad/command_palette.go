@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/vivaui/viva/components"
@@ -13,6 +15,7 @@ import (
 	"vivapad/internal/document"
 	"vivapad/internal/foldertree"
 	"vivapad/internal/shortcuts"
+	"vivapad/internal/syntax"
 )
 
 var (
@@ -52,11 +55,84 @@ var paletteCommands = [...]struct{ command, english, chinese string }{
 	{nppImportCommand, "Import from Notepad++", "从 Notepad++ 导入"},
 	{hexViewCommand, "Hex View", "Hex 视图"},
 	{enableLargeEditCommand, "Enable Large File Editing", "启用大文件编辑"},
+	// File & Tab workflow
+	{"Save As...", "File: Save As", "文件：另存为"},
+	{"Save All", "File: Save All", "文件：全部保存"},
+	{"Close", "File: Close Tab", "文件：关闭标签页"},
+	{"Close Other Tabs", "File: Close Other Tabs", "文件：关闭其他标签页"},
+	{"Reload from Disk", "File: Reload from Disk", "文件：从磁盘重新加载"},
+	{"Restore Recent Closed File", "File: Reopen Closed Tab", "文件：恢复最近关闭的文件"},
+	{"Open Folder as Workspace...", "File: Open Folder as Workspace", "文件：打开文件夹作为工作区"},
+	{"Open Containing Folder", "File: Reveal in Folder", "文件：打开所在文件夹"},
+	{newWindowCommand, "File: New Window", "文件：打开新窗口"},
+	{"Summary...", "File: Document Summary", "文件：文档统计摘要"},
+	// Search, Bookmarks & Compare
+	{"Replace...", "Search: Replace in Document", "搜索：在文档中替换"},
+	{"Find in Files...", "Search: Find in Files", "搜索：在文件中查找"},
+	{"Replace in Files...", "Search: Replace in Files", "搜索：在文件中替换"},
+	{"Incremental Search", "Search: Incremental Search", "搜索：增量查找"},
+	{"Go to Matching Brace", "Search: Go to Matching Brace", "搜索：跳转到匹配括号"},
+	{"Toggle Bookmark", "Bookmark: Toggle Current Line", "书签：切换当前行书签"},
+	{"Next Bookmark", "Bookmark: Next Bookmark", "书签：下一个书签"},
+	{"Previous Bookmark", "Bookmark: Previous Bookmark", "书签：上一个书签"},
+	{"Clear All Bookmarks", "Bookmark: Clear All", "书签：清除所有书签"},
+	{nextDiffCommand, "Compare: Next Difference", "对比：下一处差异"},
+	{previousDiffCommand, "Compare: Previous Difference", "对比：上一处差异"},
+	{clearCompareCommand, "Compare: Clear Comparison", "对比：清除对比视图"},
+	// Developer Text Tools & Hash
+	{"Minify JSON", "JSON: Minify", "JSON：压缩"},
+	{"Sort JSON Keys", "JSON: Sort Keys", "JSON：按键名排序"},
+	{"Base64 Encode", "Encode: Base64 Encode", "编码：Base64 编码"},
+	{"Base64 Decode", "Encode: Base64 Decode", "编码：Base64 解码"},
+	{"URL Encode", "Encode: URL Encode", "编码：URL 编码"},
+	{"URL Decode", "Encode: URL Decode", "编码：URL 解码"},
+	{"HTML Escape", "Encode: HTML Escape", "编码：HTML 实体转义"},
+	{"HTML Unescape", "Encode: HTML Unescape", "编码：HTML 实体反转义"},
+	{timestampCommand, "Convert: Unix Timestamp", "转换：Unix 时间戳互转"},
+	{"Generate...", "Hash: Generate Digest (MD5/SHA)", "哈希：生成摘要 (MD5/SHA)"},
+	// Editing & Line Operations
+	{"UPPERCASE", "Case: Convert to UPPERCASE", "大小写：转为全部大写"},
+	{"lowercase", "Case: Convert to lowercase", "大小写：转为全部小写"},
+	{"Toggle Single Line Comment", "Edit: Toggle Line Comment", "编辑：切换单行注释"},
+	{"Duplicate Line", "Edit: Duplicate Line", "编辑：复制当前行"},
+	{"Delete Line", "Edit: Delete Line", "编辑：删除当前行"},
+	{"Column Editor...", "Edit: Column Editor", "编辑：列块编辑器"},
+	{"Sort Lines Ascending", "Lines: Sort Ascending", "行操作：升序排列行"},
+	{"Sort Lines Descending", "Lines: Sort Descending", "行操作：降序排列行"},
+	{"Remove Duplicate Lines", "Lines: Remove Duplicate Lines", "行操作：删除重复行"},
+	{"Remove Empty Lines", "Lines: Remove Empty Lines", "行操作：删除空行"},
+	{"Join Lines", "Lines: Join Selected Lines", "行操作：合并选中行"},
+	{"Trim Trailing Space", "Blank: Trim Trailing Space", "空白清理：去除行尾空格"},
+	// View, Panels, Encoding & Macro
+	{"Folder as Workspace", "View: Toggle Workspace Panel", "视图：切换工作区面板"},
+	{"Function List", "View: Toggle Function List", "视图：切换函数列表"},
+	{"Document List", "View: Toggle Document List", "视图：切换文档列表"},
+	{"Document Map", "View: Toggle Document Map", "视图：切换文档缩略图"},
+	{projectPanelCommand, "View: Toggle Projects Panel", "视图：切换项目面板"},
+	{"Monitoring (tail -f)", "View: Toggle Tail Monitoring", "视图：切换实时日志跟踪"},
+	{"Toggle Full Screen Mode", "View: Toggle Full Screen", "视图：切换全屏模式"},
+	{distractionFreeCommand, "View: Distraction Free Mode", "视图：切换免打扰专注模式"},
+	{"Fold All", "Fold: Fold All Blocks", "折叠：全部折叠"},
+	{"Unfold All", "Fold: Unfold All Blocks", "折叠：全部展开"},
+	{"Zoom In", "View: Zoom In", "视图：放大字号"},
+	{"Zoom Out", "View: Zoom Out", "视图：缩小字号"},
+	{"Restore Default Zoom", "View: Reset Zoom", "视图：恢复默认缩放"},
+	{"UTF-8", "Encoding: Set UTF-8", "编码：切换为 UTF-8"},
+	{"UTF-8 BOM", "Encoding: Set UTF-8 BOM", "编码：切换为 UTF-8 BOM"},
+	{"GB18030", "Encoding: Set GB18030", "编码：切换为 GB18030"},
+	{"Unix (LF)", "EOL: Convert to Unix (LF)", "换行符：转为 Unix (LF)"},
+	{"Windows (CR LF)", "EOL: Convert to Windows (CRLF)", "换行符：转为 Windows (CRLF)"},
+	{"Record Macro", "Macro: Start Recording", "宏：开始录制"},
+	{"Stop Recording", "Macro: Stop Recording", "宏：停止录制"},
 }
+
+const maxPaletteMRU = 12
 
 type paletteEntry struct {
 	command, label, alternate, detail, path string
 	doc                                     *document.Document
+	symbol                                  *syntax.Symbol
+	line                                    int
 	position, score                         int
 }
 
@@ -66,11 +142,16 @@ type commandPalette struct {
 	returnFocus      gfx.ID
 	requestFocus     bool
 	entries, matches []paletteEntry
+	commandEntries   []paletteEntry
+	symbolEntries    []paletteEntry
+	activeDoc        *document.Document
 	query            string
+	rawQuery         string
 	selected, offset int
 	visible          int
 	needsRefresh     bool
 	navigated        bool
+	mruRank          map[string]int
 	index            <-chan []paletteEntry
 	cancel           context.CancelFunc
 }
@@ -84,17 +165,37 @@ func (state *model) openCommandPalette(mode string, returnFocus gfx.ID) {
 	state.focusViewRequested, state.focusViewArmed = false, false
 	palette := &commandPalette{
 		mode: mode, input: text.NewEditor(""), returnFocus: returnFocus, requestFocus: true, needsRefresh: true,
+		activeDoc: state.paneDocument(state.activePane),
+	}
+	if len(state.paletteMRU) > 0 {
+		palette.mruRank = make(map[string]int, len(state.paletteMRU))
+		for index, command := range state.paletteMRU {
+			palette.mruRank[command] = index + 1
+		}
 	}
 	state.commandPalette = palette
-	if mode == shortcuts.CommandPalette {
-		for _, command := range paletteCommands {
-			if command.command == enableLargeEditCommand && !state.canEnableOverlay(state.space.Current()) {
-				continue
-			}
-			palette.entries = append(palette.entries, paletteEntry{command: command.command,
-				label: state.tr(command.english, command.chinese), alternate: state.tr(command.chinese, command.english)})
+	for _, command := range paletteCommands {
+		if command.command == enableLargeEditCommand && !state.canEnableOverlay(state.space.Current()) {
+			continue
 		}
+		entry := paletteEntry{command: command.command,
+			label: state.tr(command.english, command.chinese), alternate: state.tr(command.chinese, command.english)}
+		palette.commandEntries = append(palette.commandEntries, entry)
+	}
+	if mode == shortcuts.CommandPalette {
+		palette.entries = palette.commandEntries
 	} else {
+		if doc := palette.activeDoc; doc != nil && doc.LargeFile() == nil {
+			cached := state.symbolsFor(doc)
+			for index := range cached.symbols {
+				sym := cached.symbols[index]
+				palette.symbolEntries = append(palette.symbolEntries, paletteEntry{
+					label:  sym.Name,
+					detail: fmt.Sprintf("%s · Ln %d", sym.Kind, sym.Line),
+					symbol: &cached.symbols[index],
+				})
+			}
+		}
 		seen := make(map[string]bool)
 		for _, doc := range state.space.Documents {
 			palette.entries = append(palette.entries, paletteEntry{label: doc.Name, detail: doc.Path, doc: doc})
@@ -203,16 +304,52 @@ func (state *model) closeCommandPalette() {
 }
 
 func paletteMatch(query []rune, value string) int {
+	score, _ := paletteMatchPositions(query, value)
+	return score
+}
+
+func paletteMatchPositions(query []rune, value string) (int, []int) {
 	if len(query) == 0 {
-		return 1
+		return 1, nil
 	}
 	if value == "" {
-		return 0
+		return 0, nil
+	}
+	lowerRunes := []rune(strings.ToLower(value))
+	if len(query) <= len(lowerRunes) {
+		bestIdx, bestBoundary := -1, false
+		for i := 0; i <= len(lowerRunes)-len(query); i++ {
+			if slices.Equal(lowerRunes[i:i+len(query)], query) {
+				atBoundary := i == 0 || strings.ContainsRune(" /\\-_.:(", lowerRunes[i-1])
+				if bestIdx < 0 || (atBoundary && !bestBoundary) {
+					bestIdx, bestBoundary = i, atBoundary
+					if atBoundary {
+						break
+					}
+				}
+			}
+		}
+		if bestIdx >= 0 {
+			positions := make([]int, len(query))
+			for j := range query {
+				positions[j] = bestIdx + j
+			}
+			score := 24 + len(query)*12 + max(0, 8-bestIdx)
+			if bestBoundary {
+				score += 12
+			}
+			if bestIdx == 0 {
+				score += 8
+			}
+			return score, positions
+		}
 	}
 	index, last, matched, score := 0, -1, 0, 0
+	positions := make([]int, 0, len(query))
 	boundary := true
-	for _, char := range strings.ToLower(value) {
+	for _, char := range lowerRunes {
 		if char == query[matched] {
+			positions = append(positions, index)
 			score += 8
 			if boundary {
 				score += 6
@@ -224,47 +361,84 @@ func paletteMatch(query []rune, value string) int {
 			}
 			last, matched = index, matched+1
 			if matched == len(query) {
-				return score
+				return score, positions
 			}
 		}
 		boundary = strings.ContainsRune(" /\\-_.:(", char)
 		index++
 	}
-	return 0
+	return 0, nil
 }
 
-func (palette *commandPalette) refresh() {
-	query := strings.ToLower(strings.Join(strings.Fields(palette.input.String()), ""))
+func (palette *commandPalette) refresh(tr func(english, chinese string) string) {
+	rawInput := strings.TrimSpace(palette.input.String())
+	query := strings.ToLower(strings.Join(strings.Fields(rawInput), ""))
 	if palette.mode == shortcuts.QuickSwitcher {
 		query = strings.ReplaceAll(query, `\`, "/")
 	}
-	if !palette.needsRefresh && query == palette.query {
+	if !palette.needsRefresh && query == palette.query && rawInput == palette.rawQuery {
 		return
 	}
-	if query != palette.query {
+	if query != palette.query || rawInput != palette.rawQuery {
 		palette.offset, palette.navigated = 0, false
 	}
 	selectedPosition := -1
 	if palette.navigated && palette.selected < len(palette.matches) {
 		selectedPosition = palette.matches[palette.selected].position
 	}
-	palette.query, palette.needsRefresh = query, false
-	needle := []rune(query)
+	palette.query, palette.rawQuery, palette.needsRefresh = query, rawInput, false
 	palette.matches = palette.matches[:0]
-	for index, entry := range palette.entries {
+
+	if palette.mode == shortcuts.QuickSwitcher && strings.HasPrefix(rawInput, ":") {
+		lineNum, err := strconv.Atoi(strings.TrimSpace(rawInput[1:]))
+		if err == nil && lineNum >= 1 {
+			label := fmt.Sprintf(tr("Go to Line %d", "跳转到第 %d 行"), lineNum)
+			palette.matches = append(palette.matches, paletteEntry{label: label, detail: tr("Current document", "当前文档"), line: lineNum, position: 0, score: 100})
+		}
+		palette.selected = 0
+		return
+	}
+	sourceEntries := palette.entries
+	matchNeedle := []rune(query)
+	commandFilter := palette.mode == shortcuts.CommandPalette
+	if palette.mode == shortcuts.QuickSwitcher && strings.HasPrefix(rawInput, ">") {
+		sourceEntries = palette.commandEntries
+		commandFilter = true
+		sub := strings.ToLower(strings.Join(strings.Fields(rawInput[1:]), ""))
+		matchNeedle = []rune(sub)
+	} else if palette.mode == shortcuts.QuickSwitcher && strings.HasPrefix(rawInput, "@") {
+		sourceEntries = palette.symbolEntries
+		sub := strings.ToLower(strings.Join(strings.Fields(rawInput[1:]), ""))
+		matchNeedle = []rune(sub)
+	}
+	for index, entry := range sourceEntries {
 		entry.position = index
-		entry.score = max(paletteMatch(needle, entry.label), paletteMatch(needle, entry.alternate))
-		if len(needle) > 0 {
-			entry.score = max(entry.score, paletteMatch(needle, filepath.ToSlash(entry.detail))-5)
+		entry.score = max(paletteMatch(matchNeedle, entry.label), paletteMatch(matchNeedle, entry.alternate))
+		if len(matchNeedle) > 0 && entry.detail != "" {
+			entry.score = max(entry.score, paletteMatch(matchNeedle, filepath.ToSlash(entry.detail))-5)
 		}
 		if entry.score > 0 {
 			palette.matches = append(palette.matches, entry)
 		}
 	}
-	if len(needle) > 0 {
+	if len(matchNeedle) > 0 {
 		slices.SortFunc(palette.matches, func(first, second paletteEntry) int {
 			if first.score != second.score {
 				return second.score - first.score
+			}
+			return first.position - second.position
+		})
+	} else if commandFilter && len(palette.mruRank) > 0 {
+		slices.SortFunc(palette.matches, func(first, second paletteEntry) int {
+			firstRank, secondRank := palette.mruRank[first.command], palette.mruRank[second.command]
+			if firstRank != secondRank {
+				if firstRank == 0 {
+					return 1
+				}
+				if secondRank == 0 {
+					return -1
+				}
+				return firstRank - secondRank
 			}
 			return first.position - second.position
 		})
@@ -286,7 +460,7 @@ func (state *model) paletteKey(event gfx.KeyEvent) gfx.EventResult {
 		return gfx.EventResult{}
 	}
 	palette := state.commandPalette
-	palette.refresh()
+	palette.refresh(state.tr)
 	switch event.Key {
 	case gfx.KeyEscape:
 		state.closeCommandPalette()
@@ -310,9 +484,29 @@ func (state *model) paletteKey(event gfx.KeyEvent) gfx.EventResult {
 	return result
 }
 
+func (state *model) recordPaletteMRU(command string) {
+	if command == "" {
+		return
+	}
+	state.paletteMRU = slices.DeleteFunc(state.paletteMRU, func(existing string) bool { return existing == command })
+	state.paletteMRU = append([]string{command}, state.paletteMRU...)
+	if len(state.paletteMRU) > maxPaletteMRU {
+		state.paletteMRU = state.paletteMRU[:maxPaletteMRU]
+	}
+}
+
 func (state *model) executePaletteEntry(entry paletteEntry) gfx.ID {
+	activeDoc := state.paneDocument(state.activePane)
+	if palette := state.commandPalette; palette != nil && palette.activeDoc != nil {
+		activeDoc = palette.activeDoc
+	}
 	state.closeCommandPalette()
 	switch {
+	case entry.line > 0:
+		state.goToField = text.NewEditor(strconv.Itoa(entry.line))
+		state.goToLine()
+	case entry.symbol != nil && activeDoc != nil:
+		state.goToFunction(activeDoc, *entry.symbol)
 	case entry.doc != nil:
 		if index := state.documentIndex(entry.doc); index >= 0 {
 			state.space.Select(index)
@@ -325,9 +519,11 @@ func (state *model) executePaletteEntry(entry paletteEntry) gfx.ID {
 			state.openDocumentPaths([]string{entry.path})
 		}
 	case entry.command == shortcuts.QuickSwitcher:
+		state.recordPaletteMRU(entry.command)
 		state.openCommandPalette(entry.command, state.commandEditorFocusID())
 		return gfx.ID{}
 	default:
+		state.recordPaletteMRU(entry.command)
 		state.command(entry.command)
 		switch entry.command {
 		case "Find...":
@@ -348,24 +544,29 @@ func (state *model) paintCommandPalette(canvas *gfx.Canvas, size gfx.Size) {
 		return
 	}
 	state.consumePaletteIndex()
-	palette.refresh()
+	palette.refresh(state.tr)
 	colors := state.palette()
 	const rowHeight = 30
+	footerHeight := float32(0)
+	if size.Height >= 220 {
+		footerHeight = 24
+	}
 	width := min(float32(540), size.Width-32)
-	palette.visible = min(8, max(1, int((size.Height-128)/rowHeight)))
+	palette.visible = min(8, max(1, int((size.Height-128-footerHeight)/rowHeight)))
 	if palette.selected < palette.offset {
 		palette.offset = palette.selected
 	} else if palette.selected >= palette.offset+palette.visible {
 		palette.offset = palette.selected - palette.visible + 1
 	}
 	palette.offset = min(palette.offset, max(0, len(palette.matches)-palette.visible))
-	height := float32(82 + rowHeight*palette.visible)
+	height := float32(82+rowHeight*palette.visible) + footerHeight
 	x, y := (size.Width-width)/2, min(float32(96), max(12, (size.Height-height)/3))
 	viewport := gfx.Rect{Width: size.Width, Height: size.Height}
 	panel := gfx.Rect{X: x, Y: y, Width: width, Height: height}
 	title, placeholder := state.tr("Command Palette", "命令面板"), state.tr("Search commands…", "搜索命令…")
 	if palette.mode == shortcuts.QuickSwitcher {
-		title, placeholder = state.tr("Quick File Switcher", "快速切换文件"), state.tr("Search tabs and workspace files…", "搜索标签页和工作区文件…")
+		title = state.tr("Quick Switcher", "快速跳转")
+		placeholder = state.tr("Search files, or type :line / @symbol / >command…", "搜索文件，或输入 :行号 / @符号 / >命令…")
 	}
 	canvas.PushFocusScope(palettePanelID)
 	canvas.TrapFocus(palettePanelID)
@@ -388,6 +589,13 @@ func (state *model) paintCommandPalette(canvas *gfx.Canvas, size gfx.Size) {
 		palette.requestFocus = false
 	}
 	chosen := -1
+	highlightQuery := palette.query
+	if palette.mode == shortcuts.QuickSwitcher && (strings.HasPrefix(palette.rawQuery, ">") || strings.HasPrefix(palette.rawQuery, "@")) {
+		highlightQuery = strings.ToLower(strings.Join(strings.Fields(palette.rawQuery[1:]), ""))
+	} else if palette.mode == shortcuts.QuickSwitcher && strings.HasPrefix(palette.rawQuery, ":") {
+		highlightQuery = ""
+	}
+	needle := []rune(highlightQuery)
 	for index := palette.offset; index < min(len(palette.matches), palette.offset+palette.visible); index++ {
 		entry := palette.matches[index]
 		row := gfx.Rect{X: x + 8, Y: y + 74 + float32(index-palette.offset)*rowHeight, Width: width - 16, Height: rowHeight}
@@ -413,7 +621,7 @@ func (state *model) paintCommandPalette(canvas *gfx.Canvas, size gfx.Size) {
 			state.interfaceLabel(canvas, filepath.ToSlash(entry.detail), gfx.Rect{X: label.X + label.Width - detailWidth, Y: label.Y, Width: detailWidth, Height: label.Height}, colors.muted, 11)
 			label.Width -= detailWidth + 12
 		}
-		state.interfaceLabel(canvas, entry.label, label, colors.text, 13)
+		state.paintPaletteHighlightedLabel(canvas, entry.label, needle, label, colors.text, colors.accent)
 		canvas.HitWithOptions(id, row, entry.label, gfx.HitOptions{Role: gfx.RoleOption, Hint: entry.detail, Selected: index == palette.selected, SkipFocus: true})
 		if canvas.Clicked(id) {
 			chosen = index
@@ -425,6 +633,15 @@ func (state *model) paintCommandPalette(canvas *gfx.Canvas, size gfx.Size) {
 			message = state.tr("Scanning workspace…", "正在扫描工作区…")
 		}
 		state.interfaceLabel(canvas, message, gfx.Rect{X: x + 18, Y: y + 78, Width: width - 36, Height: 30}, colors.muted, 12)
+	}
+	if footerHeight > 0 {
+		footer := gfx.Rect{X: x + 1, Y: y + height - footerHeight, Width: width - 2, Height: footerHeight}
+		canvas.Fill(gfx.Rect{X: x + 12, Y: footer.Y, Width: width - 24, Height: 1}, colors.chromeLine)
+		hint := state.tr("↑↓ Navigate  ·  ↵ Run  ·  Esc Close", "↑↓ 选择  ·  ↵ 执行  ·  Esc 关闭")
+		countText := fmt.Sprintf(state.tr("%d items", "%d 项"), len(palette.matches))
+		countWidth := canvas.TextWidth(countText, state.interfaceSize(11)) + 4
+		smallLabel(canvas, hint, gfx.Rect{X: x + 14, Y: footer.Y + 1, Width: max(0, width-28-countWidth-8), Height: footerHeight - 1}, colors.muted, state.interfaceSize(11))
+		smallLabel(canvas, countText, gfx.Rect{X: x + width - 14 - countWidth, Y: footer.Y + 1, Width: countWidth, Height: footerHeight - 1}, colors.muted, state.interfaceSize(11))
 	}
 	canvas.PopLayer()
 	canvas.PopLayer()
@@ -439,4 +656,45 @@ func (state *model) paintCommandPalette(canvas *gfx.Canvas, size gfx.Size) {
 		canvas.RequestFocusOnce(palette.returnFocus)
 		state.invalidator.Invalidate()
 	}
+}
+
+func (state *model) paintPaletteHighlightedLabel(canvas *gfx.Canvas, value string, needle []rune, bounds gfx.Rect, textColor, accentColor gfx.Color) {
+	if len(needle) == 0 || bounds.Width <= 0 {
+		state.interfaceLabel(canvas, value, bounds, textColor, 13)
+		return
+	}
+	fontSize := state.interfaceSize(13)
+	fitted := canvas.FitLine(value, fontSize, gfx.WeightRegular, bounds.Width)
+	score, positions := paletteMatchPositions(needle, fitted)
+	if score == 0 || len(positions) == 0 {
+		state.interfaceLabel(canvas, value, bounds, textColor, 13)
+		return
+	}
+	runes := []rune(fitted)
+	highlighted := make([]bool, len(runes))
+	for _, pos := range positions {
+		if pos >= 0 && pos < len(runes) {
+			highlighted[pos] = true
+		}
+	}
+	canvas.Clip(bounds)
+	x := bounds.X
+	for start := 0; start < len(runes); {
+		active := highlighted[start]
+		end := start + 1
+		for end < len(runes) && highlighted[end] == active {
+			end++
+		}
+		segment := string(runes[start:end])
+		style := gfx.TextStyle{Size: fontSize, Color: textColor, Weight: gfx.WeightRegular}
+		if active {
+			style.Color = accentColor
+			style.Weight = gfx.WeightSemibold
+		}
+		segWidth := canvas.TextWidthStyle(segment, style)
+		canvas.Label(segment, gfx.Rect{X: x, Y: bounds.Y, Width: max(segWidth+2, bounds.X+bounds.Width-x), Height: bounds.Height}, style)
+		x += segWidth
+		start = end
+	}
+	canvas.Unclip()
 }

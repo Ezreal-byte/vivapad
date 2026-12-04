@@ -68,6 +68,38 @@ func (registry *Registry) Set(id string, binding Chord) error {
 	return registry.commit(candidate)
 }
 
+// ReplaceConflict assigns binding to id while clearing any non-fixed conflicting app commands.
+func (registry *Registry) ReplaceConflict(id string, binding Chord) error {
+	command, ok := registry.commands[id]
+	if !ok {
+		return fmt.Errorf("unknown shortcut command %q", id)
+	}
+	if command.Fixed {
+		return fmt.Errorf("%s is handled by native text input", command.Name)
+	}
+	if !binding.Valid() {
+		return fmt.Errorf("Unsupported shortcut")
+	}
+	if binding.Empty() {
+		return registry.Set(id, binding)
+	}
+	if en, _, ok := ReservedBuiltinConflict(binding); ok {
+		return &ConflictError{Command: en}
+	}
+	candidate := make(map[string]Chord, len(registry.overrides)+2)
+	maps.Copy(candidate, registry.overrides)
+	for _, key := range physicalVariants(binding) {
+		if other := registry.Lookup(key); other != "" && other != id {
+			if registry.commands[other].Fixed {
+				return fmt.Errorf("%s is handled by native text input", registry.commands[other].Name)
+			}
+			candidate[other] = Chord{}
+		}
+	}
+	candidate[id] = binding
+	return registry.commit(candidate)
+}
+
 func (registry *Registry) Reset(id string) error {
 	command, ok := registry.commands[id]
 	if !ok {

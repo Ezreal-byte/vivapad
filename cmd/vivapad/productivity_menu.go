@@ -112,7 +112,7 @@ func (state *model) paintProductivityMenu(canvas *gfx.Canvas, size gfx.Size, par
 	y := min(parentY, max(menuHeight, size.Height-statusHeight-height-4))
 	canvas.PushLayer(3)
 	panel := gfx.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.Border(panel, 1, palette.border, palette.popup)
+	state.paintElevatedSurface(canvas, panel, 8)
 	hot := canvas.Hovered()
 	if focus := canvas.FocusVisible(); focus.Scope() == productivityScope {
 		hot = focus
@@ -122,7 +122,7 @@ func (state *model) paintProductivityMenu(canvas *gfx.Canvas, size gfx.Size, par
 		item := gfx.Rect{X: x + 4, Y: y + 4 + float32(index)*rowHeight, Width: width - 8, Height: rowHeight}
 		id := productivityScope.At(index)
 		if hot == id {
-			canvas.Fill(item, palette.hover)
+			canvas.Rounded(item, 5, palette.hover)
 		}
 		labelWidth := max(0, item.Width-18)
 		smallLabel(canvas, canvas.FitLine(state.preferenceText(label), 11, gfx.WeightRegular, labelWidth), gfx.Rect{X: item.X + 9, Y: item.Y, Width: labelWidth, Height: item.Height}, palette.text, 11)

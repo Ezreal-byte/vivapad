@@ -44,6 +44,10 @@ func (state *model) toggleMonitoring() {
 	if state.monitors == nil {
 		state.monitors = make(map[*document.Document]*fileMonitor)
 	}
+	if state.monitorPaused == nil {
+		state.monitorPaused = make(map[*document.Document]bool)
+	}
+	delete(state.monitorPaused, doc)
 	state.monitors[doc] = watcher
 	state.notice = "Monitoring " + doc.Name
 	if doc.LargeFile() != nil {
@@ -56,6 +60,7 @@ func (state *model) toggleMonitoring() {
 }
 
 func (state *model) stopMonitor(doc *document.Document) {
+	delete(state.monitorPaused, doc)
 	if watcher := state.monitors[doc]; watcher != nil {
 		delete(state.monitors, doc)
 		closeFileWatcher(func() { _ = watcher.Close() })
@@ -167,6 +172,9 @@ func (state *model) consumeMonitorChanges() {
 }
 
 func (state *model) followLargeTail(doc *document.Document) {
+	if state.monitorPaused[doc] {
+		return
+	}
 	owner := state.paneOwner[doc]
 	if !state.splitEnabled {
 		owner = 0

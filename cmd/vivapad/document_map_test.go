@@ -207,7 +207,7 @@ func TestDocumentMapViewportKeepsMiniatureRowsVisible(t *testing.T) {
 	state.paint(&canvas, gfx.Size{Width: 640, Height: 400})
 	fillIndex, sampleIndex := -1, -1
 	for index, rectangle := range canvas.Rectangles() {
-		if rectangle.Color == gfx.RGB(255, 246, 247) {
+		if rectangle.Color == classicPalette.mapViewport {
 			fillIndex = index
 		}
 		if rectangle.Color == gfx.RGB(158, 165, 172) && rectangle.Bounds.Y < state.documentMapContent.Y+50 && sampleIndex < 0 {

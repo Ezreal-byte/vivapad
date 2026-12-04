@@ -24,7 +24,7 @@ func (state *model) paintRunMenu(canvas *gfx.Canvas, size gfx.Size, origin float
 	canvas.PushLayer(2)
 	canvas.PushOverlayClip(gfx.Rect{Width: size.Width, Height: size.Height})
 	panel := gfx.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.Border(panel, 1, palette.border, palette.popup)
+	state.paintElevatedSurface(canvas, panel, 8)
 	canvas.HitWithOptions(runMenuPanelID, panel, "Run menu", gfx.HitOptions{Role: gfx.RoleMenu})
 	if controls > 0 {
 		for _, control := range []struct {
@@ -61,10 +61,19 @@ func (state *model) paintRunMenu(canvas *gfx.Canvas, size gfx.Size, origin float
 		if disabled {
 			color = palette.muted
 		} else if canvas.Hovered() == id {
-			canvas.Fill(item, palette.hover)
+			canvas.Rounded(item, 5, palette.hover)
 		}
-		smallLabel(canvas, canvas.FitLine(label, 11, gfx.WeightRegular, item.Width-18), gfx.Rect{X: item.X + 9, Y: item.Y, Width: item.Width - 18, Height: item.Height}, color, 11)
-		canvas.HitWithOptions(id, item, label, gfx.HitOptions{Role: gfx.RoleMenuItem, Disabled: disabled})
+		icon := terminalIcon
+		if index > 0 && !disabled {
+			icon = playIcon
+		}
+		canvas.DrawIcon(icon, gfx.Rect{X: item.X + 6, Y: item.Y + (rowHeight-14)/2, Width: 14, Height: 14}, menuIconColor(palette, label, canvas.Hovered() == id, disabled))
+		display := label
+		if index == 0 || index == count-1 {
+			display = state.preferenceText(label)
+		}
+		smallLabel(canvas, canvas.FitLine(display, 11, gfx.WeightRegular, item.Width-34), gfx.Rect{X: item.X + 27, Y: item.Y, Width: item.Width - 34, Height: item.Height}, color, 11)
+		canvas.HitWithOptions(id, item, label, gfx.HitOptions{Role: gfx.RoleMenuItem, Disabled: disabled, Hint: display})
 		if !disabled && canvas.Clicked(id) {
 			chosen = index
 		}

@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"vivapad/internal/shortcuts"
+)
 
 // Technical names that are intentionally shown as-is in every language.
 var untranslatedByDesign = map[string]bool{
@@ -58,6 +62,73 @@ func TestCompareAndMacroNoticesAreTranslated(t *testing.T) {
 	} {
 		if got := state.statusMessage(notice); got == notice {
 			t.Errorf("notice %q is not translated", notice)
+		}
+	}
+}
+
+func TestEverySubmenuCommandIsTranslated(t *testing.T) {
+	groups := []struct {
+		name  string
+		items []string
+	}{
+		{"readOnlyCommands", readOnlyCommands[:]},
+		{"blankCommands", blankCommands[:]},
+		{"bookmarkCommands", bookmarkCommands[:]},
+		{"caseCommands", caseCommands[:]},
+		{"closeMultipleCommands", closeMultipleCommands[:]},
+		{"containingFolderCommands", containingFolderCommands[:]},
+		{"copyPathsCommands", copyPathsCommands[:]},
+		{"commentCommands", commentCommands[:]},
+		{"insertDateCommands", insertDateCommands[:]},
+		{"eolCommands", eolCommands[:]},
+		{"lineCommands", lineCommands[:]},
+		{"selectedSearchCommands", selectedSearchCommands[:]},
+		{"sessionCommands", sessionCommands[:]},
+		{"symbolCommands", symbolCommands[:]},
+		{"viewTabCommands", viewTabCommands[:]},
+		{"autoCompletionCommands", autoCompletionCommands[:]},
+		{"hashCommands", hashCommands[:]},
+		{"pasteSpecialCommands", []string{pasteHTMLCommand, pasteRTFCommand}},
+		{"onSelectionExtra", []string{"Open File", "Redact Selection (Shift: ●)", webSearchCommand, webSearchSettingsCommand}},
+	}
+	for _, group := range groups {
+		for _, label := range group.items {
+			if label == "" || untranslatedLabel(label) || label == "Macintosh (CR)" {
+				continue
+			}
+			if _, ok := preferenceChinese[label]; !ok {
+				t.Errorf("submenu %s: %q has no Chinese translation", group.name, label)
+			}
+		}
+	}
+	for _, item := range changeHistoryItems {
+		if _, ok := preferenceChinese[item.label]; !ok {
+			t.Errorf("changeHistoryItems: %q has no Chinese translation", item.label)
+		}
+	}
+	for _, mode := range multiSelectModes {
+		if _, ok := preferenceChinese[mode.label]; !ok {
+			t.Errorf("multiSelectModes: %q has no Chinese translation", mode.label)
+		}
+	}
+	for _, spec := range windowSortCommands {
+		if _, ok := preferenceChinese[spec.label]; !ok {
+			t.Errorf("windowSortCommands: %q has no Chinese translation", spec.label)
+		}
+	}
+}
+
+func TestShortcutDefaultsAreTranslated(t *testing.T) {
+	for _, cmd := range shortcuts.Defaults() {
+		name := cmd.Name
+		if name == "" {
+			name = cmd.ID
+		}
+		if untranslatedLabel(name) {
+			continue
+		}
+		if _, ok := preferenceChinese[name]; !ok {
+			t.Errorf("shortcuts.Defaults: %q has no Chinese translation", name)
 		}
 	}
 }

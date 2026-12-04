@@ -11,6 +11,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"vivapad/internal/document"
+	"vivapad/internal/shortcuts"
 	"vivapad/internal/syntax"
 )
 
@@ -32,7 +33,7 @@ var menuCommands = [...][]string{
 	{"Unix (LF)", "Windows (CR LF)", "UTF-8", "UTF-8 BOM", "UTF-16 LE", "UTF-16 BE", "GB18030", "Windows-1252", "Character sets", batchConvertCommand},
 	{"Normal Text", "Go", "JavaScript", "TypeScript", "Python", "JSON", "HTML", "CSS", "Markdown", "SQL"},
 	{"Preferences...", "Tab Width: 2", "Tab Width: 4", "Tab Width: 8", "Indent: Language Default", "Indent: Tabs", "Indent: Spaces", "Auto Indent", "Pair Brackets", "Date Time Format...", "Change History: Margin", "Change History: Indicator", "Change History: Both", "Change History: Off", shortcutMapperCommand, styleConfiguratorCommand, nppImportCommand},
-	{"MD5", "SHA-1", "SHA-256", "SHA-512", structuredToolsMenu, encodingToolsMenu, compareMenu, formatDocumentCommand},
+	{"MD5", "SHA-1", "SHA-256", "SHA-512", structuredToolsMenu, encodingToolsMenu, compareMenu, formatDocumentCommand, enableLargeEditCommand},
 	{"Record Macro", "Stop Recording", "Playback Macro", "Save Current Recorded Macro...", "Run a Macro Multiple Times...", "Playback 5 Times", "Clear Macro", "Saved Macros"},
 	{"Run..."},
 	{},
@@ -59,15 +60,22 @@ func fileMenuCount() int {
 const (
 	menuHeight        float32 = 26
 	fileMenuRowHeight float32 = 24
-	toolbarHeight     float32 = 34
-	tabHeight         float32 = 28
-	statusHeight      float32 = 24
+	toolbarHeight     float32 = 38
+	tabHeight         float32 = 32
+	statusHeight      float32 = 26
 	searchHeight      float32 = 94
 	goToHeight        float32 = 42
 )
 
 func resultPaneHeight(windowHeight float32) float32 {
 	return min(180, max(120, windowHeight*0.35))
+}
+
+func (state *model) activeResultPaneHeight(windowHeight float32) float32 {
+	if state.resultCustomHeight <= 0 {
+		return resultPaneHeight(windowHeight)
+	}
+	return min(max(110, state.resultCustomHeight), max(120, windowHeight*0.65))
 }
 
 func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
@@ -125,8 +133,10 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 	}
 	bottom := size.Height - status
 	showResults := state.fileResultsVisible()
+	resultsH := float32(0)
 	if showResults {
-		bottom -= resultPaneHeight(size.Height)
+		resultsH = state.activeResultPaneHeight(size.Height)
+		bottom -= resultsH
 	}
 	if state.searchOpen {
 		bottom -= state.searchPanelHeight()
@@ -186,6 +196,13 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 	} else {
 		state.paintEditor(canvas, editorBounds)
 	}
+	if panelWidth > 0 {
+		dockSplitter := gfx.Rect{X: panelWidth - 3, Y: editorBounds.Y, Width: 6, Height: editorBounds.Height}
+		if canvas.Hovered() == leftDockSplitterID || state.leftDockResizing {
+			canvas.Fill(gfx.Rect{X: panelWidth - 1, Y: editorBounds.Y, Width: 2, Height: editorBounds.Height}, palette.accent)
+		}
+		canvas.HitWithOptions(leftDockSplitterID, dockSplitter, "Resize workspace panel", gfx.HitOptions{Role: gfx.RoleSlider, Cursor: gfx.PointerCursorResizeHorizontal, SkipFocus: true})
+	}
 	if !state.distractionFree && state.documentMapVisible {
 		state.paintDocumentMap(canvas, gfx.Rect{X: size.Width - mapWidth, Y: editorBounds.Y, Width: mapWidth, Height: editorBounds.Height}, editorBounds.Height)
 	}
@@ -197,7 +214,7 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 		state.paintIncrementalSearch(canvas, size.Width, bottom)
 	}
 	if showResults {
-		state.paintFileResults(canvas, size.Width, size.Height-status-resultPaneHeight(size.Height), resultPaneHeight(size.Height))
+		state.paintFileResults(canvas, size.Width, size.Height-status-resultsH, resultsH)
 	}
 	if !state.distractionFree && !postIt {
 		state.paintStatus(canvas, size.Width, size.Height-statusHeight)
@@ -336,13 +353,82 @@ func hitButton(canvas *gfx.Canvas, id gfx.ID, bounds gfx.Rect, label string) boo
 	return canvas.Clicked(id)
 }
 
+func (state *model) closeAllMenuSubmenus() {
+	state.pasteSpecialOpen = false
+	state.recentOpen, state.lineMenuOpen, state.caseMenuOpen, state.sessionMenuOpen, state.bookmarkMenuOpen, state.changeHistoryMenuOpen, state.closeMultipleMenuOpen, state.containingMenuOpen, state.autoMenuOpen, state.selectedSearchMenuOpen, state.blankMenuOpen, state.copyPathsMenuOpen, state.readOnlyMenuOpen, state.onSelectionMenuOpen, state.multiAllMenuOpen, state.multiNextMenuOpen = false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false
+	state.markJumpMenuOpen = false
+	state.styleMenuMode = ""
+	state.insertDateOpen = false
+	state.hashMenuOpen = false
+	state.productivityMenu = ""
+	state.symbolMenuOpen = false
+	state.viewTabMenuOpen = false
+	state.themeMenuOpen = false
+	state.namedBrowserMenuOpen = false
+	state.foldMenuOpen = false
+	state.windowSortMenuOpen = false
+	state.commentMenuOpen = false
+	state.eolMenuOpen = false
+	state.charsetMenuOpen = false
+	state.savedMacroMenuOpen = false
+}
+
+func (state *model) selectTopMenu(index int) {
+	state.closeAllMenuSubmenus()
+	state.menuOverflowOpen = false
+	state.menuOpen = index
+	switch index {
+	case 0:
+		state.fileMenuOffset = 0
+	case 1:
+		state.editMenuOffset = 0
+	case 2:
+		state.searchMenuOffset = 0
+	case 3:
+		state.viewMenuOffset = 0
+	case 11:
+		state.windowRecentOffset = 0
+	}
+}
+
+func menuDividerBefore(menu, index int) bool {
+	if index <= 0 || menu < 0 || menu >= len(menuCommands) || index >= len(menuCommands[menu]) {
+		return false
+	}
+	cmd := menuCommands[menu][index]
+	switch menu {
+	case 0:
+		return cmd == "Save" || cmd == "Reload from Disk" || cmd == "Close All" || cmd == "Open Folder as Workspace..." || cmd == "Print..." || cmd == "Exit"
+	case 1:
+		return cmd == "Cut" || cmd == "Duplicate Line" || cmd == "Line Operations" || cmd == "Comment/Uncomment" || cmd == "Multi-select All"
+	case 2:
+		return cmd == "Replace..." || cmd == "Go to Line..." || cmd == "Mark..." || cmd == "Bookmark"
+	case 3:
+		return cmd == "Zoom In" || cmd == "Split View" || cmd == "Folder as Workspace" || cmd == "Fold All" || cmd == "Document Map" || cmd == "Monitoring (tail -f)" || cmd == compareMenu
+	case 4:
+		return cmd == "UTF-8" || cmd == batchConvertCommand
+	case 6:
+		return cmd == "Tab Width: 2" || cmd == "Auto Indent" || cmd == nppImportCommand
+	case 7:
+		return cmd == structuredToolsMenu || cmd == formatDocumentCommand || cmd == enableLargeEditCommand
+	}
+	return false
+}
+
+func menuHidden(index int) bool {
+	return index >= 0 && index < len(menuCommands) && len(menuCommands[index]) == 0
+}
+
 func (state *model) paintMenuBar(canvas *gfx.Canvas, width float32) {
 	palette := state.palette()
 	canvas.Fill(gfx.Rect{Width: width, Height: menuHeight}, palette.menuBar)
 	canvas.Fill(gfx.Rect{Y: menuHeight - 1, Width: width, Height: 1}, palette.chromeLine)
 	allWidth := float32(8)
 	fontSize := state.interfaceSize(11)
-	for _, label := range menuLabels {
+	for index, label := range menuLabels {
+		if menuHidden(index) {
+			continue
+		}
 		allWidth += canvas.TextWidth(state.preferenceText(label), fontSize) + 19
 	}
 	reserve := float32(0)
@@ -351,7 +437,11 @@ func (state *model) paintMenuBar(canvas *gfx.Canvas, width float32) {
 	}
 	x := float32(8)
 	state.menuFirstHidden = len(menuLabels)
+	hovered := canvas.Hovered()
 	for index, label := range menuLabels {
+		if menuHidden(index) {
+			continue
+		}
 		label = state.preferenceText(label)
 		itemWidth := canvas.TextWidth(label, fontSize) + 19
 		if x+itemWidth > width-reserve-4 {
@@ -359,9 +449,10 @@ func (state *model) paintMenuBar(canvas *gfx.Canvas, width float32) {
 			break
 		}
 		item := gfx.Rect{X: x, Y: 1, Width: itemWidth, Height: 24}
+		id := menuScope.At(index)
 		enabled := index < len(menuCommands) && len(menuCommands[index]) > 0 && menuCommands[index][0] != ""
-		if state.menuOpen == index || canvas.Hovered() == menuScope.At(index) && enabled {
-			canvas.Rounded(item.Inset(gfx.All(2)), 4, palette.toolbarHover)
+		if state.menuOpen == index || hovered == id && enabled {
+			canvas.Rounded(item.Inset(gfx.All(2)), 5, palette.toolbarHover)
 		}
 		color := palette.text
 		if !enabled {
@@ -369,47 +460,21 @@ func (state *model) paintMenuBar(canvas *gfx.Canvas, width float32) {
 		}
 		smallLabel(canvas, label, gfx.Rect{X: x + 9, Y: 1, Width: itemWidth - 11, Height: 24}, color, fontSize)
 		if enabled {
-			canvas.HitWithOptions(menuScope.At(index), item, label, gfx.HitOptions{Role: gfx.RoleButton})
-			if canvas.Clicked(menuScope.At(index)) {
-				state.pasteSpecialOpen = false
-				state.recentOpen, state.lineMenuOpen, state.caseMenuOpen, state.sessionMenuOpen, state.bookmarkMenuOpen, state.changeHistoryMenuOpen, state.closeMultipleMenuOpen, state.containingMenuOpen, state.autoMenuOpen, state.selectedSearchMenuOpen, state.blankMenuOpen, state.copyPathsMenuOpen, state.readOnlyMenuOpen, state.onSelectionMenuOpen, state.multiAllMenuOpen, state.multiNextMenuOpen = false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false
-				state.markJumpMenuOpen = false
-				state.styleMenuMode = ""
-				state.insertDateOpen = false
-				state.hashMenuOpen = false
-				state.productivityMenu = ""
-				state.symbolMenuOpen = false
-				state.viewTabMenuOpen = false
-				state.themeMenuOpen = false
-				state.namedBrowserMenuOpen = false
-				state.foldMenuOpen = false
-				state.windowSortMenuOpen = false
-				state.menuOverflowOpen = false
-				state.commentMenuOpen = false
-				state.eolMenuOpen = false
-				state.charsetMenuOpen = false
-				state.savedMacroMenuOpen = false
+			canvas.HitWithOptions(id, item, label, gfx.HitOptions{Role: gfx.RoleButton})
+			if canvas.Clicked(id) {
 				if state.menuOpen == index {
+					state.closeAllMenuSubmenus()
 					state.menuOpen = -1
 				} else {
-					state.menuOpen = index
-					if index == 1 {
-						state.editMenuOffset = 0
-					}
-					if index == 2 {
-						state.searchMenuOffset = 0
-					}
-					if index == 3 {
-						state.viewMenuOffset = 0
-					}
-					if index == 11 {
-						state.windowRecentOffset = 0
-					}
+					state.selectTopMenu(index)
 				}
+			} else if state.menuOpen >= 0 && !state.menuOverflowOpen && hovered == id && hovered != state.lastMenuHover && index != state.menuOpen {
+				state.selectTopMenu(index)
 			}
 		}
 		x += itemWidth
 	}
+	state.lastMenuHover = hovered
 	if reserve != 0 {
 		button := gfx.Rect{X: width - 28, Y: 1, Width: 25, Height: 24}
 		if state.menuOverflowOpen || canvas.Hovered() == menuOverflowID {
@@ -457,14 +522,19 @@ func (state *model) paintToolbar(canvas *gfx.Canvas, width float32) {
 	y := menuHeight
 	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: toolbarHeight}, palette.toolbarBar)
 	canvas.Fill(gfx.Rect{Y: y + toolbarHeight - 1, Width: width, Height: 1}, palette.chromeLine)
-	const edge, buttonWidth, stride = 8, 26, 30
+	const edge, buttonWidth, stride = 10, 26, 30
+	btnY := y + (toolbarHeight-buttonWidth)/2
 	x, limit := float32(edge), width-edge
 	quickX := limit - stride - buttonWidth
-	if quickX >= edge {
+	extraRight := 0
+	if quickX >= edge+340 {
+		extraRight = 3
+		limit = quickX - float32(extraRight)*stride - 10 - edge
+	} else if quickX >= edge {
 		limit = quickX - edge
 	}
 	button := func(id gfx.ID, icon gfx.Icon, label string, enabled bool) bool {
-		bounds := gfx.Rect{X: x, Y: y + 4, Width: buttonWidth, Height: buttonWidth}
+		bounds := gfx.Rect{X: x, Y: btnY, Width: buttonWidth, Height: buttonWidth}
 		x += stride
 		if bounds.X+bounds.Width > limit {
 			return false
@@ -490,7 +560,7 @@ func (state *model) paintToolbar(canvas *gfx.Canvas, width float32) {
 	}
 	separator := func() {
 		if x+10+buttonWidth <= limit {
-			canvas.Fill(gfx.Rect{X: x + 3, Y: y + 10, Width: 1, Height: 14}, palette.toolbarSeparator)
+			canvas.Fill(gfx.Rect{X: x + 3, Y: y + (toolbarHeight-14)/2, Width: 1, Height: 14}, palette.toolbarSeparator)
 		}
 		x += 10
 	}
@@ -527,8 +597,65 @@ func (state *model) paintToolbar(canvas *gfx.Canvas, width float32) {
 		state.markDialogOpen = false
 		state.searchOpen, state.goToOpen = !state.searchOpen, false
 	}
+	rightStart := quickX
+	if extraRight > 0 {
+		rightStart = quickX - float32(extraRight)*stride - 10
+		canvas.Fill(gfx.Rect{X: quickX - 7, Y: y + (toolbarHeight-14)/2, Width: 1, Height: 14}, palette.toolbarSeparator)
+		rightButtons := []struct {
+			id       gfx.ID
+			icon     gfx.Icon
+			label    string
+			command  string
+			selected bool
+		}{
+			{toolbarSidebarID, sidebarIcon, state.tr("Toggle Workspace Panel", "切换工作区面板"), "Folder as Workspace", state.folderVisible},
+			{toolbarSplitID, splitIcon, state.tr("Toggle Split View", "切换分屏视图"), "Split View", state.splitEnabled},
+			{toolbarWrapID, wrapIcon, state.tr("Toggle Word Wrap", "切换自动换行"), "Word Wrap", state.wrap},
+		}
+		rx := rightStart
+		for _, item := range rightButtons {
+			b := gfx.Rect{X: rx, Y: btnY, Width: buttonWidth, Height: buttonWidth}
+			tint := palette.toolbarInk
+			if item.selected {
+				tint = palette.accent
+			}
+			if palette.toolbarButton(canvas, item.id, b, item.icon, item.label, tint, true, item.selected) {
+				state.command(item.command)
+			}
+			if canvas.Hovered() == item.id {
+				state.paintToolbarTooltip(canvas, b, item.label)
+			}
+			rx += stride
+		}
+	}
+	if avail := rightStart - x; avail >= 230 {
+		pillW := min(float32(340), avail-24)
+		pillX := x + (avail-pillW)/2
+		pill := gfx.Rect{X: pillX, Y: y + (toolbarHeight-26)/2, Width: pillW, Height: 26}
+		bg, border := palette.inputBackground, palette.chromeLine
+		if canvas.Hovered() == toolbarCommandCenterID {
+			bg, border = palette.toolbarHover, palette.border
+		}
+		canvas.RoundedBorder(pill, 8, 1, border, bg)
+		canvas.DrawIcon(searchIcon, gfx.Rect{X: pill.X + 9, Y: pill.Y + 6, Width: 13, Height: 13}, palette.muted)
+		badge := formatShortcut(state.shortcuts.Binding(shortcuts.QuickSwitcher))
+		badgeW := float32(0)
+		if badge != "" && pill.Width >= 200 {
+			badgeW = canvas.TextWidth(badge, 10) + 10
+			badgeRect := gfx.Rect{X: pill.X + pill.Width - badgeW - 5, Y: pill.Y + 4, Width: badgeW, Height: 18}
+			canvas.RoundedBorder(badgeRect, 4, 1, palette.chromeLine, palette.popup)
+			canvas.LabelCenter(badge, badgeRect, gfx.TextStyle{Size: 10, Color: palette.muted})
+			badgeW += 10
+		}
+		prompt := state.tr("Search files, symbols, commands…", "搜索文件、符号或命令…")
+		promptRect := gfx.Rect{X: pill.X + 27, Y: pill.Y, Width: max(20, pill.Width-34-badgeW), Height: pill.Height}
+		state.interfaceLabel(canvas, canvas.FitLine(prompt, state.interfaceSize(11), gfx.WeightRegular, promptRect.Width), promptRect, palette.muted, 11)
+		if hitButton(canvas, toolbarCommandCenterID, pill, prompt) {
+			state.openCommandPalette(shortcuts.QuickSwitcher, state.commandEditorFocusID())
+		}
+	}
 	if quickX >= edge {
-		bounds := gfx.Rect{X: quickX, Y: y + 4, Width: buttonWidth, Height: buttonWidth}
+		bounds := gfx.Rect{X: quickX, Y: btnY, Width: buttonWidth, Height: buttonWidth}
 		icon, label, command := moonIcon, state.tr("Switch to Modern Dark", "切换至现代深色"), "Theme: Modern Dark"
 		if state.renderTheme != syntax.ClassicLight {
 			icon, label, command = sunIcon, state.tr("Switch to Classic Light", "切换至经典浅色"), "Theme: Classic Light"
@@ -599,43 +726,75 @@ func (state *model) paintTabs(canvas *gfx.Canvas, width float32) {
 	state.tabOffset = min(max(0, state.tabOffset), max(0, len(state.space.Documents)-visible))
 	start := state.tabOffset
 	selected, closed, pinning := -1, -1, -1
+	hovered, focused := canvas.Hovered(), canvas.FocusVisible()
+	dragActive := state.tabDragging && !state.splitEnabled
+	dragSlot := -1
+	if dragActive {
+		rel := state.tabDragX - 7
+		slot := int((rel + 161.0/2) / 161.0)
+		renderedCount := min(visible, len(state.space.Documents)-start)
+		dragSlot = min(max(0, slot), renderedCount)
+		state.tabDragTarget = start + min(dragSlot, max(0, renderedCount-1))
+	}
 	for index := start; index < len(state.space.Documents) && index-start < visible; index++ {
 		doc := state.space.Documents[index]
 		x := 7 + float32(index-start)*161
-		rect := gfx.Rect{X: x, Y: y + 2, Width: 157, Height: 26}
-		label := state.numberedTabName(doc.Name, index)
+		rect := gfx.Rect{X: x, Y: y + 4, Width: 157, Height: tabHeight - 4}
+		label := state.tabDisplayName(doc, index)
 		hitIndex := state.tabHitIndex(doc)
 		id, pinID, closeID := tabScope.At(hitIndex), tabPinScope.At(hitIndex), tabCloseScope.At(hitIndex)
-		state.paintTabFace(canvas, doc, rect, id, pinID, closeID, label, index == state.space.Active)
-		canvas.HitWithOptions(id, rect, label, gfx.HitOptions{Role: gfx.RoleTab, Selected: index == state.space.Active})
+		tabSelected := index == state.space.Active
+		tabHovered := hovered == id || hovered == pinID || hovered == closeID
+		pinned := state.isPinned(doc)
+		soleBlank := state.space.IsSoleBlankUntitled() && !pinned
+		showPin := pinned || tabHovered || focused == pinID
+		showDirtyDot := doc.Dirty() && hovered != closeID && focused != closeID
+		showCloseIcon := !showDirtyDot && (tabSelected || tabHovered || focused == closeID)
+		showSeparator := !tabHovered && index+1 < len(state.space.Documents) && index-start+1 < visible && index+1 != state.space.Active
+		state.paintTabFace(canvas, doc, rect, id, pinID, closeID, label, tabSelected, showPin, showDirtyDot || showCloseIcon, showSeparator)
+		canvas.HitWithOptions(id, rect, label, gfx.HitOptions{Role: gfx.RoleTab, Selected: tabSelected})
 		if canvas.Clicked(id) {
 			selected = index
 		}
-		pinRect := gfx.Rect{X: x + 113, Y: y + 5, Width: 17, Height: 18}
-		if canvas.Hovered() == pinID {
-			canvas.Rounded(pinRect, 4, palette.toolbarHover)
+		pinRect := gfx.Rect{X: x + 113, Y: y + 7, Width: 17, Height: 18}
+		if showPin {
+			if hovered == pinID {
+				canvas.Rounded(pinRect, 4, palette.toolbarHover)
+			}
+			pinColor := palette.muted
+			if pinned {
+				pinColor = palette.pin
+			}
+			canvas.DrawIcon(pinIcon, controlIconBounds(pinRect), pinColor)
 		}
-		pinColor, pinLabel := palette.muted, "Pin "+doc.Name
-		if state.isPinned(doc) {
-			pinColor, pinLabel = palette.pin, "Unpin "+doc.Name
+		pinLabel := "Pin " + doc.Name
+		if pinned {
+			pinLabel = "Unpin " + doc.Name
 		}
-		canvas.DrawIcon(pinIcon, controlIconBounds(pinRect), pinColor)
 		if hitButton(canvas, pinID, pinRect, pinLabel) {
 			pinning = index
 		}
-		soleBlank := state.space.IsSoleBlankUntitled() && !state.isPinned(doc)
-		closeRect := gfx.Rect{X: x + 135, Y: y + 5, Width: 17, Height: 18}
-		if !soleBlank && canvas.Hovered() == closeID {
-			canvas.Rounded(closeRect, 4, palette.toolbarHover)
+		closeRect := gfx.Rect{X: x + 135, Y: y + 7, Width: 17, Height: 18}
+		if showDirtyDot {
+			dot := gfx.Rect{X: closeRect.X + (closeRect.Width-7)/2, Y: closeRect.Y + (closeRect.Height-7)/2, Width: 7, Height: 7}
+			canvas.Rounded(dot, 3.5, palette.accent)
+		} else if showCloseIcon {
+			if !soleBlank && hovered == closeID {
+				canvas.Rounded(closeRect, 4, palette.toolbarHover)
+			}
+			closeColor := palette.muted
+			if soleBlank {
+				closeColor.Alpha = 0.35
+			}
+			canvas.DrawIcon(closeIcon, centeredIconBounds(closeRect, 13), closeColor)
 		}
-		closeColor := palette.muted
-		if soleBlank {
-			closeColor.Alpha = 0.35
-		}
-		canvas.DrawIcon(closeIcon, centeredIconBounds(closeRect, 13), closeColor)
 		if hitButton(canvas, closeID, closeRect, "Close "+doc.Name) {
 			closed = index
 		}
+	}
+	if dragActive && dragSlot >= 0 {
+		indicatorX := 5 + float32(dragSlot)*161
+		canvas.Rounded(gfx.Rect{X: indicatorX, Y: y + 6, Width: 2, Height: tabHeight - 10}, 1, palette.accent)
 	}
 	if selected >= 0 {
 		state.space.Select(selected)
@@ -653,7 +812,7 @@ func (state *model) paintTabs(canvas *gfx.Canvas, width float32) {
 	if overflow {
 		plusLimit = contentWidth - 54
 	}
-	plusRect := gfx.Rect{X: 7 + float32(rendered)*161 + 2, Y: y + 4, Width: 22, Height: 22}
+	plusRect := gfx.Rect{X: 7 + float32(rendered)*161 + 2, Y: y + 6, Width: 22, Height: 22}
 	if plusRect.X+plusRect.Width <= plusLimit {
 		if canvas.Hovered() == tabNewID {
 			canvas.Rounded(plusRect, 5, palette.toolbarHover)
@@ -670,10 +829,10 @@ func (state *model) paintTabs(canvas *gfx.Canvas, width float32) {
 		}
 	}
 	if overflow {
-		left := gfx.Rect{X: contentWidth - 49, Y: y + 3, Width: 22, Height: 22}
-		right := gfx.Rect{X: contentWidth - 25, Y: y + 3, Width: 22, Height: 22}
-		canvas.Border(left, 1, palette.border, palette.toolbar)
-		canvas.Border(right, 1, palette.border, palette.toolbar)
+		left := gfx.Rect{X: contentWidth - 49, Y: y + 5, Width: 22, Height: 22}
+		right := gfx.Rect{X: contentWidth - 25, Y: y + 5, Width: 22, Height: 22}
+		canvas.RoundedBorder(left, 5, 1, palette.border, palette.toolbar)
+		canvas.RoundedBorder(right, 5, 1, palette.border, palette.toolbar)
 		canvas.DrawIcon(leftIcon, controlIconBounds(left), palette.text)
 		canvas.DrawIcon(rightIcon, controlIconBounds(right), palette.text)
 		if hitButton(canvas, tabLeftID, left, "Previous tabs") {
@@ -793,6 +952,7 @@ func (state *model) paintPane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc
 		MarkerGutter:   true,
 		ShowCaret:      selection.Start == selection.End,
 		Caret:          doc.Editor.ByteOffset(doc.Editor.Caret()),
+		CaretColor:     palette.accent,
 		SelectionStart: doc.Editor.ByteOffset(selection.Start), SelectionEnd: doc.Editor.ByteOffset(selection.End),
 		FontSize: float32(fontSize), TabWidth: state.tabWidth, Wrap: state.wrap && !doc.Lightweight(), LineNumbers: state.showLineNumbers,
 		CurrentLine: true, MatchBrackets: true,
@@ -1178,15 +1338,78 @@ func (state *model) paintPane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc
 		}
 		break
 	}
+	if !state.splitEnabled && !state.distractionFree && !state.postIt.active &&
+		len(state.space.Documents) == 1 && state.space.IsSoleBlankUntitled() && doc.Editor.RuneCount() == 0 &&
+		!state.editorCommandFocusBlocked() && state.commandPalette == nil {
+		state.paintEmptyEditorWatermark(canvas, bounds)
+	}
+}
+
+func (state *model) paintEmptyEditorWatermark(canvas *gfx.Canvas, bounds gfx.Rect) {
+	if bounds.Width < 520 || bounds.Height < 260 {
+		return
+	}
+	palette := state.palette()
+	muted := palette.muted
+	muted.Alpha = 0.62
+	borderColor := palette.chromeLine
+	keyFill := palette.tabs
+	items := [...]struct {
+		english, chinese, command string
+	}{
+		{"Open File", "打开文件", "Open..."},
+		{"Quick File Switcher", "快速切换文件", shortcuts.QuickSwitcher},
+		{"Command Palette", "命令面板", shortcuts.CommandPalette},
+		{"Preferences", "偏好设置", "Preferences..."},
+	}
+	const rowHeight, panelWidth = float32(28), float32(290)
+	panelHeight := float32(len(items)) * rowHeight
+	startX := bounds.X + (bounds.Width-panelWidth)/2
+	startY := bounds.Y + max(48, (bounds.Height-panelHeight)/2)
+	if startY+panelHeight > bounds.Y+bounds.Height-24 {
+		return
+	}
+	fontSize := state.interfaceSize(12)
+	badgeSize := state.interfaceSize(11)
+	for index, item := range items {
+		row := gfx.Rect{X: startX, Y: startY + float32(index)*rowHeight, Width: panelWidth, Height: rowHeight}
+		label := state.tr(item.english, item.chinese)
+		badge := formatShortcut(state.shortcuts.Binding(item.command))
+		badgeWidth := float32(0)
+		if badge != "" {
+			badgeWidth = canvas.TextWidth(badge, badgeSize) + 14
+			badgeRect := gfx.Rect{X: row.X + row.Width - badgeWidth, Y: row.Y + 4, Width: badgeWidth, Height: 20}
+			canvas.RoundedBorder(badgeRect, 4, 1, borderColor, keyFill)
+			canvas.LabelCenter(badge, badgeRect, gfx.TextStyle{Size: badgeSize, Color: muted})
+		}
+		labelWidth := row.Width - badgeWidth - 12
+		canvas.Label(label, gfx.Rect{X: row.X, Y: row.Y, Width: max(0, labelWidth), Height: rowHeight}, gfx.TextStyle{Size: fontSize, Color: muted})
+	}
+}
+
+func (state *model) paintModernCheckbox(canvas *gfx.Canvas, palette *themePalette, box gfx.Rect, checked bool) {
+	if checked {
+		canvas.RoundedBorder(box, 3, 1, palette.accent, palette.accent)
+		markColor := palette.activeTab
+		if state.renderTheme != syntax.ClassicLight {
+			markColor = palette.editorBackground
+		}
+		canvas.DrawIcon(checkIcon, box.Inset(gfx.All(1)), markColor)
+		return
+	}
+	canvas.RoundedBorder(box, 3, 1, palette.border, palette.popup)
 }
 
 func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 	palette := state.palette()
-	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: state.searchPanelHeight()}, palette.menuBar)
+	panelH := state.searchPanelHeight()
+	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: panelH}, palette.tabs)
 	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: 1}, palette.chromeLine)
+	card := gfx.Rect{X: 6, Y: y + 4, Width: max(40, width-12), Height: max(32, panelH-8)}
+	canvas.RoundedBorder(card, 9, 1, palette.chromeLine, palette.popup)
 	fieldWidth := min(330, max(170, width-380))
 	fieldTheme := state.uiTheme()
-	fieldTheme.Metrics.ControlHeight, fieldTheme.Metrics.FontSizeM, fieldTheme.Metrics.RadiusControl = 26, 12, 2
+	fieldTheme.Metrics.ControlHeight, fieldTheme.Metrics.FontSizeM, fieldTheme.Metrics.RadiusControl = 26, 12, 6
 	fieldTheme.Border, fieldTheme.Ring = palette.border, palette.accent
 	fieldTheme.Background, fieldTheme.Foreground = palette.inputBackground, palette.text
 	paintField := func(id gfx.ID, editorValue string, row float32, label string) {
@@ -1196,36 +1419,56 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 			ID: id, Label: label, Value: editorValue, PlatformEditing: canvas.Focused() == id,
 		})
 	}
-	paintField(queryID, state.query.String(), 6, "Find:")
-	paintField(replacementID, state.replacement.String(), 37, "Replace:")
+	paintField(queryID, state.query.String(), 8, "Find:")
+	paintField(replacementID, state.replacement.String(), 38, "Replace:")
 	if state.searchFocusPending {
 		canvas.RequestFocus(queryID)
 		state.searchFocusPending = false
 	}
 	x := 76 + fieldWidth
-	searchAction := func(id gfx.ID, label string, top float32, buttonWidth float32) bool {
+	searchAction := func(id gfx.ID, label string, top float32, buttonWidth float32, primary bool) bool {
 		label = state.preferenceText(label)
 		bounds := gfx.Rect{X: x, Y: y + top, Width: buttonWidth, Height: 25}
-		background := palette.toolbar
+		background, borderColor, textColor := palette.toolbar, palette.border, palette.text
+		if primary {
+			background, borderColor, textColor = palette.toolbarSelected, palette.accent, palette.accent
+		}
 		if canvas.Hovered() == id {
 			background = palette.hover
 		}
-		canvas.Border(bounds, 1, palette.border, background)
-		canvas.LabelCenter(canvas.FitLine(label, 11, gfx.WeightRegular, bounds.Width-8), bounds, gfx.TextStyle{Size: 11, Color: palette.text})
+		canvas.RoundedBorder(bounds, 6, 1, borderColor, background)
+		canvas.LabelCenter(canvas.FitLine(label, 11, gfx.WeightRegular, bounds.Width-8), bounds, gfx.TextStyle{Size: 11, Color: textColor})
 		x += buttonWidth + 5
 		return hitButton(canvas, id, bounds, label)
 	}
-	if searchAction(findNextID, "Next", 6, 64) {
+	if searchAction(findNextID, "Next", 8, 64, true) {
 		state.find(false)
 	}
-	if searchAction(findPreviousID, "Previous", 6, 74) {
+	if searchAction(findPreviousID, "Previous", 8, 74, false) {
 		state.find(true)
 	}
-	if searchAction(findAllCurrentID, "Find All", 6, 72) {
+	if searchAction(findAllCurrentID, "Find All", 8, 72, false) {
 		state.findAllCurrent()
 	}
+	if avail := (width - 35) - (x + 6); avail >= 64 {
+		if current, total, ok := state.searchMatchCount(); ok {
+			countText, countColor := state.tr("No results", "无结果"), palette.danger
+			if total > 0 {
+				countColor = palette.muted
+				if current > 0 {
+					countText = fmt.Sprintf("%d / %d", current, total)
+				} else {
+					countText = fmt.Sprintf(state.tr("%d matches", "%d 处"), total)
+				}
+			}
+			badgeWidth := min(avail, max(54, canvas.TextWidth(countText, 11)+14))
+			badgeBounds := gfx.Rect{X: x + 6, Y: y + 10, Width: badgeWidth, Height: 21}
+			canvas.RoundedBorder(badgeBounds, 4, 1, palette.chromeLine, palette.toolbar)
+			canvas.LabelCenter(canvas.FitLine(countText, 11, gfx.WeightRegular, badgeWidth-8), badgeBounds, gfx.TextStyle{Size: 11, Color: countColor})
+		}
+	}
 	x = 76 + fieldWidth
-	if searchAction(replaceID, "Replace", 37, 70) {
+	if searchAction(replaceID, "Replace", 38, 70, false) {
 		doc := state.space.Current()
 		if doc.LargeFile() != nil {
 			state.prepareLargeReplace(true)
@@ -1242,7 +1485,7 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 			}
 		}
 	}
-	if searchAction(replaceAllID, "Replace All", 37, 87) {
+	if searchAction(replaceAllID, "Replace All", 38, 87, false) {
 		doc := state.space.Current()
 		if doc.LargeFile() != nil {
 			if state.searchInSelection {
@@ -1269,7 +1512,7 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 			}
 		}
 	}
-	if searchAction(replaceOpenID, "Replace Open", 37, 88) {
+	if searchAction(replaceOpenID, "Replace Open", 38, 88, false) {
 		state.replaceAllOpenDocuments()
 	}
 	options := []struct {
@@ -1286,10 +1529,7 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 	for _, option := range options {
 		label := state.preferenceText(option.label)
 		box := gfx.Rect{X: option.x, Y: y + 72, Width: 14, Height: 14}
-		canvas.Border(box, 1, palette.border, palette.popup)
-		if *option.checked {
-			canvas.Fill(box.Inset(gfx.All(3)), palette.accent)
-		}
+		state.paintModernCheckbox(canvas, palette, box, *option.checked)
 		state.interfaceLabel(canvas, label, gfx.Rect{X: option.x + 20, Y: y + 66, Width: option.span - 20, Height: 25}, palette.text, 11)
 		canvas.HitWithOptions(option.id, gfx.Rect{X: option.x, Y: y + 66, Width: option.span, Height: 25}, label, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: *option.checked})
 		if canvas.Clicked(option.id) {
@@ -1315,12 +1555,12 @@ func (state *model) paintGoTo(canvas *gfx.Canvas, width, y float32) {
 	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: 1}, palette.border)
 	state.interfaceLabel(canvas, state.preferenceText("Go to line:"), gfx.Rect{X: 12, Y: y + 8, Width: 76, Height: 26}, palette.text, 12)
 	theme := state.uiTheme()
-	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 26, 12, 2
+	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 26, 12, 6
 	components.PaintInput(canvas, theme, gfx.Rect{X: 90, Y: y + 8, Width: 160, Height: 26}, components.InputSnapshot{
 		ID: goToFieldID, Label: state.preferenceText("Line number"), Value: state.goToField.String(), PlatformEditing: canvas.Focused() == goToFieldID,
 	})
 	button := gfx.Rect{X: 259, Y: y + 8, Width: 48, Height: 26}
-	canvas.Border(button, 1, palette.border, palette.toolbar)
+	canvas.RoundedBorder(button, 6, 1, palette.border, palette.toolbar)
 	canvas.LabelCenter(state.preferenceText("Go"), button, gfx.TextStyle{Size: 12, Color: palette.text})
 	if hitButton(canvas, goToButtonID, button, state.preferenceText("Go to line")) {
 		state.goToLine()
@@ -1345,10 +1585,10 @@ func (state *model) paintFilesDialog(canvas *gfx.Canvas, size gfx.Size) {
 		height, shift, title = 384, 38, "Replace in Files"
 	}
 	x, y := (size.Width-width)/2, (size.Height-height)/2
-	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 4, 1, palette.border, palette.popup)
+	canvas.RoundedBorder(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 10, 1, palette.border, palette.popup)
 	state.interfaceLabel(canvas, state.preferenceText(title), gfx.Rect{X: x + 18, Y: y + 12, Width: width - 36, Height: 26}, palette.text, 15)
 	fieldTheme := state.uiTheme()
-	fieldTheme.Metrics.ControlHeight, fieldTheme.Metrics.FontSizeM, fieldTheme.Metrics.RadiusControl = 26, 12, 2
+	fieldTheme.Metrics.ControlHeight, fieldTheme.Metrics.FontSizeM, fieldTheme.Metrics.RadiusControl = 26, 12, 6
 	fieldTheme.Border, fieldTheme.Ring = palette.border, palette.accent
 	fieldTheme.Background, fieldTheme.Foreground = palette.inputBackground, palette.text
 	field := func(id gfx.ID, label, value string, offset, fieldWidth float32) {
@@ -1370,7 +1610,7 @@ func (state *model) paintFilesDialog(canvas *gfx.Canvas, size gfx.Size) {
 		if canvas.Hovered() == id {
 			background = palette.hover
 		}
-		canvas.Border(bounds, 1, palette.border, background)
+		canvas.RoundedBorder(bounds, 6, 1, palette.border, background)
 		canvas.LabelCenter(canvas.FitLine(label, 12, gfx.WeightRegular, bounds.Width-8), bounds, gfx.TextStyle{Size: 12, Color: palette.text})
 		return hitButton(canvas, id, bounds, label)
 	}
@@ -1380,10 +1620,7 @@ func (state *model) paintFilesDialog(canvas *gfx.Canvas, size gfx.Size) {
 	checkbox := func(id gfx.ID, label string, checked *bool, left, top, span float32) {
 		label = state.preferenceText(label)
 		box := gfx.Rect{X: left, Y: top + 6, Width: 14, Height: 14}
-		canvas.Border(box, 1, palette.border, palette.popup)
-		if *checked {
-			canvas.Fill(box.Inset(gfx.All(3)), palette.accent)
-		}
+		state.paintModernCheckbox(canvas, palette, box, *checked)
 		state.interfaceLabel(canvas, label, gfx.Rect{X: left + 20, Y: top, Width: span - 20, Height: 26}, palette.text, 11)
 		canvas.HitWithOptions(id, gfx.Rect{X: left, Y: top, Width: span, Height: 26}, label, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: *checked})
 		if canvas.Clicked(id) {
@@ -1443,7 +1680,7 @@ func (state *model) paintFilesDialog(canvas *gfx.Canvas, size gfx.Size) {
 		message := state.statusMessage(state.filesMessage)
 		bounds := gfx.Rect{X: x + 18, Y: y + 244 + shift, Width: width - 36, Height: 48}
 		for index, line := range canvas.WrapLines(nil, message, 11, gfx.WeightRegular, bounds.Width, 2) {
-			smallLabel(canvas, line, gfx.Rect{X: bounds.X, Y: bounds.Y + float32(index)*20, Width: bounds.Width, Height: 20}, palette.accent, 11)
+			smallLabel(canvas, line, gfx.Rect{X: bounds.X, Y: bounds.Y + float32(index)*20, Width: bounds.Width, Height: 20}, palette.danger, 11)
 		}
 		canvas.HitWithOptions(searchErrorHintID, bounds, message, gfx.HitOptions{SkipFocus: true, Hint: message})
 	}
@@ -1496,7 +1733,7 @@ func (state *model) paintReplaceConfirm(canvas *gfx.Canvas, size gfx.Size) {
 	} else if state.notice == "Save or close modified tabs before replacing files" ||
 		state.notice == "Close tabs opened with another encoding before replacing files" {
 		message := canvas.FitLine(state.statusMessage(state.notice), 11, gfx.WeightRegular, width-40)
-		smallLabel(canvas, message, gfx.Rect{X: x + 20, Y: y + height - 70, Width: width - 40, Height: 24}, palette.accent, 11)
+		smallLabel(canvas, message, gfx.Rect{X: x + 20, Y: y + height - 70, Width: width - 40, Height: 24}, palette.danger, 11)
 	}
 	button := func(id gfx.ID, label string, bounds gfx.Rect) bool {
 		label = state.preferenceText(label)
@@ -1524,6 +1761,11 @@ func (state *model) paintFileResults(canvas *gfx.Canvas, width, y, height float3
 	if canvas.Focused() == resultsPaneID || canvas.Focused().Scope() == resultScope {
 		canvas.Fill(gfx.Rect{Y: y + 1, Width: width, Height: 2}, palette.accent)
 	}
+	splitterRect := gfx.Rect{Y: y - 2, Width: width, Height: 6}
+	if canvas.Hovered() == resultsSplitterID || state.resultResizing {
+		canvas.Fill(gfx.Rect{Y: y, Width: width, Height: 2}, palette.accent)
+	}
+	canvas.HitWithOptions(resultsSplitterID, splitterRect, "Resize find results", gfx.HitOptions{Role: gfx.RoleSlider, Cursor: gfx.PointerCursorResizeVertical, SkipFocus: true})
 	query := state.resultQuery
 	if query == "" {
 		query = state.query.String()
@@ -1574,12 +1816,12 @@ func (state *model) paintFileResults(canvas *gfx.Canvas, width, y, height float3
 		index := state.resultOffset + row
 		match := state.fileResults.Matches[index]
 		id := state.resultRowID(index)
-		bounds := gfx.Rect{X: 4, Y: y + 30 + float32(row)*22, Width: width - 8, Height: 22}
+		bounds := gfx.Rect{X: 6, Y: y + 30 + float32(row)*22, Width: width - 12, Height: 22}
 		if index == state.resultSelected {
-			canvas.Fill(bounds, palette.selectedRow)
-			canvas.Fill(gfx.Rect{X: bounds.X, Y: bounds.Y, Width: 2, Height: bounds.Height}, palette.accent)
+			canvas.Rounded(bounds, 5, palette.selectedRow)
+			canvas.Rounded(gfx.Rect{X: bounds.X + 2, Y: bounds.Y + 4, Width: 2, Height: bounds.Height - 8}, 1, palette.accent)
 		} else if canvas.Hovered() == id {
-			canvas.Fill(bounds, palette.hover)
+			canvas.Rounded(bounds, 5, palette.hover)
 		}
 		name := filepath.Base(match.Path)
 		if state.resultDocument != nil {
@@ -1587,12 +1829,21 @@ func (state *model) paintFileResults(canvas *gfx.Canvas, width, y, height float3
 		} else if state.resultOpenDocuments && index < len(state.resultDocuments) {
 			name = state.resultDocuments[index].Name
 		}
-		label := fmt.Sprintf("%s:%d:%d  %s", name, match.Line, match.Column, match.Preview)
-		label = canvas.FitLine(label, 11, gfx.WeightRegular, width-26)
-		smallLabel(canvas, label, gfx.Rect{X: 12, Y: bounds.Y, Width: width - 26, Height: 22}, palette.text, 11)
+		location := fmt.Sprintf(":%d:%d", match.Line, match.Column)
+		nameWidth := min(max(40, width*0.24), canvas.TextWidthStyle(name, gfx.TextStyle{Size: 11, Weight: gfx.WeightSemibold})+4)
+		locWidth := canvas.TextWidth(location, 11) + 4
+		rx := bounds.X + 10
+		canvas.Label(canvas.FitLine(name, 11, gfx.WeightSemibold, nameWidth), gfx.Rect{X: rx, Y: bounds.Y, Width: nameWidth, Height: 22}, gfx.TextStyle{Size: 11, Weight: gfx.WeightSemibold, Color: palette.text})
+		rx += nameWidth
+		canvas.Label(location, gfx.Rect{X: rx, Y: bounds.Y, Width: locWidth, Height: 22}, gfx.TextStyle{Size: 11, Color: palette.accent})
+		rx += locWidth + 8
+		previewAvail := bounds.X + bounds.Width - rx - 8
+		if previewAvail > 20 {
+			state.paintResultPreviewHighlighted(canvas, match.Preview, query, gfx.Rect{X: rx, Y: bounds.Y, Width: previewAvail, Height: 22}, palette)
+		}
 		canvas.HitWithOptions(id, bounds, match.Path, gfx.HitOptions{Role: gfx.RoleButton, Hint: match.Preview, Selected: index == state.resultSelected})
 		if canvas.Clicked(id) {
-			if state.openFileResult(index) && state.space.Current().LargeFile() != nil {
+			if selected := state.openFileResult(index); selected && state.space.Current().LargeFile() != nil {
 				state.resultFocusMode = false
 				canvas.RequestFocusOnce(state.commandEditorFocusID())
 			}
@@ -1600,10 +1851,46 @@ func (state *model) paintFileResults(canvas *gfx.Canvas, width, y, height float3
 	}
 }
 
+func (state *model) paintResultPreviewHighlighted(canvas *gfx.Canvas, preview, query string, bounds gfx.Rect, palette *themePalette) {
+	style := gfx.TextStyle{Size: 11, Color: palette.muted, Mono: true}
+	if query == "" {
+		canvas.Label(canvas.FitLine(preview, 11, gfx.WeightRegular, bounds.Width), bounds, style)
+		return
+	}
+	lowerPreview, lowerQuery := strings.ToLower(preview), strings.ToLower(query)
+	idx := strings.Index(lowerPreview, lowerQuery)
+	if idx < 0 || idx+len(lowerQuery) > len(preview) {
+		canvas.Label(canvas.FitLine(preview, 11, gfx.WeightRegular, bounds.Width), bounds, style)
+		return
+	}
+	prefix := preview[:idx]
+	matched := preview[idx : idx+len(lowerQuery)]
+	suffix := preview[idx+len(lowerQuery):]
+	canvas.Clip(bounds)
+	x := bounds.X
+	if prefix != "" {
+		w := canvas.TextWidthStyle(prefix, style)
+		canvas.Label(prefix, gfx.Rect{X: x, Y: bounds.Y, Width: w + 2, Height: bounds.Height}, style)
+		x += w
+	}
+	hlStyle := gfx.TextStyle{Size: 11, Color: palette.accent, Weight: gfx.WeightSemibold, Mono: true}
+	mw := canvas.TextWidthStyle(matched, hlStyle)
+	if x < bounds.X+bounds.Width {
+		canvas.Rounded(gfx.Rect{X: x - 1, Y: bounds.Y + 3, Width: mw + 2, Height: bounds.Height - 6}, 3, palette.toolbarSelected)
+		canvas.Label(matched, gfx.Rect{X: x, Y: bounds.Y, Width: mw + 2, Height: bounds.Height}, hlStyle)
+		x += mw
+	}
+	if suffix != "" && x < bounds.X+bounds.Width {
+		rem := bounds.X + bounds.Width - x
+		canvas.Label(canvas.FitLine(suffix, 11, gfx.WeightRegular, rem), gfx.Rect{X: x, Y: bounds.Y, Width: rem, Height: bounds.Height}, style)
+	}
+	canvas.Unclip()
+}
+
 func (state *model) paintStatus(canvas *gfx.Canvas, width, y float32) {
 	palette := state.palette()
 	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: statusHeight}, palette.statusBar)
-	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: 1}, palette.border)
+	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: 1}, palette.chromeLine)
 	doc := state.space.Current()
 	large := doc.LargeFile() != nil
 	if state.noChangeNoticeDoc != nil {
@@ -1668,6 +1955,13 @@ func (state *model) paintStatus(canvas *gfx.Canvas, width, y float32) {
 	}
 	if large {
 		mode, modeWidth = "", 0
+		if state.canEnableOverlay(doc) {
+			mode, modeWidth = state.tr("Enable Editing", "启用大文件编辑"), 116
+		}
+	}
+	modeID := gfx.ID{}
+	if large && state.canEnableOverlay(doc) {
+		modeID = statusLargeEditID
 	}
 	cells := [...]struct {
 		id    gfx.ID
@@ -1678,7 +1972,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, width, y float32) {
 		{gfx.ID{}, fmt.Sprintf(state.tr("lines: %d", "行数：%d"), doc.LineCount()), 78},
 		{statusGoToID, fmt.Sprintf(state.tr("Ln: %d  Col: %d", "行：%d 列：%d"), line, column), 112},
 		{statusEncodingID, encoding, 85}, {statusEOLID, doc.NewlineLabel(), 112},
-		{statusLanguageID, state.languageLabel(doc), 105}, {gfx.ID{}, state.statusMessage(mode), modeWidth},
+		{statusLanguageID, state.languageLabel(doc), 105}, {modeID, state.statusMessage(mode), modeWidth},
 	}
 	shown := cells[:]
 	if large || width < 850 {
@@ -1692,11 +1986,11 @@ func (state *model) paintStatus(canvas *gfx.Canvas, width, y float32) {
 		total += cell.width
 	}
 	messageWidth := max(0, width-total-20)
-	state.interfaceLabel(canvas, state.statusMessage(message), gfx.Rect{X: 10, Y: y + 1, Width: messageWidth, Height: 21}, palette.muted, 11)
+	state.interfaceLabel(canvas, state.statusMessage(message), gfx.Rect{X: 10, Y: y + 1, Width: messageWidth, Height: statusHeight - 2}, palette.muted, 11)
 	x := width - total
 	for _, cell := range shown {
 		if cell.width > 0 {
-			state.paintStatusAction(canvas, cell.id, gfx.Rect{X: x, Y: y + 1, Width: cell.width, Height: 23}, cell.label)
+			state.paintStatusAction(canvas, cell.id, gfx.Rect{X: x, Y: y + 1, Width: cell.width, Height: statusHeight - 1}, cell.label)
 		}
 		x += cell.width
 	}
@@ -1704,7 +1998,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, width, y float32) {
 
 func (state *model) paintOpenMenu(canvas *gfx.Canvas, size gfx.Size) {
 	palette := state.palette()
-	if state.menuOpen < 0 || state.menuOpen >= len(menuCommands) {
+	if state.menuOpen < 0 || state.menuOpen >= len(menuCommands) || menuHidden(state.menuOpen) {
 		return
 	}
 	canvas.SetEscapeTarget(menuDismissID)
@@ -1734,6 +2028,9 @@ func (state *model) paintOpenMenu(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.PopLayer()
 	x := float32(8)
 	for index := 0; index < state.menuOpen; index++ {
+		if menuHidden(index) {
+			continue
+		}
 		x += canvas.TextWidth(state.preferenceText(menuLabels[index]), state.interfaceSize(11)) + 19
 	}
 	if state.menuOpen == 11 {
@@ -1814,7 +2111,7 @@ func (state *model) paintOpenMenu(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.PushOverlayClip(gfx.Rect{Width: size.Width, Height: size.Height})
 	height := float32(visible)*rowHeight + controls + 8
 	panel := gfx.Rect{X: x, Y: menuHeight, Width: width, Height: height}
-	canvas.Border(panel, 1, palette.border, palette.popup)
+	state.paintElevatedSurface(canvas, panel, 8)
 	if state.menuOpen == 0 {
 		canvas.HitWithOptions(fileMenuPanelID, panel, "File menu", gfx.HitOptions{Role: gfx.RoleMenu})
 	} else if state.menuOpen == 1 {
@@ -1863,6 +2160,7 @@ func (state *model) paintOpenMenu(canvas *gfx.Canvas, size gfx.Size) {
 	if menuHot.Scope() != menuItemScope {
 		menuHot = canvas.FocusVisible()
 	}
+	settingsOrder := [...]int{0, 14, 15, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16}
 	for row := 0; row < visible; row++ {
 		index := row
 		if state.menuOpen == 0 {
@@ -1871,12 +2169,17 @@ func (state *model) paintOpenMenu(canvas *gfx.Canvas, size gfx.Size) {
 			index += state.editMenuOffset
 		} else if state.menuOpen == 2 {
 			index += state.searchMenuOffset
+		} else if state.menuOpen == 6 && row < len(settingsOrder) {
+			index = settingsOrder[row]
 		}
 		command := commands[index]
 		item := gfx.Rect{X: rows.X, Y: rows.Y + float32(row)*rowHeight, Width: rows.Width, Height: rowHeight}
 		id := menuItemScope.At(index)
+		if row > 0 && menuDividerBefore(state.menuOpen, index) {
+			canvas.Fill(gfx.Rect{X: item.X + 8, Y: item.Y, Width: item.Width - 16, Height: 1}, palette.chromeLine)
+		}
 		if menuHot == id {
-			canvas.Fill(item, palette.hover)
+			canvas.Rounded(item, 5, palette.hover)
 		}
 		checked := state.menuSelected(command)
 		iconSize := float32(14)
@@ -1885,10 +2188,16 @@ func (state *model) paintOpenMenu(canvas *gfx.Canvas, size gfx.Size) {
 			iconSize = 11
 			iconY = item.Y + (rowHeight-iconSize)/2
 		}
+		disabled := state.menuOpen == 11 && command == "Recent Window" ||
+			command == enableLargeEditCommand && !state.canEnableOverlay(state.space.Current()) ||
+			command == postItCommand && (state.requestDecoration == nil || state.requestAlwaysOnTop == nil || state.postIt.pending)
 		if checked {
 			canvas.DrawIcon(checkIcon, gfx.Rect{X: item.X + 6, Y: iconY, Width: iconSize, Height: iconSize}, palette.accent)
+		} else if icon, ok := menuCommandIcon(command); ok {
+			canvas.DrawIcon(icon, gfx.Rect{X: item.X + 6, Y: iconY, Width: iconSize, Height: iconSize}, menuIconColor(palette, command, menuHot == id, disabled))
 		}
-		if (state.menuOpen == 7 && command != formatDocumentCommand) || command == "Recent Files" || command == "Line Operations" || command == "Insert" || command == "Convert Case" || command == "Comment/Uncomment" || command == "EOL Conversion" || command == "Show Symbol" || command == "Tab" || command == "Fold Level" || command == "Unfold Level" || command == "Sort By" || command == "Blank Operations" || command == "Copy to Clipboard" || command == "On Selection" || command == "Multi-select All" || command == "Multi-select Next" || command == "Read-Only in Notepad++" || command == "Auto-Completion" || command == "Sessions" || command == "Bookmark" || command == "Change History" || command == "Jump Up" || command == "Jump Down" || command == "Style All Occurrences of Token" || command == "Style One Token" || command == "Clear Style" || command == "Copy Styled Text" || command == "Close Multiple Documents" || command == "Open Containing Folder" || command == "Selected Text Search" || command == "Character sets" || command == "Open as Encoding..." || command == "Saved Macros" || command == pasteSpecialCommand {
+		hasSubmenu := (state.menuOpen == 7 && command != formatDocumentCommand && command != enableLargeEditCommand) || command == "Recent Files" || command == "Line Operations" || command == "Insert" || command == "Convert Case" || command == "Comment/Uncomment" || command == "EOL Conversion" || command == "Show Symbol" || command == "Tab" || command == "Fold Level" || command == "Unfold Level" || command == "Sort By" || command == "Blank Operations" || command == "Copy to Clipboard" || command == "On Selection" || command == "Multi-select All" || command == "Multi-select Next" || command == "Read-Only in Notepad++" || command == "Auto-Completion" || command == "Sessions" || command == "Bookmark" || command == "Change History" || command == "Jump Up" || command == "Jump Down" || command == "Style All Occurrences of Token" || command == "Style One Token" || command == "Clear Style" || command == "Copy Styled Text" || command == "Close Multiple Documents" || command == "Open Containing Folder" || command == "Selected Text Search" || command == "Character sets" || command == "Open as Encoding..." || command == "Saved Macros" || command == pasteSpecialCommand
+		if hasSubmenu {
 			canvas.DrawIcon(rightIcon, gfx.Rect{X: item.X + item.Width - 21, Y: iconY, Width: iconSize, Height: iconSize}, palette.muted)
 		}
 		fontSize := float32(12)
@@ -1896,15 +2205,24 @@ func (state *model) paintOpenMenu(canvas *gfx.Canvas, size gfx.Size) {
 			fontSize = 11
 		}
 		fontSize = state.interfaceSize(fontSize)
+		shortcut := ""
+		if !hasSubmenu {
+			if binding := state.shortcuts.Binding(command); !binding.Empty() {
+				shortcut = formatShortcut(binding)
+			}
+		}
+		shortcutWidth := float32(0)
+		if shortcut != "" {
+			shortcutWidth = canvas.TextWidth(shortcut, 11) + 12
+			smallLabel(canvas, shortcut, gfx.Rect{X: item.X + item.Width - shortcutWidth - 4, Y: item.Y, Width: shortcutWidth, Height: item.Height}, palette.muted, 11)
+		}
 		display := state.preferenceText(command)
-		label := canvas.FitLine(display, fontSize, gfx.WeightRegular, item.Width-30)
-		disabled := state.menuOpen == 11 && command == "Recent Window" ||
-			command == postItCommand && (state.requestDecoration == nil || state.requestAlwaysOnTop == nil || state.postIt.pending)
+		label := canvas.FitLine(display, fontSize, gfx.WeightRegular, max(20, item.Width-30-shortcutWidth))
 		color := palette.text
 		if disabled {
 			color = palette.muted
 		}
-		smallLabel(canvas, label, gfx.Rect{X: item.X + 27, Y: item.Y, Width: item.Width - 30, Height: item.Height}, color, fontSize)
+		smallLabel(canvas, label, gfx.Rect{X: item.X + 27, Y: item.Y, Width: max(20, item.Width-30-shortcutWidth), Height: item.Height}, color, fontSize)
 		canvas.HitWithOptions(id, item, display, gfx.HitOptions{Role: gfx.RoleMenuItem, Checked: checked, Hint: display, Disabled: disabled})
 		if !disabled && canvas.Clicked(id) {
 			selected = command

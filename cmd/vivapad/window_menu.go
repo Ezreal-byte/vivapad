@@ -26,26 +26,30 @@ func (state *model) paintWindowMenu(canvas *gfx.Canvas, size gfx.Size, origin fl
 	y := menuHeight
 	canvas.PushLayer(2)
 	canvas.PushOverlayClip(gfx.Rect{Width: size.Width, Height: size.Height})
-	canvas.Border(gfx.Rect{X: x, Y: y, Width: width, Height: height}, 1, palette.border, palette.popup)
+	state.paintElevatedSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: height}, 8)
 	selectedCommand, selectedIndex := "", -1
 	for index, command := range []string{"Sort By", "Windows..."} {
 		item := gfx.Rect{X: x + 4, Y: y + 4 + float32(index)*25, Width: width - 8, Height: 25}
 		id := menuItemScope.At(index)
 		if canvas.Hovered() == id || index == 0 && state.windowSortMenuOpen {
-			canvas.Fill(item, palette.hover)
+			canvas.Rounded(item, 5, palette.hover)
+		}
+		if icon, ok := menuCommandIcon(command); ok {
+			canvas.DrawIcon(icon, gfx.Rect{X: item.X + 6, Y: item.Y + 5, Width: 14, Height: 14}, menuIconColor(palette, command, canvas.Hovered() == id || index == 0 && state.windowSortMenuOpen, false))
 		}
 		if index == 0 {
 			canvas.DrawIcon(rightIcon, gfx.Rect{X: item.X + item.Width - 21, Y: item.Y + 5, Width: 16, Height: 16}, palette.muted)
 		}
-		smallLabel(canvas, command, gfx.Rect{X: item.X + 26, Y: item.Y, Width: item.Width - 48, Height: item.Height}, palette.text, 12)
-		canvas.HitWithOptions(id, item, command, gfx.HitOptions{Role: gfx.RoleMenuItem})
+		display := state.preferenceText(command)
+		smallLabel(canvas, display, gfx.Rect{X: item.X + 26, Y: item.Y, Width: item.Width - 48, Height: item.Height}, palette.text, 12)
+		canvas.HitWithOptions(id, item, command, gfx.HitOptions{Role: gfx.RoleMenuItem, Hint: display})
 		if canvas.Clicked(id) {
 			selectedCommand = command
 		}
 	}
 	heading := gfx.Rect{X: x + 4, Y: y + 54, Width: width - 8, Height: 20}
 	canvas.Fill(gfx.Rect{X: heading.X, Y: heading.Y, Width: heading.Width, Height: 1}, palette.border)
-	smallLabel(canvas, "Recent Window", gfx.Rect{X: heading.X + 9, Y: heading.Y + 1, Width: heading.Width - 18, Height: 19}, palette.muted, 10)
+	smallLabel(canvas, state.preferenceText("Recent Window"), gfx.Rect{X: heading.X + 9, Y: heading.Y + 1, Width: heading.Width - 18, Height: 19}, palette.muted, 10)
 	if controls != 0 {
 		for _, control := range []struct {
 			id    gfx.ID
@@ -77,11 +81,13 @@ func (state *model) paintWindowMenu(canvas *gfx.Canvas, size gfx.Size, origin fl
 		item := gfx.Rect{X: rows.X, Y: rows.Y + float32(row)*23, Width: rows.Width, Height: 23}
 		id := windowRecentScope.At(index)
 		if canvas.Hovered() == id {
-			canvas.Fill(item, palette.hover)
+			canvas.Rounded(item, 5, palette.hover)
 		}
 		checked := doc == current
 		if checked {
 			canvas.DrawIcon(checkIcon, gfx.Rect{X: item.X + 5, Y: item.Y + 4, Width: 14, Height: 14}, palette.accent)
+		} else {
+			canvas.DrawIcon(fileIcon, gfx.Rect{X: item.X + 5, Y: item.Y + 4, Width: 14, Height: 14}, menuIconColor(palette, "", canvas.Hovered() == id, false))
 		}
 		label := strconv.Itoa(index+1) + "  " + doc.Name
 		if doc.Dirty() {
@@ -125,20 +131,33 @@ func (state *model) paintOverflowMenu(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.PopLayer()
 	width := min(float32(180), size.Width-8)
 	x := size.Width - width - 4
-	count := len(menuLabels) - state.menuFirstHidden
+	count := 0
+	for index := state.menuFirstHidden; index < len(menuLabels); index++ {
+		if !menuHidden(index) {
+			count++
+		}
+	}
+	if count == 0 {
+		return
+	}
 	height := float32(count)*25 + 8
 	canvas.PushLayer(2)
-	canvas.Border(gfx.Rect{X: x, Y: menuHeight, Width: width, Height: height}, 1, palette.border, palette.popup)
+	state.paintElevatedSurface(canvas, gfx.Rect{X: x, Y: menuHeight, Width: width, Height: height}, 8)
+	row := 0
 	for index := state.menuFirstHidden; index < len(menuLabels); index++ {
-		label := menuLabels[index]
-		item := gfx.Rect{X: x + 4, Y: menuHeight + 4 + float32(index-state.menuFirstHidden)*25, Width: width - 8, Height: 25}
+		if menuHidden(index) {
+			continue
+		}
+		label := state.preferenceText(menuLabels[index])
+		item := gfx.Rect{X: x + 4, Y: menuHeight + 4 + float32(row)*25, Width: width - 8, Height: 25}
+		row++
 		id := hiddenMenuScope.At(index)
 		enabled := index < len(menuCommands) && len(menuCommands[index]) > 0 && menuCommands[index][0] != ""
 		color := palette.text
 		if !enabled {
 			color = palette.muted
 		} else if canvas.Hovered() == id {
-			canvas.Fill(item, palette.hover)
+			canvas.Rounded(item, 5, palette.hover)
 		}
 		smallLabel(canvas, label, gfx.Rect{X: item.X + 9, Y: item.Y, Width: item.Width - 18, Height: item.Height}, color, 11)
 		canvas.HitWithOptions(id, item, label, gfx.HitOptions{Role: gfx.RoleMenuItem, Disabled: !enabled})
@@ -163,18 +182,19 @@ func (state *model) paintWindowSortMenu(canvas *gfx.Canvas, size gfx.Size, paren
 	y := min(menuHeight+4, size.Height-statusHeight-height-4)
 	canvas.PushLayer(3)
 	panel := gfx.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.Border(panel, 1, palette.border, palette.popup)
+	state.paintElevatedSurface(canvas, panel, 8)
 	canvas.HitWithOptions(windowSortPanelID, panel, "Sort windows", gfx.HitOptions{Role: gfx.RoleMenu})
 	selected := -1
 	for index, command := range windowSortCommands {
 		item := gfx.Rect{X: x + 4, Y: y + 4 + float32(index)*24, Width: width - 8, Height: 24}
 		id := windowSortScope.At(index)
 		if canvas.Hovered() == id {
-			canvas.Fill(item, palette.hover)
+			canvas.Rounded(item, 5, palette.hover)
 		}
-		label := canvas.FitLine(command.label, 11, gfx.WeightRegular, item.Width-18)
+		display := state.preferenceText(command.label)
+		label := canvas.FitLine(display, 11, gfx.WeightRegular, item.Width-18)
 		smallLabel(canvas, label, gfx.Rect{X: item.X + 9, Y: item.Y, Width: item.Width - 18, Height: item.Height}, palette.text, 11)
-		canvas.HitWithOptions(id, item, command.label, gfx.HitOptions{Role: gfx.RoleMenuItem})
+		canvas.HitWithOptions(id, item, command.label, gfx.HitOptions{Role: gfx.RoleMenuItem, Hint: display})
 		if canvas.Clicked(id) {
 			selected = index
 		}

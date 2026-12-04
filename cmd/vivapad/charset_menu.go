@@ -28,7 +28,7 @@ func (state *model) paintCharsetMenu(canvas *gfx.Canvas, size gfx.Size, parentRi
 	y := max(menuHeight, min(menuHeight+4, size.Height-statusHeight-height-4))
 	canvas.PushLayer(3)
 	panel := gfx.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.Border(panel, 1, palette.border, palette.popup)
+	state.paintElevatedSurface(canvas, panel, 8)
 	canvas.HitWithOptions(charsetPanelID, panel, "Character sets", gfx.HitOptions{Role: gfx.RoleMenu})
 	if scrolling {
 		for _, control := range []struct {
@@ -43,7 +43,7 @@ func (state *model) paintCharsetMenu(canvas *gfx.Canvas, size gfx.Size, parentRi
 		} {
 			bounds := gfx.Rect{X: x + 4, Y: control.y, Width: width - 8, Height: 22}
 			if canvas.Hovered() == control.id {
-				canvas.Fill(bounds, palette.hover)
+				canvas.Rounded(bounds, 5, palette.hover)
 			}
 			canvas.DrawIcon(control.icon, gfx.Rect{X: bounds.X + bounds.Width/2 - 8, Y: bounds.Y + 3, Width: 16, Height: 16}, palette.muted)
 			canvas.HitWithOptions(control.id, bounds, control.label, gfx.HitOptions{Role: gfx.RoleMenuItem})
@@ -59,7 +59,7 @@ func (state *model) paintCharsetMenu(canvas *gfx.Canvas, size gfx.Size, parentRi
 		item := gfx.Rect{X: x + 4, Y: y + 4 + controls/2 + float32(row)*rowHeight, Width: width - 8, Height: rowHeight}
 		id := charsetScope.At(index)
 		if canvas.Hovered() == id {
-			canvas.Fill(item, palette.hover)
+			canvas.Rounded(item, 5, palette.hover)
 		}
 		checked := state.menuOpen == 4 && state.space.Current().Encoding() == spec.Encoding
 		if checked {

@@ -206,17 +206,49 @@ func (view *compareView) hunkOffset(side int) int {
 	return view.offset(side, start)
 }
 
+func inlineDiffSpan(lineText, peerText string) (int, int, bool) {
+	lineTrimmed := strings.TrimRight(lineText, "\r\n")
+	peerTrimmed := strings.TrimRight(peerText, "\r\n")
+	if lineTrimmed == peerTrimmed {
+		return 0, 0, false
+	}
+	prefix := 0
+	limit := min(len(lineTrimmed), len(peerTrimmed))
+	for prefix < limit && lineTrimmed[prefix] == peerTrimmed[prefix] {
+		prefix++
+	}
+	// Back off if we split a UTF-8 multi-byte rune.
+	for prefix > 0 && prefix < len(lineTrimmed) && lineTrimmed[prefix]&0xC0 == 0x80 {
+		prefix--
+	}
+	suffix := 0
+	for suffix < len(lineTrimmed)-prefix && suffix < len(peerTrimmed)-prefix &&
+		lineTrimmed[len(lineTrimmed)-1-suffix] == peerTrimmed[len(peerTrimmed)-1-suffix] {
+		suffix++
+	}
+	end := len(lineTrimmed) - suffix
+	for end < len(lineTrimmed) && lineTrimmed[end]&0xC0 == 0x80 {
+		end++
+	}
+	if end <= prefix {
+		return 0, 0, false
+	}
+	return prefix, end, true
+}
+
 func (view *compareView) style(palette *themePalette) {
 	if view.palette == palette {
 		return
 	}
 	view.palette = palette
 	for side := range view.values {
-		layers := make([]components.CodeEditorMarkLayer, len(palette.diff))
+		layers := make([]components.CodeEditorMarkLayer, len(palette.diff)+1)
 		for index, color := range palette.diff {
 			layers[index].Color = color
-			layers[index].Color.Alpha = 0.22
+			layers[index].Color.Alpha = 0.14
 		}
+		layers[len(palette.diff)].Color = palette.diff[2]
+		layers[len(palette.diff)].Color.Alpha = 0.36
 		bars := view.bars[side][:0]
 		for _, hunk := range view.result.Hunks {
 			start, end := hunk.Range(side)
@@ -226,14 +258,22 @@ func (view *compareView) style(palette *themePalette) {
 				if view.saved && view.savedPane == 1 {
 					kind = 1 - side
 				}
+				peerLine := -1
 				if line-start < peerEnd-peerStart {
 					kind = 2
+					peerLine = peerStart + (line - start)
 				}
 				color := palette.diff[kind]
 				bars = append(bars, components.CodeEditorGutterBar{Line: line, Fill: color, Stroke: color})
 				from, to := view.offset(side, line), view.offset(side, line+1)
 				if from < to {
 					layers[kind].Spans = append(layers[kind].Spans, text.Span{Start: from, End: to})
+					if peerLine >= 0 {
+						pFrom, pTo := view.offset(1-side, peerLine), view.offset(1-side, peerLine+1)
+						if spanStart, spanEnd, ok := inlineDiffSpan(view.values[side][from:to], view.values[1-side][pFrom:pTo]); ok {
+							layers[len(palette.diff)].Spans = append(layers[len(palette.diff)].Spans, text.Span{Start: from + spanStart, End: from + spanEnd})
+						}
+					}
 				}
 			}
 		}
@@ -260,10 +300,70 @@ func (view *compareView) decorate(snapshot *components.CodeEditorSnapshot, side 
 func (state *model) paintComparison(canvas *gfx.Canvas, bounds gfx.Rect, view *compareView) {
 	palette := state.palette()
 	view.style(palette)
+	const barHeight = float32(32)
+	bar := gfx.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: barHeight}
+	canvas.Fill(bar, palette.tabs)
+	canvas.Fill(gfx.Rect{X: bar.X, Y: bar.Y + bar.Height - 1, Width: bar.Width, Height: 1}, palette.chromeLine)
+	count := len(view.result.Hunks)
+	badgeText := state.tr("Identical", "完全一致")
+	if count > 0 {
+		if view.current >= 0 {
+			badgeText = fmt.Sprintf(state.tr("Diff %d / %d", "差异 %d / %d"), view.current+1, count)
+		} else {
+			badgeText = fmt.Sprintf(state.tr("%d diffs", "%d 处差异"), count)
+		}
+	}
+	rightX := bar.X + bar.Width - 10
+	closeBtn := gfx.Rect{X: rightX - 72, Y: bar.Y + 4, Width: 72, Height: 24}
+	nextBtn := gfx.Rect{X: closeBtn.X - 64, Y: bar.Y + 4, Width: 58, Height: 24}
+	prevBtn := gfx.Rect{X: nextBtn.X - 64, Y: bar.Y + 4, Width: 58, Height: 24}
+	badgeW := canvas.TextWidth(badgeText, 11) + 16
+	badgeRect := gfx.Rect{X: prevBtn.X - badgeW - 8, Y: bar.Y + 5, Width: badgeW, Height: 22}
+	diffAction := func(id gfx.ID, rect gfx.Rect, label string, disabled bool) bool {
+		bg, fg := palette.toolbar, palette.text
+		if disabled {
+			fg = palette.muted
+		} else if canvas.Hovered() == id {
+			bg = palette.hover
+		}
+		canvas.RoundedBorder(rect, 5, 1, palette.border, bg)
+		canvas.LabelCenter(canvas.FitLine(label, 11, gfx.WeightRegular, rect.Width-6), rect, gfx.TextStyle{Size: 11, Color: fg})
+		canvas.HitWithOptions(id, rect, label, gfx.HitOptions{Role: gfx.RoleButton, Disabled: disabled})
+		return !disabled && canvas.Clicked(id)
+	}
+	if badgeRect.X > bar.X+80 {
+		canvas.RoundedBorder(badgeRect, 4, 1, palette.chromeLine, palette.popup)
+		canvas.LabelCenter(badgeText, badgeRect, gfx.TextStyle{Size: 11, Color: palette.accent})
+	}
+	if diffAction(comparePrevID, prevBtn, state.tr("↑ Prev", "↑ 上一处"), count == 0) {
+		state.command(previousDiffCommand)
+	}
+	if diffAction(compareNextID, nextBtn, state.tr("↓ Next", "↓ 下一处"), count == 0) {
+		state.command(nextDiffCommand)
+	}
+	if diffAction(compareCloseID, closeBtn, state.tr("Exit ×", "退出 ×"), false) {
+		state.command(clearCompareCommand)
+		return
+	}
+	leftLabel := ""
+	if view.docs[0] != nil {
+		leftLabel = view.docs[0].Name
+	} else if view.docs[1] != nil {
+		leftLabel = view.docs[1].Name + " (Saved)"
+	}
+	rightLabel := ""
+	if view.docs[1] != nil {
+		rightLabel = view.docs[1].Name
+	} else if view.docs[0] != nil {
+		rightLabel = view.docs[0].Name + " (Saved)"
+	}
+	title := canvas.FitLine(leftLabel+"  ⇄  "+rightLabel, 11, gfx.WeightSemibold, max(40, badgeRect.X-bar.X-18))
+	canvas.Label(title, gfx.Rect{X: bar.X + 10, Y: bar.Y, Width: max(40, badgeRect.X-bar.X-18), Height: bar.Height}, gfx.TextStyle{Size: 11, Weight: gfx.WeightSemibold, Color: palette.text})
+	bounds.Y, bounds.Height = bounds.Y+barHeight, max(40, bounds.Height-barHeight)
 	position := state.splitPosition(bounds.Width)
 	divider := gfx.Rect{X: bounds.X + position, Y: bounds.Y, Width: 8, Height: bounds.Height}
 	canvas.Fill(divider, palette.tabs)
-	canvas.Fill(gfx.Rect{X: divider.X + 3, Y: divider.Y, Width: 1, Height: divider.Height}, palette.border)
+	canvas.Fill(gfx.Rect{X: divider.X + 3, Y: divider.Y, Width: 1, Height: divider.Height}, palette.chromeLine)
 	if state.splitEnabled && !view.saved {
 		canvas.HitWithOptions(splitterID, divider, "Resize editor views", gfx.HitOptions{Role: gfx.RoleSlider, Cursor: gfx.PointerCursorResizeHorizontal})
 	}

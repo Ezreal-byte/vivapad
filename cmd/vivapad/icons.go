@@ -71,4 +71,18 @@ var (
 		gfx.MoveTo(6, 3), gfx.LineTo(14, 3), gfx.LineTo(19, 8), gfx.LineTo(19, 21), gfx.LineTo(6, 21), gfx.ClosePath(),
 		gfx.MoveTo(14, 3), gfx.LineTo(14, 8), gfx.LineTo(19, 8),
 	}}
+	sidebarIcon = gfx.Icon{ViewBox: 24, Stroke: 2, Cap: gfx.CapRound, Join: gfx.JoinRound, Commands: []gfx.PathCommand{
+		gfx.MoveTo(3, 5), gfx.LineTo(21, 5), gfx.LineTo(21, 19), gfx.LineTo(3, 19), gfx.ClosePath(),
+		gfx.MoveTo(9, 5), gfx.LineTo(9, 19),
+	}}
+	splitIcon = gfx.Icon{ViewBox: 24, Stroke: 2, Cap: gfx.CapRound, Join: gfx.JoinRound, Commands: []gfx.PathCommand{
+		gfx.MoveTo(3, 5), gfx.LineTo(21, 5), gfx.LineTo(21, 19), gfx.LineTo(3, 19), gfx.ClosePath(),
+		gfx.MoveTo(12, 5), gfx.LineTo(12, 19),
+	}}
+	wrapIcon = gfx.Icon{ViewBox: 24, Stroke: 2, Cap: gfx.CapRound, Join: gfx.JoinRound, Commands: []gfx.PathCommand{
+		gfx.MoveTo(3, 6), gfx.LineTo(21, 6),
+		gfx.MoveTo(3, 12), gfx.LineTo(18, 12), gfx.CubicTo(21, 12, 21, 18, 17, 18), gfx.LineTo(13, 18),
+		gfx.MoveTo(15, 16), gfx.LineTo(13, 18), gfx.LineTo(15, 20),
+		gfx.MoveTo(3, 18), gfx.LineTo(9, 18),
+	}}
 )

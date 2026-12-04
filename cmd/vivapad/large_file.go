@@ -15,6 +15,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"vivapad/internal/document"
 	"vivapad/internal/largefile"
+	"vivapad/internal/syntax"
 )
 
 type largeView struct {
@@ -352,6 +353,7 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 	})
 	state.paintLargePreedit(canvas, view)
 	if numberWidth > 0 {
+		caretLine, _, _ := view.position()
 		gutter := gfx.Rect{X: bounds.X, Y: bounds.Y, Width: numberWidth, Height: bounds.Height}
 		canvas.Fill(gutter, palette.gutter)
 		canvas.Clip(gfx.Rect{X: gutter.X, Y: gutter.Y + 8, Width: gutter.Width, Height: max(0, gutter.Height-28)})
@@ -364,7 +366,11 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 			if line.Clipped {
 				label += "*"
 			}
-			smallLabel(canvas, label, gfx.Rect{X: gutter.X + pad, Y: y, Width: numberWidth - pad, Height: view.rowHeight}, palette.muted, font-1)
+			color, weight := palette.muted, gfx.WeightRegular
+			if line.Number == caretLine {
+				color, weight = palette.editorForeground, gfx.WeightSemibold
+			}
+			canvas.Label(label, gfx.Rect{X: gutter.X + pad, Y: y, Width: numberWidth - pad, Height: view.rowHeight}, gfx.TextStyle{Size: font - 1, Color: color, Weight: weight})
 		}
 		canvas.Unclip()
 	}
@@ -375,6 +381,26 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 	canvas.Fill(view.bar, palette.gutter)
 	canvas.Rounded(view.thumb, 3, palette.muted)
 	canvas.HitWithOptions(barID, view.bar, "Large file scrollbar", gfx.HitOptions{Role: gfx.RoleSlider, SkipFocus: true})
+	if state.monitors[doc] != nil && state.monitorPaused[doc] && body.Width >= 220 && body.Height >= 80 {
+		pillText := state.tr("↓ Resume Follow", "↓ 恢复跟随最新日志")
+		pillW := min(body.Width-24, canvas.TextWidth(pillText, 11)+24)
+		pill := gfx.Rect{X: body.X + body.Width - pillW - 14, Y: body.Y + body.Height - 40, Width: pillW, Height: 28}
+		canvas.Rounded(gfx.Rect{X: pill.X, Y: pill.Y + 2, Width: pill.Width, Height: pill.Height + 1}, 14, gfx.RGBA(0, 0, 0, 0.16))
+		bg := palette.accent
+		if canvas.Hovered() == largeFollowResumeID {
+			bg = palette.pin
+		}
+		fg := palette.activeTab
+		if state.renderTheme != syntax.ClassicLight {
+			fg = palette.editorBackground
+		}
+		canvas.Rounded(pill, 14, bg)
+		canvas.LabelCenter(pillText, pill, gfx.TextStyle{Size: 11, Weight: gfx.WeightSemibold, Color: fg})
+		if hitButton(canvas, largeFollowResumeID, pill, pillText) {
+			delete(state.monitorPaused, doc)
+			state.followLargeTail(doc)
+		}
+	}
 }
 
 func (state *model) largePointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
@@ -429,7 +455,10 @@ func (state *model) largePointer(event gfx.PointerEvent) (gfx.EventResult, bool)
 		case 2:
 			travel := max(1, view.bar.Height-view.thumb.Height)
 			fraction := float64(min(1, max(0, (event.Y-view.grab-view.bar.Y)/travel)))
-			view.move(1 + int(math.Round(fraction*float64(view.bottom(doc.LineCount())-1))))
+			last := view.bottom(doc.LineCount())
+			top := 1 + int(math.Round(fraction*float64(last-1)))
+			view.move(top)
+			state.syncLargeMonitorPause(doc, top, last)
 		}
 		if event.Kind == gfx.PointerUp {
 			state.largeDrag, state.largeDragDoc = 0, nil
@@ -456,10 +485,12 @@ func (state *model) scrollLarge(pane int, doc *document.Document, event gfx.Scro
 	}
 	step := event.StepY(max(1, view.rowHeight))
 	if step != 0 {
+		last := view.bottom(doc.LineCount())
 		position := float64(view.top-1) + float64(view.fraction+step)/float64(max(1, view.rowHeight))
-		position = min(float64(view.bottom(doc.LineCount())-1), max(0, position))
+		position = min(float64(last-1), max(0, position))
 		if top := int(position) + 1; top != view.top {
 			view.move(top)
+			state.syncLargeMonitorPause(doc, top, last)
 		}
 		view.fraction = float32(position-float64(view.top-1)) * view.rowHeight
 	}
@@ -467,6 +498,20 @@ func (state *model) scrollLarge(pane int, doc *document.Document, event gfx.Scro
 	code.ScrollBy(direction, 0)
 	state.advanceLargeSegment(doc, pane, direction)
 	return gfx.EventResult{Handled: true, Repaint: true}
+}
+
+func (state *model) syncLargeMonitorPause(doc *document.Document, top, lastTop int) {
+	if state.monitors[doc] == nil {
+		return
+	}
+	if state.monitorPaused == nil {
+		state.monitorPaused = make(map[*document.Document]bool)
+	}
+	if top < lastTop {
+		state.monitorPaused[doc] = true
+	} else {
+		delete(state.monitorPaused, doc)
+	}
 }
 
 func (state *model) advanceLargeSegment(doc *document.Document, pane int, direction float32) bool {

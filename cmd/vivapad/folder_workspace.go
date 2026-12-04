@@ -22,6 +22,9 @@ func (state *model) folderPanelWidth(width float32) float32 {
 	if state.leftDockCount() == 0 {
 		return 0
 	}
+	if state.leftDockCustomWidth > 0 {
+		return max(0, min(max(150, state.leftDockCustomWidth), width-180, 420))
+	}
 	return max(0, min(250, max(140, width*0.27), width-180))
 }
 
