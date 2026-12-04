@@ -78,6 +78,17 @@ func (state *model) activeResultPaneHeight(windowHeight float32) float32 {
 	return min(max(110, state.resultCustomHeight), max(120, windowHeight*0.65))
 }
 
+func (state *model) usesNativeMenuBar() bool {
+	return state != nil && state.nativeMenuBar
+}
+
+func (state *model) menuBarHeight() float32 {
+	if state.usesNativeMenuBar() {
+		return 0
+	}
+	return menuHeight
+}
+
 func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 	palette := state.palette()
 	state.consumeSystemDocuments()
@@ -89,7 +100,9 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.Fill(window, palette.editorBackground)
 	postIt := state.postIt.active
 	if !state.fullscreen && !postIt {
-		state.paintMenuBar(canvas, size.Width)
+		if !state.usesNativeMenuBar() {
+			state.paintMenuBar(canvas, size.Width)
+		}
 		state.paintToolbar(canvas, size.Width)
 	}
 	if !state.distractionFree && !postIt {
@@ -157,7 +170,7 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 	}
 	panelWidth := state.folderPanelWidth(size.Width)
 	mapWidth := state.documentMapWidth(size.Width)
-	top := menuHeight + toolbarHeight + tabHeight
+	top := state.menuBarHeight() + toolbarHeight + tabHeight
 	if state.fullscreen || postIt {
 		top = tabHeight
 	}
@@ -228,11 +241,15 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 		state.paintStatus(canvas, size.Width, size.Height-statusHeight)
 	}
 	state.paintStatusPopup(canvas, size)
-	if !state.fullscreen && !postIt {
-		state.paintOpenMenu(canvas, size)
-	}
-	if !postIt && state.menuOverflowOpen {
-		state.paintOverflowMenu(canvas, size)
+	if state.usesNativeMenuBar() {
+		state.menuOpen, state.menuOverflowOpen = -1, false
+	} else {
+		if !state.fullscreen && !postIt {
+			state.paintOpenMenu(canvas, size)
+		}
+		if !postIt && state.menuOverflowOpen {
+			state.paintOverflowMenu(canvas, size)
+		}
 	}
 	if state.provisional.doc == nil || state.wordCompletion == nil || state.wordCompletion.doc != state.provisional.doc {
 		state.paintWordCompletionPopup(canvas, size)
@@ -386,6 +403,10 @@ func (state *model) closeAllMenuSubmenus() {
 }
 
 func (state *model) selectTopMenu(index int) {
+	if state.usesNativeMenuBar() {
+		state.menuOpen, state.menuOverflowOpen = -1, false
+		return
+	}
 	state.closeAllMenuSubmenus()
 	state.menuOverflowOpen = false
 	state.menuOpen = index
@@ -531,7 +552,7 @@ func (palette *themePalette) toolbarTint(enabled bool) gfx.Color {
 
 func (state *model) paintToolbar(canvas *gfx.Canvas, width float32) {
 	palette := state.palette()
-	y := menuHeight
+	y := state.menuBarHeight()
 	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: toolbarHeight}, palette.toolbarBar)
 	canvas.Fill(gfx.Rect{Y: y + toolbarHeight - 1, Width: width, Height: 1}, palette.chromeLine)
 	const edge, buttonWidth, stride = 10, 26, 30
@@ -710,7 +731,7 @@ func (state *model) paintTabs(canvas *gfx.Canvas, width float32) {
 		state.paintSplitTabs(canvas, width-origin, origin)
 		return
 	}
-	y := menuHeight + toolbarHeight
+	y := state.menuBarHeight() + toolbarHeight
 	if state.fullscreen {
 		y = 0
 	}

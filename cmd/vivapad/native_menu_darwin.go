@@ -3,6 +3,8 @@
 package main
 
 import (
+	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/vivaui/viva/app"
@@ -41,13 +43,14 @@ func (state *model) syncNativeMenuBar() {
 	if state == nil || state.application == nil {
 		return
 	}
+	doc := state.space.Current()
 	chord := func(id string) keymap.Chord {
 		if state.shortcuts == nil {
 			return keymap.Chord{}
 		}
 		return toKeymapChord(state.shortcuts.Binding(id))
 	}
-	action := func(cmd string, label string, checked bool) app.MenuBarItem {
+	action := func(cmd, label string, checked bool) app.MenuBarItem {
 		return app.MenuBarItem{
 			Title:    label,
 			Checked:  checked,
@@ -59,114 +62,310 @@ func (state *model) syncNativeMenuBar() {
 			},
 		}
 	}
-	prefItem := func(cmd string, checked bool) app.MenuBarItem {
-		return action(cmd, state.preferenceText(cmd), checked)
+	prefItem := func(cmd string) app.MenuBarItem {
+		return action(cmd, state.preferenceText(cmd), state.menuSelected(cmd))
+	}
+	prefDisabled := func(cmd string, disabled bool) app.MenuBarItem {
+		item := prefItem(cmd)
+		item.Disabled = disabled
+		return item
+	}
+	sub := func(title string, items []app.MenuBarItem) app.MenuBarItem {
+		return app.MenuBarItem{Title: title, Submenu: items}
+	}
+	listSub := func(parent string, cmds []string) app.MenuBarItem {
+		items := make([]app.MenuBarItem, 0, len(cmds))
+		for _, cmd := range cmds {
+			items = append(items, prefItem(cmd))
+		}
+		return sub(state.preferenceText(parent), items)
 	}
 	sep := func() app.MenuBarItem { return app.MenuBarItem{Separator: true} }
+
+	// Recent Files submenu
+	recentItems := make([]app.MenuBarItem, 0, len(state.recentEntries)+4)
+	for index, entry := range state.recentEntries {
+		idx := index
+		label := filepath.Base(entry.Path)
+		if label == "" || label == "." {
+			label = entry.Path
+		}
+		recentItems = append(recentItems, app.MenuBarItem{
+			Title: label,
+			OnSelect: func() gfx.EventResult {
+				state.openRecent(idx)
+				state.invalidator.Invalidate()
+				return gfx.EventResult{Handled: true, Repaint: true}
+			},
+		})
+	}
+	if len(state.recentEntries) == 0 {
+		recentItems = append(recentItems, app.MenuBarItem{
+			Title:    state.tr("No recent files", "暂无最近文件"),
+			Disabled: true,
+		})
+	}
+	if len(state.closedHistory) > 0 {
+		recentItems = append(recentItems, sep(), app.MenuBarItem{
+			Title: state.tr("Restore Recent Closed File", "恢复最近关闭的文件"),
+			OnSelect: func() gfx.EventResult {
+				state.restoreClosed()
+				state.invalidator.Invalidate()
+				return gfx.EventResult{Handled: true, Repaint: true}
+			},
+		})
+	}
+	if len(state.recentEntries) > 0 || len(state.closedHistory) > 0 {
+		recentItems = append(recentItems, sep(), app.MenuBarItem{
+			Title: state.tr("Clear Recent Files", "清空最近打开列表"),
+			OnSelect: func() gfx.EventResult {
+				state.clearRecent()
+				state.invalidator.Invalidate()
+				return gfx.EventResult{Handled: true, Repaint: true}
+			},
+		})
+	}
+
+	// Fold Level submenu
+	foldItems := []app.MenuBarItem{
+		prefItem("Fold All"),
+		prefItem("Unfold All"),
+		prefItem("Fold Current Level"),
+		prefItem("Unfold Current Level"),
+		sep(),
+	}
+	for level := 1; level <= 4; level++ {
+		foldItems = append(foldItems, prefItem("Fold Level "+strconv.Itoa(level)))
+	}
+	foldItems = append(foldItems, sep())
+	for level := 1; level <= 4; level++ {
+		foldItems = append(foldItems, prefItem("Unfold Level "+strconv.Itoa(level)))
+	}
+
+	// Theme submenu
+	themeItems := make([]app.MenuBarItem, 0, len(themeOptions))
+	for _, option := range themeOptions {
+		themeItems = append(themeItems, action(option.command(), state.preferenceText(option.label), state.themeChoice.Normalized() == option.choice))
+	}
+
+	// Language submenu
+	langs := state.availableLanguageCommands()
+	langItems := make([]app.MenuBarItem, 0, len(langs)+2)
+	langItems = append(langItems, prefItem(udlManagerCommand), sep())
+	for _, lang := range langs {
+		langItems = append(langItems, action(lang.Label, state.preferenceText(lang.Label), state.menuSelected(lang.Label)))
+	}
+
+	// Macros submenu
+	macroItems := []app.MenuBarItem{
+		prefItem("Record Macro"),
+		prefItem("Stop Recording"),
+		prefItem("Playback Macro"),
+		prefItem("Playback 5 Times"),
+		sep(),
+		prefItem("Save Current Recorded Macro..."),
+		prefItem("Run a Macro Multiple Times..."),
+		prefItem("Clear Macro"),
+	}
 
 	menus := []app.Menu{
 		{
 			Title: state.preferenceText("File"),
 			Items: []app.MenuBarItem{
-				prefItem("New", false),
-				prefItem("Open...", false),
-				prefItem("Open Folder as Workspace...", false),
+				prefItem("New"),
+				prefItem("Open..."),
+				prefItem("Open Folder as Workspace..."),
+				sub(state.preferenceText(recentFilesCommand), recentItems),
 				sep(),
-				prefItem("Save", false),
-				prefItem("Save As...", false),
-				prefItem("Save All", false),
+				prefItem("Save"),
+				prefItem("Save As..."),
+				prefItem("Save a Copy As..."),
+				prefItem("Save All"),
 				sep(),
-				prefItem("Reload from Disk", false),
-				prefItem("Close", false),
-				prefItem("Close Other Tabs", false),
-				prefItem("Close All", false),
+				prefItem("Reload from Disk"),
+				prefItem("Rename..."),
+				prefItem("Move to Recycle Bin"),
+				sep(),
+				prefItem("Close"),
+				prefItem("Close Other Tabs"),
+				prefItem("Close All"),
+				sep(),
+				action("Explorer", state.preferenceText("Open Containing Folder"), false),
+				prefItem("Open in Default Viewer"),
+				prefItem(newWindowCommand),
+				sep(),
+				prefItem("Print..."),
+				prefItem("Print Now"),
+				sep(),
+				prefItem("Exit"),
 			},
 		},
 		{
 			Title: state.preferenceText("Edit"),
 			Items: []app.MenuBarItem{
-				prefItem("Undo", false),
-				prefItem("Redo", false),
+				prefItem("Undo"),
+				prefItem("Redo"),
 				sep(),
-				prefItem("Cut", false),
-				prefItem("Copy", false),
-				prefItem("Paste", false),
-				prefItem("Select All", false),
+				prefItem("Cut"),
+				prefItem("Copy"),
+				prefItem("Paste"),
+				prefItem("Delete"),
+				prefItem("Select All"),
 				sep(),
-				prefItem("Duplicate Line", false),
-				prefItem("Delete Line", false),
-				prefItem("Indent Lines", false),
-				prefItem("Unindent Lines", false),
+				prefItem("Duplicate Line"),
+				prefItem("Delete Line"),
+				prefItem("Indent Lines"),
+				prefItem("Unindent Lines"),
+				sep(),
+				listSub("Line Operations", lineCommands[:]),
+				listSub("Convert Case", caseCommands[:]),
+				listSub("Blank Operations", blankCommands[:]),
+				listSub("Comment/Uncomment", commentCommands[:]),
+				listSub("EOL Conversion", eolCommands[:]),
+				sub(state.tr("Multi-Select", "多光标选择"), []app.MenuBarItem{
+					prefItem("Multi-select All"),
+					prefItem("Multi-select Next"),
+					prefItem("Skip Current Multi-Select"),
+					prefItem("Undo Latest Multi-Select"),
+				}),
+				sep(),
+				prefItem("Column Editor..."),
+				action("Read-Only on Current Document", state.preferenceText("Read-Only in Notepad++"), state.isReadOnly(doc)),
 			},
 		},
 		{
 			Title: state.preferenceText("Search"),
 			Items: []app.MenuBarItem{
-				prefItem("Find...", false),
-				prefItem("Replace...", false),
-				prefItem("Find in Files...", false),
-				prefItem(filterLinesCommand, false),
+				prefItem("Find..."),
+				prefItem("Replace..."),
+				prefItem("Find in Files..."),
+				prefItem("Replace in Files..."),
+				prefItem(filterLinesCommand),
 				sep(),
-				prefItem("Find Next", false),
-				prefItem("Find Previous", false),
-				prefItem("Go to Line...", false),
+				prefItem("Find Next"),
+				prefItem("Find Previous"),
+				prefItem("Incremental Search"),
 				sep(),
-				prefItem(shortcuts.CommandPalette, false),
-				prefItem(shortcuts.QuickSwitcher, false),
+				prefItem("Go to Line..."),
+				prefItem("Go to Matching Brace"),
+				prefItem("Select All In-between {} [] or ()"),
+				sep(),
+				prefItem("Mark..."),
+				prefItem("Clear Marks"),
+				listSub("Bookmark", bookmarkCommands[:]),
+				sep(),
+				prefItem(shortcuts.CommandPalette),
+				prefItem(shortcuts.QuickSwitcher),
 			},
 		},
 		{
 			Title: state.preferenceText("View"),
 			Items: []app.MenuBarItem{
-				prefItem("Split View", state.splitEnabled),
-				prefItem("Word Wrap", state.wrap),
-				prefItem("Show Line Numbers", state.showLineNumbers),
+				prefItem("Split View"),
+				prefItem("Move to Other View"),
+				prefItem("Clone to Other View"),
+				prefItem("Focus on Another View"),
 				sep(),
-				prefItem("Folder as Workspace", state.folderVisible),
-				prefItem("Document List", state.documentListVisible),
-				prefItem("Function List", state.functionListVisible),
-				prefItem(outlinePanelCommand, state.outlineVisible),
-				prefItem("Document Map", state.documentMapVisible),
-				prefItem(markdownPreviewCommand, state.markdownPreviewOpen),
+				prefItem("Word Wrap"),
+				prefItem("Show Line Numbers"),
+				listSub("Show Symbol", symbolCommands[:]),
+				sub(state.tr("Fold", "代码折叠"), foldItems),
 				sep(),
-				prefItem("Zoom In", false),
-				prefItem("Zoom Out", false),
-				prefItem("Restore Default Zoom", false),
+				prefItem("Folder as Workspace"),
+				prefItem("Document List"),
+				prefItem("Function List"),
+				prefItem(outlinePanelCommand),
+				prefItem("Document Map"),
+				prefItem(markdownPreviewCommand),
+				prefItem(projectPanelCommand),
+				sep(),
+				prefItem("Synchronize Vertical Scrolling"),
+				prefItem("Synchronize Horizontal Scrolling"),
+				prefItem("Synchronize Zoom Across Views"),
+				sep(),
+				sub(state.preferenceText(themeMenuCommand), themeItems),
+				prefItem("Always on Top"),
+				prefItem(distractionFreeCommand),
+				prefItem("Toggle Full Screen Mode"),
+				prefItem(postItCommand),
+				sep(),
+				prefItem("Zoom In"),
+				prefItem("Zoom Out"),
+				prefItem("Restore Default Zoom"),
+				sep(),
+				prefItem("Summary..."),
+			},
+		},
+		{
+			Title: state.preferenceText("Encoding"),
+			Items: []app.MenuBarItem{
+				prefItem("UTF-8"),
+				prefItem("UTF-8 BOM"),
+				prefItem("UTF-16 LE"),
+				prefItem("UTF-16 BE"),
+				prefItem("GB18030"),
+				prefItem("Windows-1252"),
+				sep(),
+				prefItem(hexViewCommand),
+				prefItem(batchConvertCommand),
+			},
+		},
+		{
+			Title: state.preferenceText("Language"),
+			Items: langItems,
+		},
+		{
+			Title: state.preferenceText("Settings"),
+			Items: []app.MenuBarItem{
+				prefItem("Preferences..."),
+				prefItem(shortcutMapperCommand),
+				prefItem(styleConfiguratorCommand),
+				prefItem(udlManagerCommand),
+				prefItem(nppImportCommand),
+				sep(),
+				prefItem("Auto Indent"),
+				prefItem("Pair Brackets"),
+				listSub(state.tr("Tab Width", "制表符宽度"), []string{"Tab Width: 2", "Tab Width: 4", "Tab Width: 8"}),
+				listSub(state.tr("Indent Mode", "缩进模式"), []string{"Indent: Language Default", "Indent: Tabs", "Indent: Spaces"}),
 			},
 		},
 		{
 			Title: state.preferenceText("Tools"),
 			Items: []app.MenuBarItem{
-				prefItem(formatDocumentCommand, false),
-				prefItem("Align CSV Columns", false),
-				prefItem("Deduplicate CSV Rows", false),
+				prefItem(formatDocumentCommand),
+				listSub(structuredToolsMenu, productivityCommands(structuredToolsMenu)),
+				listSub(encodingToolsMenu, productivityCommands(encodingToolsMenu)),
+				listSub(compareMenu, productivityCommands(compareMenu)),
+				listSub(state.tr("Hash", "哈希计算"), []string{"MD5", "SHA-1", "SHA-256", "SHA-512"}),
 				sep(),
-				prefItem(compareSplitCommand, false),
-				prefItem(compareSavedCommand, false),
-				prefItem(compareClipboardCommand, false),
-				prefItem(clearCompareCommand, false),
-				sep(),
-				prefItem(extensionsCommand, false),
-				prefItem(enableLargeEditCommand, false),
+				prefItem(extractRegexMatchesCommand),
+				prefItem(extensionsCommand),
+				prefDisabled(enableLargeEditCommand, !state.canEnableOverlay(doc)),
 			},
 		},
 		{
-			Title: state.preferenceText("Settings"),
+			Title: state.preferenceText("Macro"),
+			Items: macroItems,
+		},
+		{
+			Title: state.preferenceText("Run"),
 			Items: []app.MenuBarItem{
-				prefItem("Preferences...", false),
-				prefItem(shortcutMapperCommand, false),
-				prefItem(styleConfiguratorCommand, false),
-				prefItem(udlManagerCommand, false),
+				prefItem("Run..."),
 			},
 		},
 		{
 			Title: state.preferenceText("?"),
 			Items: []app.MenuBarItem{
-				prefItem(checkUpdatesCommand, false),
-				prefItem(debugHelpCommand, false),
-				prefItem(aboutHelpCommand, false),
+				prefItem(checkUpdatesCommand),
+				sep(),
+				prefItem(userGuideHelpCommand),
+				prefItem(commandLineHelpCommand),
+				prefItem(debugHelpCommand),
+				prefItem(projectPageHelpCommand),
+				sep(),
+				prefItem(aboutHelpCommand),
 			},
 		},
 	}
-	_ = state.application.SetMenuBar(menus)
+	state.nativeMenuBar = state.application.SetMenuBar(menus) == nil
 }

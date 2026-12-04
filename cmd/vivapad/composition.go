@@ -171,6 +171,18 @@ func (state *model) resolveTextInput(context app.TextInputContext) *app.TextInpu
 		return nil
 	}
 	if state.preferencesOpen {
+		if context.ID == preferencesSearchID {
+			state.ensurePreferencesSearch()
+			editor := state.preferencesSearch
+			return &app.TextInput{State: app.TextStateOf(editor), OnEvent: func(event app.TextEvent) (app.TextState, error) {
+				if event.Kind == app.TextCommandEvent && (event.Command == app.TextInsertNewline || event.Command == app.TextInsertLineBreak) {
+					return app.TextStateOf(editor), nil
+				}
+				event.Apply(editor)
+				state.preferencesScrollY = 0
+				return app.TextStateOf(editor), nil
+			}}
+		}
 		if state.adminSaveCacheField(context.ID) && state.adminSaveCacheDraft != nil {
 			editor := state.adminSaveCacheDraft
 			return &app.TextInput{State: app.TextStateOf(editor), OnEvent: func(event app.TextEvent) (app.TextState, error) {

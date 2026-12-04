@@ -41,6 +41,9 @@ func (state *model) openRecent(index int) {
 	}
 	state.activateOpenedDocument(state.space.Current())
 	state.rememberRecent(state.space.Current())
+	if state.nativeMenuBar {
+		state.syncNativeMenuBar()
+	}
 }
 
 func (state *model) clearRecent() {
@@ -60,6 +63,9 @@ func (state *model) clearRecent() {
 	state.recentEntries = nil
 	state.menuOpen, state.recentOpen = -1, false
 	state.notice = "Recent files cleared"
+	if state.nativeMenuBar {
+		state.syncNativeMenuBar()
+	}
 }
 
 func isRecentMenuItem(id gfx.ID) bool {

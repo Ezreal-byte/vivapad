@@ -258,6 +258,36 @@ func TestCapturePreferencesDialogWhenRequested(t *testing.T) {
 	if err := session.Screenshot(filepath.Join(output, "preferences-menu-compact.png")); err != nil {
 		t.Fatal(err)
 	}
+
+	// Also capture redesigned Chinese desktop Views for visual review.
+	state.chineseUI = true
+	if err := session.Resize(1280, 800); err != nil {
+		t.Fatal(err)
+	}
+	state.command("Preferences...")
+	for _, shot := range []struct {
+		file  string
+		nav   gfx.ID
+		theme preferences.Theme
+	}{
+		{"preferences-general-light.png", preferencesGeneralID, preferences.ClassicLight},
+		{"preferences-view-light.png", preferencesViewID, preferences.ClassicLight},
+		{"preferences-view-dark.png", preferencesViewID, preferences.ModernDark},
+		{"preferences-about-light.png", preferencesAboutID, preferences.ClassicLight},
+	} {
+		state.themeChoice = shot.theme
+		state.invalidator.Invalidate()
+		if err := session.Driver().Pump(); err != nil {
+			t.Fatal(err)
+		}
+		clickID(t, session.Driver(), shot.nav)
+		if problems := headless.CheckLayout(session.Snapshot()); len(problems) != 0 {
+			t.Fatalf("%s layout problems: %+v", shot.file, problems)
+		}
+		if err := session.Screenshot(filepath.Join(output, shot.file)); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestPreferencesDialogDragResize(t *testing.T) {

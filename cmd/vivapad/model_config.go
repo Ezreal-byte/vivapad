@@ -430,6 +430,17 @@ func newConfig(state *model) app.Config {
 			if state.printPreferenceField(event.Target) {
 				return gfx.EventResult{}
 			}
+			if state.preferencesMaxScroll > 0 {
+				step := float32(36)
+				if event.StepY(36) < 0 {
+					step = -36
+				}
+				next := min(max(0, state.preferencesScrollY+step), state.preferencesMaxScroll)
+				if next != state.preferencesScrollY {
+					state.preferencesScrollY = next
+					return gfx.EventResult{Handled: true, Repaint: true}
+				}
+			}
 			return gfx.EventResult{Handled: true}
 		}
 		if state.menuOpen == 0 && (event.Target == fileMenuPanelID || event.Target == fileMenuPreviousID || event.Target == fileMenuNextID || event.Target.Scope() == menuItemScope) {
@@ -604,7 +615,7 @@ func newConfig(state *model) app.Config {
 			if event.StepY(22) < 0 {
 				step = -1
 			}
-			visible := max(1, int((event.Viewport.Height-menuHeight-toolbarHeight-tabHeight-statusHeight-36)/22))
+			visible := max(1, int((event.Viewport.Height-state.menuBarHeight()-toolbarHeight-tabHeight-statusHeight-36)/22))
 			state.folderOffset = min(max(0, state.folderOffset+step), max(0, len(state.folderRows())-visible))
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
@@ -747,7 +758,7 @@ func newConfig(state *model) app.Config {
 			return gfx.EventResult{Handled: true}
 		}
 		if state.preferencesOpen {
-			if state.adminSaveCacheField(event.Target) || state.printPreferenceField(event.Target) {
+			if state.preferencesSearchField(event.Target) || state.adminSaveCacheField(event.Target) || state.printPreferenceField(event.Target) {
 				return gfx.EventResult{}
 			}
 			return gfx.EventResult{Handled: true}
@@ -947,7 +958,7 @@ func newConfig(state *model) app.Config {
 				state.applyAdminSaveCacheDraft()
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
-			if state.adminSaveCacheField(event.Target) || state.printPreferenceField(event.Target) {
+			if state.preferencesSearchField(event.Target) || state.adminSaveCacheField(event.Target) || state.printPreferenceField(event.Target) {
 				return gfx.EventResult{}
 			}
 			return gfx.EventResult{Handled: true, Repaint: true}

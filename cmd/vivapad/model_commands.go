@@ -29,6 +29,9 @@ func (state *model) command(command string) {
 		}
 		return
 	}
+	if state.nativeMenuBar {
+		defer state.syncNativeMenuBar()
+	}
 	if state.themeCommand(command) {
 		return
 	}

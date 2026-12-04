@@ -211,12 +211,21 @@ func (state *model) activateOpenedDocument(doc *document.Document) {
 			pane = owner
 		} else {
 			state.showInActivePane(doc)
+			if state.nativeMenuBar {
+				state.syncNativeMenuBar()
+			}
 			return
 		}
 		state.activePane, state.paneDocs[pane] = pane, doc
+		if state.nativeMenuBar {
+			state.syncNativeMenuBar()
+		}
 		return
 	}
 	state.showInActivePane(doc)
+	if state.nativeMenuBar {
+		state.syncNativeMenuBar()
+	}
 }
 
 func (state *model) rebindClosedDocument(closed *document.Document) {

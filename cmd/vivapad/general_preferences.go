@@ -11,6 +11,7 @@ import (
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
 	"golang.org/x/text/language"
 	"vivapad/internal/external"
 	"vivapad/internal/preferences"
@@ -789,6 +790,11 @@ func (state *model) escapePreferences() {
 		state.resetPreferencesPending = false
 		return
 	}
+	if state.preferencesSearch != nil && state.preferencesSearch.String() != "" {
+		state.preferencesSearch = text.NewEditor("")
+		state.preferencesScrollY = 0
+		return
+	}
 	state.closePreferences()
 }
 
@@ -803,13 +809,49 @@ func (state *model) paintGeneralPreferences(canvas *gfx.Canvas, body gfx.Rect, h
 		state.interfaceLabel(canvas, state.tr("Documents and shortcuts are not changed.", "不会更改文档和快捷键。"), title, palette.muted, 11)
 		row := card.row(canvas, 64, height)
 		confirmLabel := state.tr("Restore Defaults", "恢复默认设置")
-		confirm := settingsControl(row, state.settingsButtonWidth(canvas, confirmLabel), 26)
+		confirm := settingsControl(row, state.settingsButtonWidth(canvas, confirmLabel), 28)
 		row.Width -= confirm.Width + 8
 		if state.settingsButton(canvas, confirmResetPreferencesID, confirm, confirmLabel, true) {
 			state.resetPreferences()
 		}
-		if state.settingsButton(canvas, cancelResetPreferencesID, settingsControl(row, 80, 26), state.tr("Cancel", "取消"), false) {
+		if state.settingsButton(canvas, cancelResetPreferencesID, settingsControl(row, 80, 28), state.tr("Cancel", "取消"), false) {
 			state.resetPreferencesPending = false
+		}
+		return
+	}
+	spacious := body.Height >= 380 && body.Width >= 460
+	if spacious {
+		headingH := state.settingsSectionHeading(canvas, body, state.tr("Interface & Startup", "界面与启动"))
+		body.Y += headingH
+		h1 := min(float32(46), (body.Height-headingH-36-settingsCardGap)/7)
+		hSub := min(float32(50), h1+4)
+		card := state.settingsCard(canvas, body, h1*3+hSub)
+		state.interfaceChoices(canvas, card.row(canvas, 0, h1), state.tr("Interface language", "界面语言"), interfaceLanguageScope,
+			[]string{state.tr("Follow System", "跟随系统"), "简体中文", "English"}, []string{"system", "zh-CN", "en"}, &state.language)
+		state.interfaceChoices(canvas, card.row(canvas, h1, h1), state.tr("Interface text size", "界面文字大小"), interfaceSizeScope,
+			[]string{state.tr("Small", "小"), state.tr("Medium", "中"), state.tr("Large", "大")}, []string{"small", "medium", "large"}, &state.uiTextSize)
+		state.generalToggle(canvas, tabNumbersID, card.row(canvas, h1*2, h1), state.tr("Show tab numbers", "显示标签序号"), &state.showTabNumbers)
+		if state.paintPreferenceToggleWithSubtitle(canvas, autoCheckUpdatesID, card.row(canvas, h1*3, hSub),
+			state.tr("Check for updates on startup", "启动时检查更新"),
+			state.tr("Check quietly in the background without blocking startup", "启动后在后台静默检查新版本，不影响打开速度"),
+			state.autoCheckUpdates) {
+			state.autoCheckUpdates = !state.autoCheckUpdates
+			state.saveGeneralPreferences()
+		}
+		body.Y += h1*3 + hSub + settingsCardGap
+		headingH2 := state.settingsSectionHeading(canvas, body, state.tr("Shortcuts & Configuration", "快捷入口与配置"))
+		body.Y += headingH2
+		card2 := state.settingsCard(canvas, body, h1*3)
+		if state.settingsAction(canvas, card2.row(canvas, 0, h1), state.tr("Keyboard shortcuts", "快捷键"), openShortcutMapperPrefID, state.tr("Shortcut Mapper", "快捷键管理")) {
+			state.closePreferences()
+			state.openShortcutMapper()
+			return
+		}
+		if state.settingsAction(canvas, card2.row(canvas, h1, h1), state.tr("Configuration", "配置文件"), openConfigFolderID, state.tr("Open Config Folder", "打开配置目录")) {
+			state.openConfigFolder()
+		}
+		if state.settingsAction(canvas, card2.row(canvas, h1*2, h1), state.tr("Default preferences", "默认设置"), resetPreferencesID, state.tr("Reset Defaults", "恢复默认设置")) {
+			state.resetPreferencesPending = true
 		}
 		return
 	}
@@ -836,6 +878,11 @@ func (state *model) paintGeneralPreferences(canvas *gfx.Canvas, body gfx.Rect, h
 }
 
 func (state *model) paintSessionPreferences(canvas *gfx.Canvas, body gfx.Rect, height float32) {
+	spacious := body.Height >= 380 && body.Width >= 460
+	if spacious {
+		height = min(float32(46), (body.Height-44-settingsCardGap)/6)
+		body.Y += state.settingsSectionHeading(canvas, body, state.tr("Workspace & Draft Recovery", "工作区与草稿恢复"))
+	}
 	card := state.settingsCard(canvas, body, height*3)
 	parentLabel := state.tr("Restore previous session", "恢复上次会话")
 	if state.paintPreferenceToggleState(canvas, restorePreviousSessionID, card.row(canvas, 0, height), parentLabel, parentLabel, state.restorePreviousSession, true) {
@@ -863,6 +910,9 @@ func (state *model) paintSessionPreferences(canvas *gfx.Canvas, body gfx.Rect, h
 		state.saveGeneralPreferences()
 	}
 	body.Y += height*3 + settingsCardGap
+	if spacious {
+		body.Y += state.settingsSectionHeading(canvas, body, state.tr("Privileged Save", "提权保存"))
+	}
 	adminCard := state.settingsCard(canvas, body, height*3)
 	cacheValues := []int{0, 5, 10, 15}
 	cacheLabels := []string{state.tr("Off", "关闭"), state.tr("5m", "5分"), state.tr("10m", "10分"), state.tr("15m", "15分")}
@@ -878,17 +928,18 @@ func (state *model) paintSessionPreferences(canvas *gfx.Canvas, body gfx.Rect, h
 	}
 	customRow := adminCard.row(canvas, height, height)
 	applyLabel := state.tr("Apply", "应用")
-	applyBounds := settingsControl(customRow, max(54, state.settingsButtonWidth(canvas, applyLabel)), 26)
+	applyBounds := settingsControl(customRow, max(54, state.settingsButtonWidth(canvas, applyLabel)), 28)
 	unitText := state.tr("min", "分钟")
 	unitW := canvas.TextWidth(unitText, state.interfaceSize(11)) + 8
 	unitRect := gfx.Rect{X: applyBounds.X - unitW - 4, Y: customRow.Y, Width: unitW, Height: customRow.Height}
 	inputW := min(float32(64), max(42, unitRect.X-customRow.X-88))
-	inputRect := gfx.Rect{X: unitRect.X - inputW - 4, Y: customRow.Y + (customRow.Height-26)/2, Width: inputW, Height: 26}
+	inputRect := gfx.Rect{X: unitRect.X - inputW - 4, Y: customRow.Y + (customRow.Height-28)/2, Width: inputW, Height: 28}
 	state.settingsRowLabel(canvas, state.tr("Custom duration", "自定义时长"), customRow, inputRect)
 	inputTheme := state.uiTheme()
-	inputTheme.Metrics.ControlHeight, inputTheme.Metrics.FontSizeM, inputTheme.Metrics.RadiusControl = 26, state.interfaceSize(11), 6
+	surface := state.settingsColors()
+	inputTheme.Metrics.ControlHeight, inputTheme.Metrics.FontSizeM, inputTheme.Metrics.RadiusControl = 28, state.interfaceSize(11), 6
 	palette := state.palette()
-	inputTheme.Border, inputTheme.Ring = palette.border, palette.accent
+	inputTheme.Border, inputTheme.Ring = surface.btnBorder, palette.accent
 	inputTheme.Background, inputTheme.Foreground = palette.inputBackground, palette.text
 	components.PaintInput(canvas, inputTheme, inputRect, components.InputSnapshot{
 		ID:              adminSaveCacheInputID,
@@ -1006,14 +1057,21 @@ func (state *model) settingsAction(canvas *gfx.Canvas, row gfx.Rect, title strin
 
 func (state *model) settingsButtonWithLabel(canvas *gfx.Canvas, id gfx.ID, bounds gfx.Rect, text, label string, emphasis bool) bool {
 	palette := state.palette()
-	border, background, ink := palette.border, palette.toolbar, palette.text
+	surface := state.settingsColors()
+	border, background, ink := surface.btnBorder, surface.btnBg, surface.btnText
 	if emphasis {
-		border, background, ink = palette.accent, palette.selectedRow, palette.accent
+		border, background, ink = surface.primaryBg, surface.primaryBg, surface.primaryText
 	}
 	if canvas.Hovered() == id || canvas.FocusVisible() == id {
-		border, background = palette.accent, palette.hover
+		if emphasis {
+			background = surface.primaryHoverBg
+			border = palette.accent
+		} else {
+			background = surface.btnHoverBg
+			border = palette.accent
+		}
 	}
-	canvas.RoundedBorder(bounds, bounds.Height/2, 1, border, background)
+	canvas.RoundedBorder(bounds, 7, 1, border, background)
 	size := state.interfaceSize(11)
 	canvas.LabelCenter(canvas.FitLine(text, size, gfx.WeightMedium, bounds.Width-10), bounds, gfx.TextStyle{Size: size, Color: ink, Weight: gfx.WeightMedium})
 	return hitButton(canvas, id, bounds, label)

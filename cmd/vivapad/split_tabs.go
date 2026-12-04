@@ -124,7 +124,7 @@ func (state *model) tabHitIndex(doc *document.Document) int {
 func (state *model) paintSplitTabs(canvas *gfx.Canvas, width, origin float32) {
 	palette := state.palette()
 	position := state.splitPosition(width)
-	y := menuHeight + toolbarHeight
+	y := state.menuBarHeight() + toolbarHeight
 	if state.fullscreen {
 		y = 0
 	}

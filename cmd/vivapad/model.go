@@ -176,6 +176,7 @@ var (
 	preferencesZoomSyncID      = tree.ID(page, "preferences-zoom-sync")
 	preferencesNPCModeScope    = tree.Sub(page, tree.Name("preferences-npc-mode"))
 	preferencesNPCIncludeID    = tree.ID(page, "preferences-npc-include-controls")
+	preferencesSearchID        = tree.ID(page, "preferences-search")
 	preferencesCloseID         = tree.ID(page, "preferences-close")
 	columnTextModeID           = tree.ID(page, "column-text-mode")
 	columnNumberModeID         = tree.ID(page, "column-number-mode")
@@ -706,6 +707,7 @@ type model struct {
 	windowsMessage                string
 	languageOffset                int
 	languageVisible               int
+	nativeMenuBar                 bool
 	recentOpen                    bool
 	charsetMenuOpen               bool
 	charsetOffset                 int
@@ -835,6 +837,9 @@ type model struct {
 	printSettings                 printing.Settings
 	preferencesOpen               bool
 	preferencesPage               int
+	preferencesSearch             *text.Editor
+	preferencesScrollY            float32
+	preferencesMaxScroll          float32
 	prefsCustomWidth              float32
 	prefsCustomHeight             float32
 	prefsResizeMode               int
