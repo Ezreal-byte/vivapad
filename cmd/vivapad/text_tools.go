@@ -12,9 +12,10 @@ import (
 )
 
 const (
-	structuredToolsMenu = "JSON / XML"
-	encodingToolsMenu   = "Encode / Convert"
-	timestampCommand    = "Convert Timestamp"
+	structuredToolsMenu   = "JSON / XML"
+	encodingToolsMenu     = "Encode / Convert"
+	timestampCommand      = "Convert Timestamp"
+	formatDocumentCommand = "Format Document"
 )
 
 type textTransform func(string) (string, error)
@@ -68,6 +69,76 @@ func (state *model) applyTextTool(doc *document.Document, tool textTool, wholeDo
 	state.notice = result
 }
 
+func (state *model) formatIndent() string {
+	switch state.indentMode {
+	case "tabs":
+		return "\t"
+	case "spaces":
+		return strings.Repeat(" ", min(16, max(1, state.tabWidth)))
+	default:
+		return "  "
+	}
+}
+
+func (state *model) canFormatDocument(doc *document.Document) bool {
+	if doc == nil || doc.Lightweight() || int64(len(doc.Editor.String())) >= document.LightweightThreshold {
+		return false
+	}
+	return doc.Editor.RuneCount() != 0 && texttools.SupportsLanguage(state.languageFor(doc))
+}
+
+func (state *model) applyFormatDocument(doc *document.Document) {
+	result, err := state.runFormatDocument(doc)
+	if err != nil {
+		state.notice = err.Error()
+		return
+	}
+	state.notice = result
+}
+
+func (state *model) runFormatDocument(doc *document.Document) (string, error) {
+	if doc.Lightweight() || int64(len(doc.Editor.String())) >= document.LightweightThreshold {
+		return "", fmt.Errorf("%s is unavailable in large documents", formatDocumentCommand)
+	}
+	if state.hasMultipleStreamSelections(doc) || state.rectangles[state.activePane].active && state.rectangles[state.activePane].doc == doc {
+		return "", fmt.Errorf("%s requires one continuous selection", formatDocumentCommand)
+	}
+	mode := state.languageFor(doc)
+	if !texttools.SupportsLanguage(mode) {
+		return "", fmt.Errorf("No formatter available for %s", state.languageLabel(doc))
+	}
+	value := doc.Editor.String()
+	if strings.TrimSpace(value) == "" {
+		return "No changes", nil
+	}
+	converted, err := texttools.FormatLanguage(mode, value, state.formatIndent())
+	if err != nil {
+		return "", err
+	}
+	return applyToolReplacement(doc, formatDocumentCommand, value, 0, len(value), converted)
+}
+
+func applyToolReplacement(doc *document.Document, command, value string, start, end int, converted string) (string, error) {
+	if !utf8.ValidString(converted) || strings.ContainsRune(converted, 0) {
+		return "", fmt.Errorf("conversion result is binary or not valid UTF-8; the document was not changed")
+	}
+	converted = toolLineEndings.Replace(converted)
+	if converted == value[start:end] {
+		return "No changes", nil
+	}
+	if int64(len(value)-(end-start)+len(converted)) >= document.LightweightThreshold {
+		return "", fmt.Errorf("conversion result exceeds the editable tool size limit")
+	}
+	batch, err := doc.PrepareTargetEdits([]document.ReplacementEdit{{Start: start, End: end, Text: converted}})
+	if err != nil {
+		return "", err
+	}
+	if err := batch.Apply(); err != nil {
+		return "", err
+	}
+	return command, nil
+}
+
 func (state *model) runTextTool(doc *document.Document, tool textTool, wholeDocument bool) (string, error) {
 	if doc.Lightweight() || int64(len(doc.Editor.String())) >= document.LightweightThreshold {
 		return "", fmt.Errorf("%s is unavailable in large documents", tool.command)
@@ -118,24 +189,7 @@ func (state *model) runTextTool(doc *document.Document, tool textTool, wholeDocu
 	if err != nil {
 		return "", err
 	}
-	if !utf8.ValidString(converted) || strings.ContainsRune(converted, 0) {
-		return "", fmt.Errorf("conversion result is binary or not valid UTF-8; the document was not changed")
-	}
-	converted = toolLineEndings.Replace(converted)
-	if converted == value[start:end] {
-		return "No changes", nil
-	}
-	if int64(len(value)-(end-start)+len(converted)) >= document.LightweightThreshold {
-		return "", fmt.Errorf("conversion result exceeds the editable tool size limit")
-	}
-	batch, err := doc.PrepareTargetEdits([]document.ReplacementEdit{{Start: start, End: end, Text: converted}})
-	if err != nil {
-		return "", err
-	}
-	if err := batch.Apply(); err != nil {
-		return "", err
-	}
-	return tool.command, nil
+	return applyToolReplacement(doc, tool.command, value, start, end, converted)
 }
 
 func timestampAtCaret(value string, start, end, caret int) (int, int, bool) {

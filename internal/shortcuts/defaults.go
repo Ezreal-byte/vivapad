@@ -76,5 +76,6 @@ func Defaults() []Command {
 		{ID: "Playback Macro", Default: Chord{Primary | Alt, "P"}, OptionalDefault: true},
 		{ID: CommandPalette, Default: Chord{Primary | Shift, "P"}, OptionalDefault: true},
 		{ID: QuickSwitcher, Default: Chord{Primary, "P"}, OptionalDefault: true},
+		{ID: "Format Document", Default: Chord{Alt | Shift, "F"}, OptionalDefault: true},
 	}
 }

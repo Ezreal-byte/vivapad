@@ -87,7 +87,7 @@ func (state *model) command(command string) {
 			state.bookmarkLines(doc)
 			state.relocateSelectAnchors(doc, before, doc.Editor.String(), editStart)
 		}
-		if historyNotice || tool.transform != nil {
+		if historyNotice || tool.transform != nil || command == formatDocumentCommand {
 			// Bookmark synchronisation has its own warnings; a change-history command
 			// owns its result (success, refusal or unavailable reason).
 			state.notice = notice
@@ -146,6 +146,11 @@ func (state *model) command(command string) {
 	if tool.transform != nil {
 		state.cancelMacroForCommand()
 		state.applyTextTool(doc, tool, wholeDocument)
+		return
+	}
+	if command == formatDocumentCommand {
+		state.cancelMacroForCommand()
+		state.applyFormatDocument(doc)
 		return
 	}
 	if state.compareCommand(command) {

@@ -252,13 +252,18 @@ var preferenceChinese = map[string]string{
 	"Minify JSON":            "压缩 JSON",
 	"Sort JSON Keys":         "排序 JSON 键",
 	"Format XML":             "格式化 XML",
-	"Base64 Encode":          "Base64 编码",
-	"Base64 Decode":          "Base64 解码",
-	"URL Encode":             "URL 编码",
-	"URL Decode":             "URL 解码",
-	"HTML Escape":            "HTML 转义",
-	"HTML Unescape":          "HTML 反转义",
-	"Convert Timestamp":      "转换时间戳",
+	formatDocumentCommand:    "格式化文档",
+	"No changes":             "内容无变化",
+	"Normal text file":       "纯文本文件",
+	"Format Document is unavailable in large documents": "大文件不支持格式化文档",
+	"Format Document requires one continuous selection": "格式化文档不支持多选区或列块选区",
+	"Base64 Encode":     "Base64 编码",
+	"Base64 Decode":     "Base64 解码",
+	"URL Encode":        "URL 编码",
+	"URL Decode":        "URL 解码",
+	"HTML Escape":       "HTML 转义",
+	"HTML Unescape":     "HTML 反转义",
+	"Convert Timestamp": "转换时间戳",
 	"Open two different documents in Split View to compare them": "请在分栏视图中打开两个不同的文档再对比",
 	"Save this document before comparing it with disk":           "请先保存此文档，再与磁盘对比",
 	"Compare is unavailable for large documents":                 "大文件不支持对比",
@@ -379,6 +384,9 @@ func (state *model) statusMessage(message string) string {
 		}
 		if prefix, ok := strings.CutSuffix(message, " Reached end, continued"); ok {
 			return prefix + " 已到文末，从文首继续"
+		}
+		if lang, ok := strings.CutPrefix(message, "No formatter available for "); ok {
+			return "暂不支持格式化：" + state.preferenceText(lang)
 		}
 		if strings.HasPrefix(message, "Large File (Read-Only)") {
 			message = strings.Replace(message, "Large File (Read-Only)", "大文件（只读）", 1)

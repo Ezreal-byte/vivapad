@@ -33,6 +33,7 @@ var paletteCommands = [...]struct{ command, english, chinese string }{
 	{"Format JSON (2 Spaces)", "Format JSON (2 Spaces)", "格式化 JSON（2 个空格）"},
 	{"Format JSON (4 Spaces)", "Format JSON (4 Spaces)", "格式化 JSON（4 个空格）"},
 	{"Format XML", "Format XML", "格式化 XML"},
+	{formatDocumentCommand, "Format Document", "格式化文档"},
 	{"Word Wrap", "Toggle Word Wrap", "切换自动换行"},
 	{"Show Line Numbers", "Toggle Line Numbers", "切换行号"},
 	{"Split View", "Toggle Split View", "切换分屏视图"},

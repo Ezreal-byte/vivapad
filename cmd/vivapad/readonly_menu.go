@@ -41,6 +41,9 @@ func (state *model) restoreSessionReadOnly(flags map[string]bool) {
 }
 
 func (state *model) textMutation(command string) bool {
+	if command == formatDocumentCommand {
+		return true
+	}
 	if tool, _ := findTextTool(command); tool.transform != nil {
 		return true
 	}

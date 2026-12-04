@@ -18,7 +18,7 @@ var (
 
 var editorContextCommands = [...]string{
 	"Undo", "Redo", "Cut", "Copy", "Paste", "Delete", "Select All",
-	"Select and Find Next", "Replace...", "Duplicate Line",
+	"Select and Find Next", "Replace...", "Duplicate Line", formatDocumentCommand,
 }
 
 type editorContextMenu struct {
@@ -124,6 +124,8 @@ func (state *model) editorContextEnabled(command string, readonly, selected, rec
 		return !readonly && !rectangular && !multiple
 	case "Duplicate Line":
 		return !readonly && !rectangular && !multiple && doc.Editor.RuneCount() != 0
+	case formatDocumentCommand:
+		return !readonly && !rectangular && !multiple && state.canFormatDocument(doc)
 	}
 	return false
 }
