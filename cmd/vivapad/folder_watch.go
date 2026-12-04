@@ -74,6 +74,7 @@ func (state *model) stopFolderBranch(path string) {
 
 func (state *model) stopFolderWatching() {
 	state.folderRowsSnapshot = nil
+	state.folderWatchRefreshPending = false
 	watcher := state.folderWatcher
 	state.folderWatcher = nil
 	clear(state.folderWatching)
@@ -126,4 +127,5 @@ func (state *model) consumeFolderChanges() {
 	if reset {
 		state.stopFolderWatching()
 	}
+	state.folderWatchRefreshPending = true
 }

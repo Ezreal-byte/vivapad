@@ -444,6 +444,7 @@ func newConfig(state *model) app.Config {
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 		if state.folderVisible && (event.Target == folderPanelID || event.Target.Scope() == folderRowScope) {
+			state.folderWatchRefreshPending = false
 			step := 1
 			if event.StepY(22) < 0 {
 				step = -1

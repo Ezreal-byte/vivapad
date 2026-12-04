@@ -29,6 +29,7 @@ func (state *model) folderWorkspaceKey(event gfx.KeyEvent) gfx.EventResult {
 	rows := state.folderRows()
 	index := slices.IndexFunc(rows, func(row folderRow) bool { return row.path == hit.path && row.directory == hit.directory })
 	if index < 0 {
+		state.folderWatchRefreshPending = true
 		return result
 	}
 	row := rows[index]

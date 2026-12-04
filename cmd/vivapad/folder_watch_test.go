@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -213,6 +214,242 @@ func TestFolderWorkspaceKeepsKeyboardFocusAfterWatchedRowMoves(t *testing.T) {
 	}
 	if draft.Editor.String() != "keep draft" || !draft.Dirty() {
 		t.Fatal("opening the focused file changed the draft")
+	}
+}
+
+func TestFolderWorkspaceRecoversFocusAfterWatchedRefresh(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mode string
+	}{
+		{name: "row moves past viewport", mode: "move"},
+		{name: "row is removed", mode: "remove-file"},
+		{name: "parent folder is removed", mode: "remove-branch"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			child := filepath.Join(root, "src")
+			targetDir := child
+			if tc.mode == "remove-branch" {
+				targetDir = filepath.Join(child, "nested")
+			}
+			if err := os.MkdirAll(targetDir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			write := func(dir, name string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(name), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for i := range 24 {
+				write(targetDir, fmt.Sprintf("file-%02d.txt", i))
+			}
+			write(targetDir, "z-last.txt")
+			state, driver := startDriver(t)
+			draft := state.space.Current()
+			draft.Editor.Insert("keep draft")
+			if err := state.addFolderRoot(root); err != nil {
+				t.Fatal(err)
+			}
+			if err := driver.Resize(640, 400); err != nil {
+				t.Fatal(err)
+			}
+			canonical := state.folderRoots[0]
+			clickLabeledControl(t, driver, "Toggle folder "+filepath.Base(canonical))
+			clickLabeledControl(t, driver, "Toggle folder src")
+			if tc.mode == "remove-branch" {
+				clickLabeledControl(t, driver, "Toggle folder nested")
+			}
+			if err := driver.Key(gfx.KeyEnd, 0); err != nil {
+				t.Fatal(err)
+			}
+			focusedLabel := func() string {
+				snapshot := driver.Snapshot()
+				for _, hit := range snapshot.Hits {
+					if hit.ID.Scope() == folderRowScope && hit.ID == snapshot.Focused {
+						return hit.Label
+					}
+				}
+				return ""
+			}
+			beforeOffset := state.folderOffset
+			if focusedLabel() != "Open z-last.txt" || beforeOffset == 0 {
+				t.Fatalf("fixture did not focus the last visible file: focused=%q offset=%d", focusedLabel(), beforeOffset)
+			}
+			var wantRows int
+			var wantFocus, wantSelected string
+			switch tc.mode {
+			case "move":
+				wantRows = len(state.folderRows()) + 1
+				wantFocus = "Open z-last.txt"
+				wantSelected = filepath.Join(canonical, "src", "z-last.txt")
+				write(targetDir, "a-first.txt")
+			case "remove-file":
+				wantRows = len(state.folderRows()) - 1
+				wantFocus = "Toggle folder src"
+				wantSelected = filepath.Join(canonical, "src")
+				if err := os.Remove(filepath.Join(targetDir, "z-last.txt")); err != nil {
+					t.Fatal(err)
+				}
+			case "remove-branch":
+				wantRows = 1
+				wantFocus = "Toggle folder " + filepath.Base(canonical)
+				wantSelected = canonical
+				if err := os.RemoveAll(child); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+				if err := driver.Pump(); err != nil {
+					t.Fatal(err)
+				}
+				if len(state.folderRows()) == wantRows {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			if len(state.folderRows()) != wantRows {
+				t.Fatalf("filesystem notification did not refresh the folder: rows=%d want=%d", len(state.folderRows()), wantRows)
+			}
+			if got := focusedLabel(); got != wantFocus || state.folderSelected != wantSelected || state.space.Current() != draft || draft.Editor.String() != "keep draft" {
+				t.Fatalf("focus after refresh = %q (selected %q), want %q (%q); active document %q", got, state.folderSelected, wantFocus, wantSelected, state.space.Current().Name)
+			}
+			switch tc.mode {
+			case "move":
+				if state.folderOffset <= beforeOffset {
+					t.Fatalf("surviving row was not scrolled into view: before=%d after=%d", beforeOffset, state.folderOffset)
+				}
+				if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+					t.Fatal(err)
+				}
+				if got := state.space.Current().Path; got != wantSelected || driver.Snapshot().Focused != editorID {
+					t.Fatalf("Enter opened %q with focus %v; want %q and editor focus", got, driver.Snapshot().Focused, wantSelected)
+				}
+			case "remove-file":
+				if err := driver.Key(gfx.KeyDown, 0); err != nil {
+					t.Fatal(err)
+				}
+				if got := focusedLabel(); got != "Open file-00.txt" {
+					t.Fatalf("keyboard navigation after ancestor fallback focused %q; want Open file-00.txt", got)
+				}
+			}
+		})
+	}
+}
+
+func TestFolderWorkspaceQueuedEnterForRemovedRowRecoversAncestorFocus(t *testing.T) {
+	root := t.TempDir()
+	child := filepath.Join(root, "src")
+	if err := os.Mkdir(child, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"first.txt", "second.txt"} {
+		if err := os.WriteFile(filepath.Join(child, name), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state, driver := startDriver(t)
+	draft := state.space.Current()
+	draft.Editor.Insert("keep draft")
+	if err := state.addFolderRoot(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Resize(640, 400); err != nil {
+		t.Fatal(err)
+	}
+	canonical := state.folderRoots[0]
+	canonicalChild := filepath.Join(canonical, "src")
+	clickLabeledControl(t, driver, "Toggle folder "+filepath.Base(canonical))
+	clickLabeledControl(t, driver, "Toggle folder src")
+	if err := driver.Key(gfx.KeyDown, 0); err != nil {
+		t.Fatal(err)
+	}
+	target := driver.Snapshot().Focused
+	if target.Scope() != folderRowScope || state.folderSelected != filepath.Join(canonicalChild, "first.txt") {
+		t.Fatalf("fixture did not focus first.txt: target=%v selected=%q", target, state.folderSelected)
+	}
+	if err := os.Remove(filepath.Join(child, "first.txt")); err != nil {
+		t.Fatal(err)
+	}
+	state.refreshFolderTree()
+	result := state.folderWorkspaceKey(gfx.KeyEvent{Key: gfx.KeyEnter, Target: target})
+	if !result.Handled || !result.Repaint || !result.Focus.IsZero() || len(state.space.Documents) != 1 || state.space.Current() != draft || draft.Editor.String() != "keep draft" {
+		t.Fatalf("queued Enter for removed row opened a file: result=%+v active=%q", result, state.space.Current().Name)
+	}
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := driver.Snapshot()
+	var focused string
+	for _, hit := range snapshot.Hits {
+		if hit.ID.Scope() == folderRowScope && hit.ID == snapshot.Focused {
+			focused = hit.Label
+		}
+	}
+	if focused != "Toggle folder src" || state.folderSelected != canonicalChild || state.space.Current() != draft {
+		t.Fatalf("repaint after rejected activation focused %q (selected %q); want Toggle folder src (%q)", focused, state.folderSelected, canonicalChild)
+	}
+}
+
+func TestFolderWorkspaceManualScrollDoesNotSnapBackToFocusedRow(t *testing.T) {
+	root := t.TempDir()
+	for i := range 30 {
+		path := filepath.Join(root, fmt.Sprintf("file-%02d.txt", i))
+		if err := os.WriteFile(path, []byte("text"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state, driver := startDriver(t)
+	if err := state.addFolderRoot(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Resize(640, 400); err != nil {
+		t.Fatal(err)
+	}
+	canonical := state.folderRoots[0]
+	clickLabeledControl(t, driver, "Toggle folder "+filepath.Base(canonical))
+	if err := driver.Key(gfx.KeyDown, 0); err != nil {
+		t.Fatal(err)
+	}
+	if state.folderSelected != filepath.Join(canonical, "file-00.txt") || state.folderOffset != 0 {
+		t.Fatalf("fixture did not focus first file at top: selected=%q offset=%d", state.folderSelected, state.folderOffset)
+	}
+	for range 5 {
+		if err := driver.Scroll(gfx.ScrollEvent{X: 40, Y: 210, DeltaY: 120}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scrolled := state.folderOffset
+	if scrolled < 5 {
+		t.Fatalf("manual scroll did not advance folder offset: got %d", scrolled)
+	}
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if state.folderOffset != scrolled {
+		t.Fatalf("manual scroll snapped back after repaint: got %d want %d", state.folderOffset, scrolled)
+	}
+	// A watched refresh while the user has scrolled away must not snap back either.
+	if err := os.WriteFile(filepath.Join(root, "file-30.txt"), []byte("new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		if err := driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+		if len(state.folderRows()) == 32 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(state.folderRows()) != 32 {
+		t.Fatalf("watched refresh did not pick up new file: rows=%d", len(state.folderRows()))
+	}
+	if state.folderOffset != scrolled {
+		t.Fatalf("manual scroll snapped back after watched refresh: got %d want %d", state.folderOffset, scrolled)
 	}
 }
 

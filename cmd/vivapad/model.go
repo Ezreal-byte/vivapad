@@ -557,6 +557,7 @@ type model struct {
 	folderRowHits                 []folderRowHit
 	folderNextRowID               int
 	folderFocusPath               string
+	folderWatchRefreshPending     bool
 	folderWatcher                 *foldertree.Watcher
 	folderWatching                map[string]os.FileInfo
 	folderWatchUnavailable        bool
