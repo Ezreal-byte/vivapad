@@ -452,6 +452,75 @@ func TestAutomaticUpdateTimerWakesNativeDriver(t *testing.T) {
 	}
 }
 
+func TestUpdateDownloadProgressDoesNotOverlapStatusText(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		chinese   bool
+		textSize  string
+		width     int
+		height    int
+		statusSub string
+	}{
+		{"en-medium-regular", false, "medium", 940, 620, "Downloading"},
+		{"zh-medium-regular", true, "medium", 940, 620, "正在下载"},
+		{"zh-large-compact", true, "large", 640, 400, "正在下载"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state, driver := startDriver(t)
+			state.chineseUI = tc.chinese
+			state.uiTextSize = tc.textSize
+			state.updates.operation = &updateOperation{
+				download: true,
+				cancel:   func() {},
+				progress: updater.Progress{Done: 2 << 20, Total: 10 << 20, Full: true},
+			}
+			state.openUpdatePreferences()
+			if err := driver.Resize(tc.width, tc.height); err != nil {
+				t.Fatal(err)
+			}
+			snap := driver.Snapshot()
+			if problems := headless.CheckLayout(snap); len(problems) != 0 {
+				t.Fatalf("download layout problems: %+v", problems)
+			}
+			var statusHit, progressHit, cancelHit gfx.Hit
+			for _, hit := range snap.Hits {
+				switch hit.ID {
+				case updateStatusID:
+					statusHit = hit
+				case updateProgressID:
+					progressHit = hit
+				case cancelUpdateID:
+					cancelHit = hit
+				}
+			}
+			if statusHit.Bounds.Height == 0 || progressHit.Bounds.Height == 0 || cancelHit.Bounds.Height == 0 {
+				t.Fatalf("missing hits: status=%+v progress=%+v cancel=%+v", statusHit.Bounds, progressHit.Bounds, cancelHit.Bounds)
+			}
+			if statusHit.Bounds.Y+statusHit.Bounds.Height > progressHit.Bounds.Y {
+				t.Fatalf("status hit %+v overlaps progress hit %+v", statusHit.Bounds, progressHit.Bounds)
+			}
+			if progressHit.Bounds.Y+progressHit.Bounds.Height > cancelHit.Bounds.Y {
+				t.Fatalf("progress hit %+v overlaps cancel button %+v", progressHit.Bounds, cancelHit.Bounds)
+			}
+			var statusText, progressText gfx.Text
+			for _, item := range snap.Texts {
+				if strings.Contains(item.Value, tc.statusSub) {
+					statusText = item
+				}
+				if item.Value == "2.0 MiB / 10.0 MiB" {
+					progressText = item
+				}
+			}
+			if statusText.Value == "" || progressText.Value == "" {
+				t.Fatalf("missing rendered text: status=%q progress=%q", statusText.Value, progressText.Value)
+			}
+			if statusText.Bounds.Y+statusText.Bounds.Height > progressText.Bounds.Y {
+				t.Fatalf("status text %+v overlaps progress text %+v", statusText.Bounds, progressText.Bounds)
+			}
+		})
+	}
+}
+
 func waitUpdateResult(t *testing.T, state *model) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)

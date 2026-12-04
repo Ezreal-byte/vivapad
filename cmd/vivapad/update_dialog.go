@@ -493,7 +493,7 @@ func (state *model) paintUpdateControls(canvas *gfx.Canvas, card settingsCard, a
 		}
 	}
 	status := state.updateStatus()
-	statusBounds := row(116, 38)
+	statusBounds := row(116, 34)
 	style := gfx.TextStyle{Color: palette.text, Size: state.interfaceSize(11)}
 	lines := canvas.WrapLines(nil, status, style.Size, style.Weight, statusBounds.Width, 2)
 	for index, line := range lines {
@@ -512,8 +512,8 @@ func (state *model) paintUpdateControls(canvas *gfx.Canvas, card settingsCard, a
 			bar.Width *= max(0, min(1, float32(progress.Done)/float32(progress.Total)))
 			canvas.Rounded(bar, 2.5, palette.accent)
 		}
-		state.interfaceLabel(canvas, fmt.Sprintf("%s / %s", updateSize(progress.Done), updateSize(progress.Total)), row(113, 18), palette.muted, 10)
-		canvas.HitWithOptions(updateProgressID, row(113, 28), fmt.Sprintf("%d / %d", progress.Done, progress.Total), gfx.HitOptions{Role: gfx.RoleProgressBar, SkipFocus: true})
+		state.interfaceLabel(canvas, fmt.Sprintf("%s / %s", updateSize(progress.Done), updateSize(progress.Total)), row(152, 16), palette.muted, 10)
+		canvas.HitWithOptions(updateProgressID, row(152, 26), fmt.Sprintf("%d / %d", progress.Done, progress.Total), gfx.HitOptions{Role: gfx.RoleProgressBar, SkipFocus: true})
 	} else if candidate := panel.candidate; candidate != nil {
 		text := fmt.Sprintf(state.tr("Full package %s", "全量包 %s"), updateSize(candidate.FullSize()))
 		if candidate.PatchFrom() != "" {
