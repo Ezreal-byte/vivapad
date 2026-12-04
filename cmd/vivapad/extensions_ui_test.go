@@ -217,7 +217,7 @@ func TestExtensionInstallSamplesRunLogAndRemove(t *testing.T) {
 	clickID(t, driver, extConsentOnceID)
 	waitExtensionDone(t, state, driver.Pump)
 	if !strings.Contains(doc.Editor.String(), "\nFROM users\nWHERE id = 1") {
-		t.Fatalf("sample sql-format = %q", doc.Editor.String())
+		t.Fatalf("sample sql-format = %q (lastLog=%q err=%t notice=%q)", doc.Editor.String(), state.extensions.lastLogBody, state.extensions.lastLogErr, state.extensions.notice)
 	}
 	if state.extensions.lastLogBody == "" || state.extensions.lastLogErr {
 		t.Fatalf("expected non-error lastLogBody, got body=%q err=%t", state.extensions.lastLogBody, state.extensions.lastLogErr)

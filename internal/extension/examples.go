@@ -7,7 +7,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"time"
 )
 
 const (
@@ -105,7 +107,13 @@ func InstallSamples(extDir, execPath string) error {
 	binName := "vivapad-samples" + filepath.Ext(resolvedExe)
 	targetBin := filepath.Join(binDir, binName)
 	_ = os.Remove(targetBin)
-	if err := os.Link(resolvedExe, targetBin); err != nil {
+	// Never create a hard link to the running executable on Windows, or NTFS
+	// locks targetBin against deletion until the host process exits.
+	if runtime.GOOS == "windows" {
+		if copyErr := copyExecutableFile(resolvedExe, targetBin); copyErr != nil {
+			return copyErr
+		}
+	} else if err := os.Link(resolvedExe, targetBin); err != nil {
 		if copyErr := copyExecutableFile(resolvedExe, targetBin); copyErr != nil {
 			return copyErr
 		}
@@ -197,7 +205,14 @@ func RemoveExtension(extDir, id string) error {
 	if err != nil || rel == "." || rel == ".." || strings.ContainsRune(rel, filepath.Separator) {
 		return fmt.Errorf("refusing to remove outside extensions directory: %q", target)
 	}
-	return os.RemoveAll(target)
+	var removeErr error
+	for attempt := 0; attempt < 6; attempt++ {
+		if removeErr = os.RemoveAll(target); removeErr == nil {
+			return nil
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return removeErr
 }
 
 func copyExecutableFile(src, dst string) error {

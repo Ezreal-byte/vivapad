@@ -83,6 +83,18 @@ func (t LocalizedTitle) Display(chinese bool) string {
 	return t.ZH
 }
 
+// MarshalJSON encodes bilingual titles cleanly without losing EN/ZH keys.
+func (t LocalizedTitle) MarshalJSON() ([]byte, error) {
+	m := make(map[string]string, 2)
+	if strings.TrimSpace(t.EN) != "" {
+		m["en"] = strings.TrimSpace(t.EN)
+	}
+	if strings.TrimSpace(t.ZH) != "" {
+		m["zh-CN"] = strings.TrimSpace(t.ZH)
+	}
+	return json.Marshal(m)
+}
+
 type RuntimeConfig struct {
 	Command []string          `json:"command"`
 	Windows []string          `json:"windows,omitempty"`
