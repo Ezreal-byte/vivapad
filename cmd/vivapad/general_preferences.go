@@ -16,6 +16,7 @@ import (
 	"vivapad/internal/external"
 	"vivapad/internal/preferences"
 	"vivapad/internal/privilegedsave"
+	"vivapad/internal/syntax"
 )
 
 const (
@@ -822,12 +823,12 @@ func (state *model) paintGeneralPreferences(canvas *gfx.Canvas, body gfx.Rect, h
 		}
 		return
 	}
-	spacious := body.Height >= 380 && body.Width >= 460
+	spacious := body.Height >= 400 && body.Width >= 480
 	if spacious {
 		headingH := state.settingsSectionHeading(canvas, body, state.tr("Interface & Startup", "界面与启动"))
 		body.Y += headingH
-		h1 := min(float32(46), (body.Height-headingH-36-settingsCardGap)/7)
-		hSub := min(float32(50), h1+4)
+		h1 := float32(48)
+		hSub := float32(56)
 		card := state.settingsCard(canvas, body, h1*3+hSub)
 		state.interfaceChoices(canvas, card.row(canvas, 0, h1), state.tr("Interface language", "界面语言"), interfaceLanguageScope,
 			[]string{state.tr("Follow System", "跟随系统"), "简体中文", "English"}, []string{"system", "zh-CN", "en"}, &state.language)
@@ -841,20 +842,61 @@ func (state *model) paintGeneralPreferences(canvas *gfx.Canvas, body gfx.Rect, h
 			state.autoCheckUpdates = !state.autoCheckUpdates
 			state.saveGeneralPreferences()
 		}
-		body.Y += h1*3 + hSub + settingsCardGap
+		body.Y += h1*3 + hSub + 18
 		headingH2 := state.settingsSectionHeading(canvas, body, state.tr("Shortcuts & Configuration", "快捷入口与配置"))
 		body.Y += headingH2
-		card2 := state.settingsCard(canvas, body, h1*3)
-		if state.settingsAction(canvas, card2.row(canvas, 0, h1), state.tr("Keyboard shortcuts", "快捷键"), openShortcutMapperPrefID, state.tr("Shortcut Mapper", "快捷键管理")) {
-			state.closePreferences()
-			state.openShortcutMapper()
-			return
+
+		surface := state.settingsColors()
+		tileGap := float32(10)
+		tileW := (body.Width - tileGap*2) / 3
+		tileH := min(float32(124), max(96, body.Y+body.Height-body.Y-6))
+		actions := [3]struct {
+			id       gfx.ID
+			icon     gfx.Icon
+			title    string
+			subtitle string
+			danger   bool
+		}{
+			{openShortcutMapperPrefID, keyboardIcon, state.tr("Shortcut Mapper", "快捷键管理"), state.tr("Edit keybindings", "查看并自定义快捷键"), false},
+			{openConfigFolderID, folderIcon, state.tr("Config Folder", "打开配置目录"), state.tr("Local JSON configs", "浏览本地配置文件"), false},
+			{resetPreferencesID, historyIcon, state.tr("Reset Defaults", "恢复默认设置"), state.tr("Keep docs & keys", "重置偏好并保留文档"), true},
 		}
-		if state.settingsAction(canvas, card2.row(canvas, h1, h1), state.tr("Configuration", "配置文件"), openConfigFolderID, state.tr("Open Config Folder", "打开配置目录")) {
-			state.openConfigFolder()
-		}
-		if state.settingsAction(canvas, card2.row(canvas, h1*2, h1), state.tr("Default preferences", "默认设置"), resetPreferencesID, state.tr("Reset Defaults", "恢复默认设置")) {
-			state.resetPreferencesPending = true
+		for i, act := range actions {
+			tile := gfx.Rect{X: body.X + float32(i)*(tileW+tileGap), Y: body.Y, Width: tileW, Height: tileH}
+			bg, borderCol := surface.card, surface.border
+			if canvas.Hovered() == act.id {
+				bg, borderCol = surface.tile, surface.accentBorder
+			}
+			if canvas.FocusVisible() == act.id {
+				borderCol = surface.accent
+			}
+			if state.renderTheme == syntax.ClassicLight {
+				canvas.Elevate(tile, 12, gfx.ShadowXS)
+			}
+			canvas.RoundedBorder(tile, 12, 1, borderCol, bg)
+			badgeBg, iconTint := surface.accentSoft, surface.accent
+			if act.danger {
+				badgeBg = surface.tile
+				iconTint = palette.warning
+			}
+			badge := gfx.Rect{X: tile.X + 14, Y: tile.Y + 14, Width: 30, Height: 30}
+			canvas.Rounded(badge, 8, badgeBg)
+			canvas.DrawIcon(act.icon, badge.Inset(gfx.All(7)), iconTint)
+			canvas.DrawIcon(externalIcon, gfx.Rect{X: tile.X + tile.Width - 24, Y: tile.Y + 18, Width: 11, Height: 11}, palette.muted)
+			state.settingsLabel(canvas, act.title, gfx.Rect{X: tile.X + 14, Y: tile.Y + 52, Width: tile.Width - 28, Height: 20}, palette.text, 13, gfx.WeightSemibold)
+			state.interfaceLabel(canvas, act.subtitle, gfx.Rect{X: tile.X + 14, Y: tile.Y + 74, Width: tile.Width - 28, Height: 16}, palette.muted, 10.5)
+			if hitButton(canvas, act.id, tile, act.title) {
+				switch act.id {
+				case openShortcutMapperPrefID:
+					state.closePreferences()
+					state.openShortcutMapper()
+					return
+				case openConfigFolderID:
+					state.openConfigFolder()
+				case resetPreferencesID:
+					state.resetPreferencesPending = true
+				}
+			}
 		}
 		return
 	}
@@ -1059,7 +1101,6 @@ func (state *model) settingsAction(canvas *gfx.Canvas, row gfx.Rect, title strin
 }
 
 func (state *model) settingsButtonWithLabel(canvas *gfx.Canvas, id gfx.ID, bounds gfx.Rect, text, label string, emphasis bool) bool {
-	palette := state.palette()
 	surface := state.settingsColors()
 	border, background, ink := surface.btnBorder, surface.btnBg, surface.btnText
 	if emphasis {
@@ -1068,13 +1109,13 @@ func (state *model) settingsButtonWithLabel(canvas *gfx.Canvas, id gfx.ID, bound
 	if canvas.Hovered() == id || canvas.FocusVisible() == id {
 		if emphasis {
 			background = surface.primaryHoverBg
-			border = palette.accent
+			border = surface.accentBorder
 		} else {
 			background = surface.btnHoverBg
-			border = palette.accent
+			border = surface.accentBorder
 		}
 	}
-	canvas.RoundedBorder(bounds, 7, 1, border, background)
+	canvas.RoundedBorder(bounds, 8, 1, border, background)
 	size := state.interfaceSize(11)
 	canvas.LabelCenter(canvas.FitLine(text, size, gfx.WeightMedium, bounds.Width-10), bounds, gfx.TextStyle{Size: size, Color: ink, Weight: gfx.WeightMedium})
 	return hitButton(canvas, id, bounds, label)

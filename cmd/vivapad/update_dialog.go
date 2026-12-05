@@ -17,6 +17,7 @@ import (
 	"github.com/vivaui/viva/update"
 	"vivapad/internal/buildinfo"
 	"vivapad/internal/document"
+	"vivapad/internal/syntax"
 	"vivapad/internal/updater"
 )
 
@@ -365,25 +366,26 @@ func (state *model) paintUpdatePreferences(canvas *gfx.Canvas, body gfx.Rect) {
 	if panel.buildRows == nil {
 		panel.buildRows = diagnosticRows()
 	}
-	if body.Height < 380 || body.Width < 460 {
+	if body.Height < 400 || body.Width < 480 {
 		state.paintUpdatePreferencesCompact(canvas, body)
 		return
 	}
 	surface := state.settingsColors()
 
-	// 1. VivaPad Brand Identity Card
-	downloading := panel.operation != nil && panel.operation.download
-	heroH := float32(56)
-	tileH := float32(40)
-	rowH := float32(40)
-	linkCardH := float32(52)
-	if downloading || panel.candidate != nil {
-		heroH, tileH, rowH, linkCardH = 50, 34, 34, 46
-	}
-	hero := state.settingsCard(canvas, body, heroH)
-	badge := gfx.Rect{X: hero.bounds.X + 14, Y: hero.bounds.Y + (heroH-34)/2, Width: 34, Height: 34}
-	canvas.Rounded(badge, 9, surface.brandBg)
-	canvas.DrawIcon(codeIcon, badge.Inset(gfx.All(8)), surface.brandText)
+	// 1. Original Gradient Brand Showcase Hero + Docked Frosted Spec Strip
+	heroH := float32(150)
+	heroRect := gfx.Rect{X: body.X, Y: body.Y, Width: body.Width, Height: heroH}
+	canvas.Elevate(heroRect, 14, gfx.ShadowSM)
+	canvas.FillGradient(heroRect, 14, 135, []gfx.GradientStop{
+		gfx.Stop(0, surface.heroStops[0]),
+		gfx.Stop(0.55, surface.heroStops[1]),
+		gfx.Stop(1, surface.heroStops[2]),
+	})
+	canvas.RoundedBorder(heroRect, 14, 1, gfx.RGBA(255, 255, 255, 0.14), gfx.Color{})
+
+	badge := gfx.Rect{X: heroRect.X + 18, Y: heroRect.Y + 20, Width: 44, Height: 44}
+	canvas.RoundedBorder(badge, 12, 1, gfx.RGBA(255, 255, 255, 0.24), gfx.RGBA(255, 255, 255, 0.14))
+	canvas.DrawIcon(codeIcon, badge.Inset(gfx.All(10)), gfx.RGB24(0xffffff))
 
 	copyBase := state.tr("Copy Diagnostics", "复制诊断信息")
 	copyLabel := copyBase
@@ -391,19 +393,36 @@ func (state *model) paintUpdatePreferences(canvas *gfx.Canvas, body gfx.Rect) {
 		copyLabel = state.tr("Copied", "已复制")
 	}
 	copyW := state.settingsButtonWidth(canvas, copyBase)
-	copyBounds := gfx.Rect{X: hero.bounds.X + hero.bounds.Width - copyW - 14, Y: hero.bounds.Y + (heroH-28)/2, Width: copyW, Height: 28}
-	titleX := badge.X + badge.Width + 12
-	titleW := max(40, copyBounds.X-titleX-12)
-	state.settingsLabel(canvas, "VivaPad", gfx.Rect{X: titleX, Y: hero.bounds.Y + max(6, (heroH-38)/2), Width: titleW, Height: 20}, palette.text, 15, gfx.WeightSemibold)
-	state.interfaceLabel(canvas, state.tr("Lightweight native cross-platform text editor", "轻量极速的跨平台原生文本编辑器"), gfx.Rect{X: titleX, Y: hero.bounds.Y + max(26, (heroH-38)/2+20), Width: titleW, Height: 17}, palette.muted, 11)
-	if state.settingsButton(canvas, copyDiagnosticsID, copyBounds, copyLabel, false) {
+	copyBounds := gfx.Rect{X: heroRect.X + heroRect.Width - copyW - 18, Y: heroRect.Y + 28, Width: copyW, Height: 29}
+	copyBg, copyBorder := gfx.RGBA(255, 255, 255, 0.14), gfx.RGBA(255, 255, 255, 0.28)
+	if canvas.Hovered() == copyDiagnosticsID {
+		copyBg, copyBorder = gfx.RGBA(255, 255, 255, 0.24), gfx.RGBA(255, 255, 255, 0.48)
+	}
+	canvas.RoundedBorder(copyBounds, 8, 1, copyBorder, copyBg)
+	canvas.LabelCenter(copyLabel, copyBounds, gfx.TextStyle{Size: state.interfaceSize(11), Weight: gfx.WeightMedium, Color: gfx.RGB24(0xffffff)})
+	if hitButton(canvas, copyDiagnosticsID, copyBounds, copyLabel) {
 		state.copyDiagnosticsToClipboard()
 	}
 
-	// 2. Version & Runtime 2x2 Spec Grid Card
-	body.Y += heroH + 8
-	specCardH := tileH*2 + 24
-	spec := state.settingsCard(canvas, body, specCardH)
+	titleX := badge.X + badge.Width + 14
+	titleW := max(40, copyBounds.X-titleX-12)
+	titleRect := gfx.Rect{X: titleX, Y: heroRect.Y + 19, Width: min(canvas.TextWidthWeight("VivaPad", state.interfaceSize(19), gfx.WeightSemibold)+6, titleW), Height: 24}
+	state.settingsLabel(canvas, "VivaPad", titleRect, gfx.RGB24(0xffffff), 19, gfx.WeightSemibold)
+	pillText := "v0.6"
+	pillW := canvas.TextWidthWeight(pillText, 10, gfx.WeightSemibold) + 14
+	if titleRect.X+titleRect.Width+6+pillW < copyBounds.X-8 {
+		pillRect := gfx.Rect{X: titleRect.X + titleRect.Width + 6, Y: heroRect.Y + 22, Width: pillW, Height: 18}
+		canvas.RoundedBorder(pillRect, 9, 1, gfx.RGBA(255, 255, 255, 0.24), gfx.RGBA(255, 255, 255, 0.14))
+		canvas.LabelCenter(pillText, pillRect, gfx.TextStyle{Size: 10, Color: gfx.RGB24(0xffffff), Weight: gfx.WeightSemibold})
+	}
+	tagline := state.tr("Lightweight native cross-platform code & large-file studio", "轻量极速的跨平台原生代码与大文件编辑工作台")
+	canvas.Label(canvas.FitLine(tagline, state.interfaceSize(11.5), gfx.WeightRegular, titleW), gfx.Rect{X: titleX, Y: heroRect.Y + 46, Width: titleW, Height: 18}, gfx.TextStyle{Size: state.interfaceSize(11.5), Color: gfx.RGBA(255, 255, 255, 0.78)})
+
+	// Inset Floating Frosted 4-Column Spec Dock inside Hero (never bleeds rounded corners)
+	specStripH := float32(48)
+	specStrip := gfx.Rect{X: heroRect.X + 12, Y: heroRect.Y + heroH - specStripH - 10, Width: heroRect.Width - 24, Height: specStripH}
+	canvas.RoundedBorder(specStrip, 10, 1, gfx.RGBA(255, 255, 255, 0.14), gfx.RGBA(0, 0, 0, 0.24))
+
 	versionText := "v" + buildinfo.Version
 	if buildinfo.Channel != "" && buildinfo.Channel != "stable" {
 		versionText += " (" + buildinfo.Channel + ")"
@@ -420,46 +439,48 @@ func (state *model) paintUpdatePreferences(canvas *gfx.Canvas, body gfx.Rect) {
 		{codeIcon, state.tr("Build", "构建"), state.formatBuildCommitDisplay(), panel.buildRows[2], updateBuildScope.At(2)},
 		{terminalIcon, state.tr("Runtime", "运行时"), runtime.Version(), panel.buildRows[3], updateBuildScope.At(3)},
 	}
-	tileColW := (spec.bounds.Width - 28 - 8) / 2
+	colWeights := [4]float32{0.31, 0.24, 0.21, 0.24}
+	colX := specStrip.X
 	for index, tile := range tiles {
-		col := float32(index % 2)
-		rowIdx := float32(index / 2)
-		tr := gfx.Rect{
-			X:      spec.bounds.X + 14 + col*(tileColW+8),
-			Y:      spec.bounds.Y + 8 + rowIdx*(tileH+8),
-			Width:  tileColW,
-			Height: tileH,
+		w := specStrip.Width * colWeights[index]
+		tr := gfx.Rect{X: colX, Y: specStrip.Y + 2, Width: w, Height: specStripH - 4}
+		colX += w
+		if index > 0 {
+			canvas.Fill(gfx.Rect{X: tr.X, Y: specStrip.Y + 9, Width: 1, Height: specStripH - 18}, gfx.RGBA(255, 255, 255, 0.14))
 		}
-		canvas.Rounded(tr, 8, surface.tile)
-		canvas.DrawIcon(tile.icon, gfx.Rect{X: tr.X + 10, Y: tr.Y + 6, Width: 11, Height: 11}, palette.muted)
-		state.interfaceLabel(canvas, tile.label, gfx.Rect{X: tr.X + 25, Y: tr.Y + 4, Width: max(12, tr.Width-35), Height: 14}, palette.muted, 10)
-		val := canvas.FitLine(tile.value, state.interfaceSize(11.5), gfx.WeightMedium, max(20, tr.Width-20))
-		canvas.Label(val, gfx.Rect{X: tr.X + 10, Y: tr.Y + max(17, tileH-20), Width: max(20, tr.Width-20), Height: 17}, gfx.TextStyle{Size: state.interfaceSize(11.5), Color: palette.text, Weight: gfx.WeightMedium})
+		canvas.DrawIcon(tile.icon, gfx.Rect{X: tr.X + 12, Y: tr.Y + 6, Width: 11, Height: 11}, gfx.RGBA(255, 255, 255, 0.65))
+		canvas.Label(canvas.FitLine(tile.label, state.interfaceSize(10), gfx.WeightMedium, max(12, tr.Width-32)), gfx.Rect{X: tr.X + 27, Y: tr.Y + 4, Width: max(12, tr.Width-32), Height: 14}, gfx.TextStyle{Size: state.interfaceSize(10), Color: gfx.RGBA(255, 255, 255, 0.68), Weight: gfx.WeightMedium})
+		valMaxW := max(20, tr.Width-24)
+		valSize := state.interfaceSize(11)
+		for valSize > 9.0 && canvas.TextWidthWeight(tile.value, valSize, gfx.WeightSemibold) > valMaxW {
+			valSize -= 0.5
+		}
+		val := canvas.FitLine(tile.value, valSize, gfx.WeightSemibold, valMaxW)
+		canvas.Label(val, gfx.Rect{X: tr.X + 12, Y: tr.Y + 21, Width: valMaxW, Height: 18}, gfx.TextStyle{Size: valSize, Color: gfx.RGB24(0xffffff), Weight: gfx.WeightSemibold})
 		canvas.HoverHint(page, tr, tile.hitLabel, tile.hitTarget)
 		canvas.HitWithOptions(tile.hitTarget, tr, tile.hitLabel, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	}
 
-	// 3. Software Update Card (exact height matching active state — zero awkward void)
-	body.Y += specCardH + 8
-	updateH := rowH*2 + 54
-	if downloading {
-		updateH = rowH*2 + 102
-	} else if panel.candidate != nil {
-		updateH = rowH*2 + 78
+	// 2. Asymmetric 2-Column Bento below Hero
+	downloading := panel.operation != nil && panel.operation.download
+	body.Y += heroH + 14
+	availH := body.Height - heroH - 14
+	bentoH := min(float32(190), availH)
+	if downloading || panel.candidate != nil {
+		bentoH = max(float32(216), min(244, availH))
 	}
-	maxUpdateH := max(float32(128), body.Height-heroH-specCardH-linkCardH-24)
-	if !downloading && panel.candidate == nil {
-		updateH = min(updateH, maxUpdateH)
-	} else {
-		updateH = maxUpdateH
+	leftW := float32(int((body.Width - 12) * 0.61))
+	rightW := body.Width - leftW - 12
+
+	rowH := float32(44)
+	if bentoH < 185 {
+		rowH = 40
 	}
-	updateCard := state.settingsCard(canvas, body, updateH)
+	updateCard := state.settingsCard(canvas, gfx.Rect{X: body.X, Y: body.Y, Width: leftW, Height: bentoH}, bentoH)
 	state.paintUpdateControlsSpacious(canvas, updateCard, rowH)
 
-	// 4. Project & Feedback Interactive Cards
-	body.Y += updateH + 8
-	linksCard := state.settingsCard(canvas, body, linkCardH)
-	linkW := (linksCard.bounds.Width - 28 - 8) / 2
+	linkGap := float32(10)
+	linkH := (bentoH - linkGap) / 2
 	linkItems := []struct {
 		id       gfx.ID
 		icon     gfx.Icon
@@ -467,35 +488,41 @@ func (state *model) paintUpdatePreferences(canvas *gfx.Canvas, body gfx.Rect) {
 		subtitle string
 		url      string
 	}{
-		{updateProjectID, codeIcon, state.tr("Project Home", "项目主页"), "GitHub · vivapad", projectPageURL},
-		{updateIssuesID, sparklesIcon, state.tr("Issues", "问题反馈"), state.tr("Bug reports & feedback", "提交缺陷与改进建议"), projectPageURL + "/issues"},
+		{updateProjectID, codeIcon, state.tr("Project Home", "项目主页"), state.tr("Source code & release notes on GitHub", "在 GitHub 浏览源码与发行说明"), projectPageURL},
+		{updateIssuesID, sparklesIcon, state.tr("Issues & Feedback", "问题与建议"), state.tr("Report bugs or request desktop features", "提交缺陷报告或功能改进建议"), projectPageURL + "/issues"},
 	}
 	for index, item := range linkItems {
-		tilePad := float32(6)
 		tile := gfx.Rect{
-			X:      linksCard.bounds.X + 14 + float32(index)*(linkW+8),
-			Y:      linksCard.bounds.Y + tilePad,
-			Width:  linkW,
-			Height: linkCardH - tilePad*2,
+			X:      body.X + leftW + 12,
+			Y:      body.Y + float32(index)*(linkH+linkGap),
+			Width:  rightW,
+			Height: linkH,
 		}
-		bg := surface.tile
+		bg, borderCol := surface.card, surface.border
 		if canvas.Hovered() == item.id {
-			bg = surface.tileHover
+			bg, borderCol = surface.tile, surface.accentBorder
 		}
 		if canvas.FocusVisible() == item.id {
-			canvas.RoundedBorder(tile, 8, 1, palette.accent, bg)
-		} else {
-			canvas.Rounded(tile, 8, bg)
+			borderCol = surface.accent
 		}
-		canvas.DrawIcon(item.icon, gfx.Rect{X: tile.X + 10, Y: tile.Y + (tile.Height-14)/2, Width: 14, Height: 14}, palette.accent)
-		canvas.DrawIcon(externalIcon, gfx.Rect{X: tile.X + tile.Width - 22, Y: tile.Y + (tile.Height-12)/2, Width: 12, Height: 12}, palette.muted)
-		textX := tile.X + 30
-		textW := max(20, tile.X+tile.Width-28-textX)
-		if tile.Height < 38 {
-			state.settingsLabel(canvas, item.title, gfx.Rect{X: textX, Y: tile.Y, Width: textW, Height: tile.Height}, palette.text, 12, gfx.WeightMedium)
-		} else {
-			state.settingsLabel(canvas, item.title, gfx.Rect{X: textX, Y: tile.Y + 4, Width: textW, Height: 17}, palette.text, 12, gfx.WeightMedium)
-			state.interfaceLabel(canvas, item.subtitle, gfx.Rect{X: textX, Y: tile.Y + 21, Width: textW, Height: 14}, palette.muted, 10)
+		if state.renderTheme == syntax.ClassicLight {
+			canvas.Elevate(tile, 12, gfx.ShadowXS)
+		}
+		canvas.RoundedBorder(tile, 12, 1, borderCol, bg)
+		badgeBox := gfx.Rect{X: tile.X + 14, Y: tile.Y + 12, Width: 28, Height: 28}
+		canvas.Rounded(badgeBox, 8, surface.accentSoft)
+		canvas.DrawIcon(item.icon, badgeBox.Inset(gfx.All(7)), surface.accent)
+		canvas.DrawIcon(externalIcon, gfx.Rect{X: tile.X + tile.Width - 24, Y: tile.Y + 14, Width: 11, Height: 11}, palette.muted)
+
+		titleTop := tile.Y + 46
+		state.settingsLabel(canvas, item.title, gfx.Rect{X: tile.X + 14, Y: titleTop, Width: tile.Width - 28, Height: 18}, palette.text, 12.5, gfx.WeightSemibold)
+		subSize := state.interfaceSize(10.5)
+		subTop := titleTop + 19
+		for lineIdx, line := range canvas.WrapLines(nil, item.subtitle, subSize, gfx.WeightRegular, tile.Width-28, 2) {
+			if subTop+float32(lineIdx)*14+13 > tile.Y+tile.Height-5 {
+				break
+			}
+			smallLabel(canvas, line, gfx.Rect{X: tile.X + 14, Y: subTop + float32(lineIdx)*14, Width: tile.Width - 28, Height: 13}, palette.muted, subSize)
 		}
 		canvas.HitWithOptions(item.id, tile, item.title, gfx.HitOptions{Role: gfx.RoleButton})
 		if canvas.Clicked(item.id) {
@@ -655,8 +682,9 @@ func (state *model) paintUpdateControlsSpacious(canvas *gfx.Canvas, card setting
 		state.selectUpdateChannel([]string{"stable", "beta"}[selected])
 		return
 	}
-	if state.paintPreferenceToggle(canvas, updateAutoID, card.row(canvas, rowH, rowH), state.tr("Automatic updates", "自动更新"),
-		state.tr("Check after five seconds and hourly; ask before installation", "启动五秒后及每小时检查；安装前确认"), state.autoUpdate) {
+	subH := min(float32(54), max(46, rowH+10))
+	if state.paintPreferenceToggleWithSubtitle(canvas, updateAutoID, card.row(canvas, rowH, subH), state.tr("Automatic updates", "自动更新"),
+		state.tr("Check quietly and ask before install", "后台静默检查；安装前确认"), state.autoUpdate) {
 		state.autoUpdate = !state.autoUpdate
 		state.saveGeneralPreferences()
 		if state.autoUpdate {
@@ -666,7 +694,7 @@ func (state *model) paintUpdateControlsSpacious(canvas *gfx.Canvas, card setting
 		}
 	}
 
-	statusArea := card.row(canvas, rowH*2, card.bounds.Height-rowH*2)
+	statusArea := card.row(canvas, rowH+subH, max(44, card.bounds.Height-rowH-subH))
 	status := state.updateStatus()
 	lineH := max(float32(17), state.interfaceSize(14))
 	job := panel.operation

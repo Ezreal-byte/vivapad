@@ -24,13 +24,20 @@ var (
 type settingsSurface struct {
 	canvas          gfx.Color
 	sidebar         gfx.Color
+	sidebarTop      gfx.Color
+	sidebarBottom   gfx.Color
 	card            gfx.Color
 	tile            gfx.Color
 	tileHover       gfx.Color
 	border          gfx.Color
 	divider         gfx.Color
+	accent          gfx.Color
+	accentHover     gfx.Color
+	accentSoft      gfx.Color
+	accentBorder    gfx.Color
 	navActive       gfx.Color
 	navHover        gfx.Color
+	navBar          gfx.Color
 	navActiveText   gfx.Color
 	navIcon         gfx.Color
 	navActiveIcon   gfx.Color
@@ -48,73 +55,134 @@ type settingsSurface struct {
 	primaryText     gfx.Color
 	toggleOn        gfx.Color
 	toggleOff       gfx.Color
-	brandBg         gfx.Color
+	brandStops      [2]gfx.Color
 	brandText       gfx.Color
+	heroStops       [3]gfx.Color
 }
 
 func (state *model) settingsColors() settingsSurface {
 	palette := state.palette()
 	if state.renderTheme == syntax.ClassicLight {
+		// Warm Paper & Electric Indigo
 		return settingsSurface{
-			canvas:          gfx.RGB24(0xf3f4f6),
-			sidebar:         gfx.RGB24(0xf8f9fb),
+			canvas:          gfx.RGB24(0xfaf8f5),
+			sidebar:         gfx.RGB24(0xf2efe9),
+			sidebarTop:      gfx.RGB24(0xf4f1eb),
+			sidebarBottom:   gfx.RGB24(0xeae5dc),
 			card:            gfx.RGB24(0xffffff),
-			tile:            gfx.RGB24(0xf3f4f6),
-			tileHover:       gfx.RGB24(0xe9ecf1),
-			border:          gfx.RGB24(0xe5e7eb),
-			divider:         gfx.RGB24(0xeff1f4),
-			navActive:       gfx.RGB24(0xe5e8ee),
-			navHover:        gfx.RGB24(0xedeff3),
-			navActiveText:   gfx.RGB24(0x111827),
-			navIcon:         gfx.RGB24(0x6b7280),
-			navActiveIcon:   gfx.RGB24(0x111827),
-			segTrack:        gfx.RGB24(0xebedf0),
-			segTrackBorder:  gfx.RGB24(0xe2e5ea),
+			tile:            gfx.RGB24(0xf5f2ec),
+			tileHover:       gfx.RGB24(0xede8df),
+			border:          gfx.RGB24(0xe4dfd5),
+			divider:         gfx.RGB24(0xefece5),
+			accent:          gfx.RGB24(0x4f46e5),
+			accentHover:     gfx.RGB24(0x4338ca),
+			accentSoft:      gfx.RGB24(0xeef2ff),
+			accentBorder:    gfx.RGB24(0xc7d2fe),
+			navActive:       gfx.RGB24(0xffffff),
+			navHover:        gfx.RGBA(255, 255, 255, 0.58),
+			navBar:          gfx.RGB24(0x4f46e5),
+			navActiveText:   gfx.RGB24(0x1e1b4b),
+			navIcon:         gfx.RGB24(0x78716c),
+			navActiveIcon:   gfx.RGB24(0x4f46e5),
+			segTrack:        gfx.RGB24(0xece8e0),
+			segTrackBorder:  gfx.RGB24(0xe2ddd2),
 			segActive:       gfx.RGB24(0xffffff),
-			segActiveBorder: gfx.RGB24(0xd8dce3),
-			segActiveText:   gfx.RGB24(0x111827),
+			segActiveBorder: gfx.RGB24(0xd5cfc3),
+			segActiveText:   gfx.RGB24(0x1e1b4b),
 			btnBg:           gfx.RGB24(0xffffff),
-			btnBorder:       gfx.RGB24(0xd5d9e2),
-			btnHoverBg:      gfx.RGB24(0xf3f4f6),
+			btnBorder:       gfx.RGB24(0xdad4c9),
+			btnHoverBg:      gfx.RGB24(0xf6f3ee),
 			btnText:         gfx.RGB24(0x1f2937),
-			primaryBg:       gfx.RGB24(0x18181b),
-			primaryHoverBg:  gfx.RGB24(0x27272a),
+			primaryBg:       gfx.RGB24(0x4f46e5),
+			primaryHoverBg:  gfx.RGB24(0x4338ca),
 			primaryText:     gfx.RGB24(0xffffff),
-			toggleOn:        gfx.RGB24(0x16a34a),
-			toggleOff:       gfx.RGB24(0xd1d5db),
-			brandBg:         gfx.RGB24(0x2563eb),
+			toggleOn:        gfx.RGB24(0x4f46e5),
+			toggleOff:       gfx.RGB24(0xd6d2c8),
+			brandStops:      [2]gfx.Color{gfx.RGB24(0x4f46e5), gfx.RGB24(0x7c3aed)},
 			brandText:       gfx.RGB24(0xffffff),
+			heroStops:       [3]gfx.Color{gfx.RGB24(0x1e1b4b), gfx.RGB24(0x312e81), gfx.RGB24(0x4338ca)},
 		}
 	}
+	if state.renderTheme == syntax.Monokai {
+		// Espresso Charcoal & Acid Chartreuse
+		return settingsSurface{
+			canvas:          gfx.RGB24(0x1f201a),
+			sidebar:         gfx.RGB24(0x191a15),
+			sidebarTop:      gfx.RGB24(0x1a1b16),
+			sidebarBottom:   gfx.RGB24(0x151612),
+			card:            gfx.RGB24(0x282923),
+			tile:            gfx.RGB24(0x30322a),
+			tileHover:       gfx.RGB24(0x3a3c32),
+			border:          gfx.RGB24(0x3e4036),
+			divider:         gfx.RGB24(0x32342c),
+			accent:          gfx.RGB24(0xa6e22e),
+			accentHover:     gfx.RGB24(0x95ce24),
+			accentSoft:      gfx.RGB24(0x313723),
+			accentBorder:    gfx.RGB24(0x566439),
+			navActive:       gfx.RGB24(0x31332a),
+			navHover:        gfx.RGB24(0x262820),
+			navBar:          gfx.RGB24(0xa6e22e),
+			navActiveText:   gfx.RGB24(0xf8f8f2),
+			navIcon:         gfx.RGB24(0xa6a596),
+			navActiveIcon:   gfx.RGB24(0xa6e22e),
+			segTrack:        gfx.RGB24(0x191a15),
+			segTrackBorder:  gfx.RGB24(0x33352c),
+			segActive:       gfx.RGB24(0x35372d),
+			segActiveBorder: gfx.RGB24(0x525447),
+			segActiveText:   gfx.RGB24(0xf8f8f2),
+			btnBg:           gfx.RGB24(0x303229),
+			btnBorder:       gfx.RGB24(0x47493d),
+			btnHoverBg:      gfx.RGB24(0x3c3e33),
+			btnText:         gfx.RGB24(0xf8f8f2),
+			primaryBg:       gfx.RGB24(0xa6e22e),
+			primaryHoverBg:  gfx.RGB24(0xb7ef42),
+			primaryText:     gfx.RGB24(0x181914),
+			toggleOn:        gfx.RGB24(0xa6e22e),
+			toggleOff:       gfx.RGB24(0x45473d),
+			brandStops:      [2]gfx.Color{gfx.RGB24(0xa6e22e), gfx.RGB24(0x66d9ef)},
+			brandText:       gfx.RGB24(0x181914),
+			heroStops:       [3]gfx.Color{gfx.RGB24(0x22241b), gfx.RGB24(0x2f3422), gfx.RGB24(0x3b4428)},
+		}
+	}
+	// Obsidian Slate & Luminous Periwinkle (Modern Dark)
+	_ = palette
 	return settingsSurface{
-		canvas:          palette.editorBackground,
-		sidebar:         palette.tabs,
-		card:            palette.popup,
-		tile:            palette.tab,
-		tileHover:       palette.hover,
-		border:          palette.border,
-		divider:         palette.chromeLine,
-		navActive:       palette.selectedRow,
-		navHover:        palette.toolbarHover,
-		navActiveText:   palette.text,
-		navIcon:         palette.muted,
-		navActiveIcon:   palette.accent,
-		segTrack:        palette.tab,
-		segTrackBorder:  palette.border,
-		segActive:       palette.popup,
-		segActiveBorder: palette.border,
-		segActiveText:   palette.text,
-		btnBg:           palette.toolbar,
-		btnBorder:       palette.border,
-		btnHoverBg:      palette.hover,
-		btnText:         palette.text,
-		primaryBg:       palette.accent,
-		primaryHoverBg:  palette.accent,
-		primaryText:     gfx.RGB24(0x111827),
-		toggleOn:        gfx.RGB24(0x22c55e),
-		toggleOff:       palette.border,
-		brandBg:         palette.accent,
-		brandText:       gfx.RGB24(0x111827),
+		canvas:          gfx.RGB24(0x13161e),
+		sidebar:         gfx.RGB24(0x161a23),
+		sidebarTop:      gfx.RGB24(0x181c26),
+		sidebarBottom:   gfx.RGB24(0x12151d),
+		card:            gfx.RGB24(0x1b202c),
+		tile:            gfx.RGB24(0x222838),
+		tileHover:       gfx.RGB24(0x2a3144),
+		border:          gfx.RGB24(0x2b3346),
+		divider:         gfx.RGB24(0x242a3a),
+		accent:          gfx.RGB24(0x818cf8),
+		accentHover:     gfx.RGB24(0x6366f1),
+		accentSoft:      gfx.RGB24(0x232844),
+		accentBorder:    gfx.RGB24(0x454f82),
+		navActive:       gfx.RGB24(0x23293b),
+		navHover:        gfx.RGB24(0x1f2433),
+		navBar:          gfx.RGB24(0x818cf8),
+		navActiveText:   gfx.RGB24(0xf8fafc),
+		navIcon:         gfx.RGB24(0x94a3b8),
+		navActiveIcon:   gfx.RGB24(0x818cf8),
+		segTrack:        gfx.RGB24(0x12151d),
+		segTrackBorder:  gfx.RGB24(0x262d3f),
+		segActive:       gfx.RGB24(0x272f44),
+		segActiveBorder: gfx.RGB24(0x3e4866),
+		segActiveText:   gfx.RGB24(0xf8fafc),
+		btnBg:           gfx.RGB24(0x23293a),
+		btnBorder:       gfx.RGB24(0x363f57),
+		btnHoverBg:      gfx.RGB24(0x2d354a),
+		btnText:         gfx.RGB24(0xe2e8f0),
+		primaryBg:       gfx.RGB24(0x6366f1),
+		primaryHoverBg:  gfx.RGB24(0x4f46e5),
+		primaryText:     gfx.RGB24(0xffffff),
+		toggleOn:        gfx.RGB24(0x6366f1),
+		toggleOff:       gfx.RGB24(0x32394c),
+		brandStops:      [2]gfx.Color{gfx.RGB24(0x6366f1), gfx.RGB24(0x8b5cf6)},
+		brandText:       gfx.RGB24(0xffffff),
+		heroStops:       [3]gfx.Color{gfx.RGB24(0x17153b), gfx.RGB24(0x2e236c), gfx.RGB24(0x433d8b)},
 	}
 }
 
@@ -143,11 +211,11 @@ func (state *model) closePreferences() {
 func (state *model) preferencesDialogSize(viewport gfx.Size) (float32, float32) {
 	maxW, maxH := max(0, viewport.Width-32), max(0, viewport.Height-48)
 	minW, minH := min(float32(560), maxW), min(float32(360), maxH)
-	width := float32(860)
+	width := float32(920)
 	if state.prefsCustomWidth > 0 {
 		width = state.prefsCustomWidth
 	}
-	height := float32(528)
+	height := float32(538)
 	if state.prefsCustomHeight > 0 {
 		height = state.prefsCustomHeight
 	}
@@ -206,38 +274,55 @@ func (state *model) paintPreferencesDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.SetEscapeTarget(escape)
 	canvas.PushLayer(3)
 	viewport := gfx.Rect{Width: size.Width, Height: size.Height}
-	canvas.Fill(viewport, gfx.RGBA(0, 0, 0, 0.30))
+	canvas.Fill(viewport, gfx.RGBA(10, 12, 18, 0.36))
 	canvas.HitWithOptions(dialogBackdropID, viewport, "Preferences dialog", gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 	canvas.PushLayer(4)
 
 	width, height := state.preferencesDialogSize(size)
 	x, y := (size.Width-width)/2, (size.Height-height)/2
 	shell := gfx.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.Elevate(shell, 12, gfx.ShadowLG)
-	canvas.RoundedBorder(shell, 12, 1, surface.border, surface.canvas)
+	canvas.Elevate(shell, 16, gfx.ShadowLG)
+	canvas.RoundedBorder(shell, 16, 1, surface.border, surface.canvas)
 
-	sidebar := min(float32(204), max(float32(180), width*.27))
+	sidebar := min(float32(218), max(float32(186), width*.24))
 	if width < 700 {
-		sidebar = min(float32(166), width*.273)
+		sidebar = min(float32(164), width*.268)
 	}
 	canvas.Clip(gfx.Rect{X: x + 1, Y: y + 1, Width: sidebar - 1, Height: height - 2})
-	canvas.Rounded(shell.Inset(gfx.All(1)), 11, surface.sidebar)
+	canvas.FillGradient(shell.Inset(gfx.All(1)), 15, 180, []gfx.GradientStop{
+		gfx.Stop(0, surface.sidebarTop),
+		gfx.Stop(1, surface.sidebarBottom),
+	})
 	canvas.Unclip()
 	canvas.Fill(gfx.Rect{X: x + sidebar, Y: y + 1, Width: 1, Height: height - 2}, surface.border)
 
-	state.settingsLabel(canvas, state.tr("Settings", "设置"), gfx.Rect{X: x + 18, Y: y + 14, Width: sidebar - 32, Height: 28}, palette.text, 15, gfx.WeightSemibold)
-
 	showSearch := height >= 440 && sidebar >= 164
-	navTop := y + 48
+	if showSearch {
+		crestRect := gfx.Rect{X: x + 16, Y: y + 16, Width: 26, Height: 26}
+		canvas.FillGradient(crestRect, 7, 135, []gfx.GradientStop{
+			gfx.Stop(0, surface.brandStops[0]),
+			gfx.Stop(1, surface.brandStops[1]),
+		})
+		canvas.DrawIcon(codeIcon, crestRect.Inset(gfx.All(6)), surface.brandText)
+		state.settingsLabel(canvas, "VivaPad", gfx.Rect{X: x + 50, Y: y + 13, Width: sidebar - 104, Height: 18}, palette.text, 13.5, gfx.WeightSemibold)
+		state.interfaceLabel(canvas, state.tr("Preferences", "偏好设置"), gfx.Rect{X: x + 50, Y: y + 32, Width: sidebar - 104, Height: 14}, palette.muted, 9.5)
+		verBadge := gfx.Rect{X: x + sidebar - 46, Y: y + 19, Width: 32, Height: 17}
+		canvas.RoundedBorder(verBadge, 8.5, 1, surface.accentBorder, surface.accentSoft)
+		canvas.LabelCenter("v0.6", verBadge, gfx.TextStyle{Size: 9.5, Color: surface.accent, Weight: gfx.WeightSemibold})
+	} else {
+		state.settingsLabel(canvas, state.tr("Settings", "设置"), gfx.Rect{X: x + 18, Y: y + 12, Width: sidebar - 32, Height: 26}, palette.text, 15, gfx.WeightSemibold)
+	}
+
+	navTop := y + 44
 	query := ""
 	if showSearch {
 		state.ensurePreferencesSearch()
-		searchRect := gfx.Rect{X: x + 12, Y: y + 46, Width: sidebar - 24, Height: 30}
+		searchRect := gfx.Rect{X: x + 12, Y: y + 54, Width: sidebar - 24, Height: 30}
 		searchBorder := surface.border
 		if canvas.Focused() == preferencesSearchID {
-			searchBorder = palette.accent
+			searchBorder = surface.accent
 		}
-		canvas.RoundedBorder(searchRect, 7, 1, searchBorder, surface.card)
+		canvas.RoundedBorder(searchRect, 8, 1, searchBorder, surface.card)
 		canvas.DrawIcon(searchIcon, gfx.Rect{X: searchRect.X + 9, Y: searchRect.Y + 8, Width: 13, Height: 13}, palette.muted)
 		innerSearch := gfx.Rect{X: searchRect.X + 20, Y: searchRect.Y + 1, Width: searchRect.Width - 22, Height: searchRect.Height - 2}
 		inputTheme := state.uiTheme()
@@ -253,7 +338,7 @@ func (state *model) paintPreferencesDialog(canvas *gfx.Canvas, size gfx.Size) {
 			PlatformEditing: canvas.Focused() == preferencesSearchID,
 		})
 		query = state.preferencesSearch.String()
-		navTop = y + 86
+		navTop = y + 96
 	} else if state.preferencesSearch != nil {
 		query = state.preferencesSearch.String()
 	}
@@ -292,13 +377,14 @@ func (state *model) paintPreferencesDialog(canvas *gfx.Canvas, size gfx.Size) {
 	}
 
 	showGroupDividers := height >= 440 && strings.TrimSpace(query) == ""
+	groupHeadingH := float32(20)
 	dividerCount := 0
 	if showGroupDividers {
-		dividerCount = 2
+		dividerCount = 3
 	}
-	navAvail := max(0, y+height-12-navTop-float32(dividerCount)*11)
+	navAvail := max(0, y+height-16-navTop-float32(dividerCount)*groupHeadingH)
 	count := max(1, len(filtered))
-	navHeight := min(float32(32), max(0, (navAvail-float32(count-1)*3)/float32(count)))
+	navHeight := min(float32(31), max(0, (navAvail-float32(count-1)*3)/float32(count)))
 	compactNav := height < 440 || sidebar < 185
 	iconSize := min(float32(14), max(11, navHeight-10))
 	navTextSize := float32(12.5)
@@ -306,12 +392,22 @@ func (state *model) paintPreferencesDialog(canvas *gfx.Canvas, size gfx.Size) {
 		iconSize = min(float32(12), iconSize)
 		navTextSize = 11.5
 	}
+	groupTitles := [3]string{
+		state.tr("WORKSPACE", "工作台"),
+		state.tr("PRINT", "打印排版"),
+		state.tr("SYSTEM", "系统与关于"),
+	}
 	navY := navTop
 	prevGroup := -1
 	for _, category := range filtered {
-		if showGroupDividers && prevGroup >= 0 && category.group != prevGroup {
-			canvas.Fill(gfx.Rect{X: x + 18, Y: navY + 4, Width: sidebar - 36, Height: 1}, surface.divider)
-			navY += 10
+		if showGroupDividers && category.group != prevGroup {
+			if prevGroup >= 0 {
+				navY += 6
+			}
+			if category.group >= 0 && category.group < len(groupTitles) {
+				state.settingsLabel(canvas, groupTitles[category.group], gfx.Rect{X: x + 16, Y: navY, Width: sidebar - 32, Height: 16}, palette.muted, 9.5, gfx.WeightSemibold)
+			}
+			navY += 18
 		}
 		prevGroup = category.group
 		bounds := gfx.Rect{X: x + 10, Y: navY, Width: sidebar - 20, Height: navHeight}
@@ -321,14 +417,19 @@ func (state *model) paintPreferencesDialog(canvas *gfx.Canvas, size gfx.Size) {
 		if selected {
 			active = category
 			ink, iconInk, weight = surface.navActiveText, surface.navActiveIcon, gfx.WeightSemibold
-			canvas.Rounded(bounds, 7, surface.navActive)
+			if state.renderTheme == syntax.ClassicLight {
+				canvas.Elevate(bounds, 8, gfx.ShadowXS)
+			}
+			canvas.RoundedBorder(bounds, 8, 1, surface.border, surface.navActive)
+			barH := min(float32(16), max(8, bounds.Height-10))
+			canvas.Rounded(gfx.Rect{X: bounds.X + 2.5, Y: bounds.Y + (bounds.Height-barH)/2, Width: 3, Height: barH}, 1.5, surface.navBar)
 		} else if canvas.Hovered() == category.id {
-			canvas.Rounded(bounds, 7, surface.navHover)
+			canvas.Rounded(bounds, 8, surface.navHover)
 		}
 		if canvas.FocusVisible() == category.id {
-			canvas.RoundedBorder(bounds, 7, 1, palette.accent, gfx.Color{})
+			canvas.RoundedBorder(bounds, 8, 1, surface.accent, gfx.Color{})
 		}
-		iconLeft := float32(10)
+		iconLeft := float32(12)
 		textGap := float32(8)
 		rightInset := float32(10)
 		if compactNav {
@@ -350,32 +451,57 @@ func (state *model) paintPreferencesDialog(canvas *gfx.Canvas, size gfx.Size) {
 		}
 	}
 
-	// Right reading column: centered cleanly on wide screens.
+	// Right reading column with integrated header close action.
 	paneX := x + sidebar + 1
 	paneW := width - sidebar - 2
 	horizPad := float32(18)
 	if paneW >= 540 {
-		horizPad = 26
+		horizPad = 28
 	}
 	maxColW := float32(660)
 	contentWidth := min(maxColW, max(100, paneW-horizPad*2))
 	contentX := paneX + (paneW-contentWidth)/2
 
 	compactHeader := height < 440
-	headerHeight := float32(74)
+	headerHeight := float32(72)
+	closeSize := float32(30)
+	closeBounds := gfx.Rect{X: max(contentX+contentWidth-closeSize, x+width-18-closeSize), Y: y + 16, Width: closeSize, Height: closeSize}
 	if compactHeader {
-		headerHeight = 54
+		headerHeight = 52
+		closeSize = 26
+		closeBounds = gfx.Rect{X: x + width - 12 - closeSize, Y: y + 10, Width: closeSize, Height: closeSize}
 	}
-	footerHeight := float32(46)
-	footerY := y + height - footerHeight
+	titleWidth := max(40, closeBounds.X-contentX-12)
 	if compactHeader {
-		state.settingsLabel(canvas, state.preferenceText(active.title), gfx.Rect{X: contentX, Y: y + 10, Width: contentWidth, Height: 22}, palette.text, 16, gfx.WeightSemibold)
-		state.interfaceLabel(canvas, state.tr(active.detail, active.zh), gfx.Rect{X: contentX, Y: y + 32, Width: contentWidth, Height: 18}, palette.muted, 11)
+		state.settingsLabel(canvas, state.preferenceText(active.title), gfx.Rect{X: contentX, Y: y + 9, Width: titleWidth, Height: 22}, palette.text, 16, gfx.WeightSemibold)
+		state.interfaceLabel(canvas, state.tr(active.detail, active.zh), gfx.Rect{X: contentX, Y: y + 30, Width: titleWidth, Height: 17}, palette.muted, 11)
 	} else {
-		state.settingsLabel(canvas, state.preferenceText(active.title), gfx.Rect{X: contentX, Y: y + 18, Width: contentWidth, Height: 26}, palette.text, 19, gfx.WeightSemibold)
-		state.interfaceLabel(canvas, state.tr(active.detail, active.zh), gfx.Rect{X: contentX, Y: y + 46, Width: contentWidth, Height: 19}, palette.muted, 12)
+		state.settingsLabel(canvas, state.preferenceText(active.title), gfx.Rect{X: contentX, Y: y + 16, Width: titleWidth, Height: 27}, palette.text, 20, gfx.WeightSemibold)
+		state.interfaceLabel(canvas, state.tr(active.detail, active.zh), gfx.Rect{X: contentX, Y: y + 45, Width: titleWidth, Height: 18}, palette.muted, 12)
 	}
-	body := gfx.Rect{X: contentX, Y: y + headerHeight, Width: contentWidth, Height: footerY - (y + headerHeight) - 10}
+	closeFill, closeBorder, closeInk := surface.tile, surface.border, palette.muted
+	if canvas.Hovered() == preferencesCloseID {
+		closeFill, closeBorder, closeInk = surface.tileHover, surface.accentBorder, palette.text
+	}
+	if canvas.FocusVisible() == preferencesCloseID {
+		closeBorder = surface.accent
+	}
+	canvas.RoundedBorder(closeBounds, 8, 1, closeBorder, closeFill)
+	canvas.DrawIcon(closeIcon, closeBounds.Inset(gfx.All(8)), closeInk)
+	canvas.HoverHint(page, closeBounds, state.tr("Close (Esc)", "关闭 (Esc)"), preferencesCloseID)
+	if hitButton(canvas, preferencesCloseID, closeBounds, state.tr("Close", "关闭")) {
+		state.closePreferences()
+	}
+
+	bottomPad := float32(16)
+	if compactHeader {
+		bottomPad = 10
+	}
+	noticeH := float32(0)
+	if strings.TrimSpace(state.preferencesNotice) != "" {
+		noticeH = 30
+	}
+	body := gfx.Rect{X: contentX, Y: y + headerHeight, Width: contentWidth, Height: height - headerHeight - bottomPad - noticeH}
 	rowHeight := min(float32(44), max(0, (body.Height-12)/7))
 	state.preferencesMaxScroll = 0
 	canvas.Clip(body)
@@ -401,13 +527,10 @@ func (state *model) paintPreferencesDialog(canvas *gfx.Canvas, size gfx.Size) {
 	}
 	canvas.Unclip()
 
-	canvas.Fill(gfx.Rect{X: x + sidebar + 1, Y: footerY, Width: width - sidebar - 2, Height: 1}, surface.border)
-	footer := gfx.Rect{X: contentX, Y: footerY, Width: contentWidth, Height: footerHeight}
-	closeBounds := settingsControl(footer, 82, 29)
-	footer.Width -= closeBounds.Width + 12
-	state.interfaceLabel(canvas, state.preferencesNotice, footer, palette.muted, 11)
-	if state.settingsButton(canvas, preferencesCloseID, closeBounds, state.tr("Close", "关闭"), false) {
-		state.closePreferences()
+	if noticeH > 0 {
+		noticeBox := gfx.Rect{X: contentX, Y: y + height - bottomPad - 24, Width: contentWidth, Height: 24}
+		canvas.RoundedBorder(noticeBox, 7, 1, surface.accentBorder, surface.accentSoft)
+		state.interfaceLabel(canvas, state.preferencesNotice, noticeBox.Inset(gfx.Insets{Left: 10, Right: 10}), surface.accent, 11)
 	}
 	state.paintPreferencesResizeHandles(canvas, shell)
 	canvas.PopLayer()
@@ -595,18 +718,25 @@ func (state *model) paintLiveEditorPreview(canvas *gfx.Canvas, bounds gfx.Rect) 
 	palette := state.palette()
 	surface := state.settingsColors()
 	if state.renderTheme == syntax.ClassicLight {
-		canvas.Elevate(bounds, 10, gfx.ShadowXS)
+		canvas.Elevate(bounds, 12, gfx.ShadowXS)
 	}
-	canvas.RoundedBorder(bounds, 10, 1, surface.border, palette.editorBackground)
+	canvas.RoundedBorder(bounds, 12, 1, surface.border, palette.editorBackground)
 
-	headerH := float32(23)
+	headerH := float32(26)
 	canvas.Clip(bounds.Inset(gfx.All(1)))
 	canvas.Fill(gfx.Rect{X: bounds.X + 1, Y: bounds.Y + 1, Width: bounds.Width - 2, Height: headerH}, palette.tabs)
 	canvas.Fill(gfx.Rect{X: bounds.X + 1, Y: bounds.Y + headerH, Width: bounds.Width - 2, Height: 1}, palette.chromeLine)
 	canvas.Unclip()
 
-	canvas.DrawIcon(fileIcon, gfx.Rect{X: bounds.X + 12, Y: bounds.Y + 5, Width: 13, Height: 13}, palette.muted)
-	smallLabel(canvas, "main.go", gfx.Rect{X: bounds.X + 30, Y: bounds.Y + 2, Width: 90, Height: headerH}, palette.text, 11)
+	// Subtle macOS-style studio dots + active file tab chip
+	dotColors := [3]gfx.Color{gfx.RGB24(0xf87171), gfx.RGB24(0xfbbf24), gfx.RGB24(0x34d399)}
+	for i, c := range dotColors {
+		canvas.Rounded(gfx.Rect{X: bounds.X + 12 + float32(i)*10, Y: bounds.Y + 10, Width: 6, Height: 6}, 3, c)
+	}
+	tabRect := gfx.Rect{X: bounds.X + 48, Y: bounds.Y + 4, Width: 96, Height: 19}
+	canvas.RoundedBorder(tabRect, 5, 1, palette.border, palette.editorBackground)
+	canvas.Rounded(gfx.Rect{X: tabRect.X + 8, Y: tabRect.Y + 7, Width: 5, Height: 5}, 2.5, surface.accent)
+	smallLabel(canvas, "main.go", gfx.Rect{X: tabRect.X + 17, Y: tabRect.Y, Width: 72, Height: tabRect.Height}, palette.text, 10.5)
 
 	activeThemeLabel := state.preferenceText("Classic Light")
 	for _, option := range themeOptions {
@@ -615,32 +745,30 @@ func (state *model) paintLiveEditorPreview(canvas *gfx.Canvas, bounds gfx.Rect) 
 			break
 		}
 	}
-	badgeW := canvas.TextWidthWeight(activeThemeLabel, 10.5, gfx.WeightMedium) + 14
-	badgeRect := gfx.Rect{X: bounds.X + bounds.Width - badgeW - 10, Y: bounds.Y + 4, Width: badgeW, Height: 16}
-	canvas.RoundedBorder(badgeRect, 8, 1, palette.border, palette.popup)
-	canvas.LabelCenter(activeThemeLabel, badgeRect, gfx.TextStyle{Size: 10, Color: palette.muted, Weight: gfx.WeightMedium})
+	badgeW := canvas.TextWidthWeight(activeThemeLabel, 10, gfx.WeightMedium) + 16
+	badgeRect := gfx.Rect{X: bounds.X + bounds.Width - badgeW - 10, Y: bounds.Y + 5, Width: badgeW, Height: 17}
+	canvas.RoundedBorder(badgeRect, 8.5, 1, surface.accentBorder, surface.accentSoft)
+	canvas.LabelCenter(activeThemeLabel, badgeRect, gfx.TextStyle{Size: 10, Color: surface.accent, Weight: gfx.WeightMedium})
 
-	lineH := float32(18)
+	lineH := float32(19)
 	codeAreaH := bounds.Height - headerH - 2
-	codeTop := bounds.Y + headerH + 1 + max(4, (codeAreaH-3*lineH)/2)
+	codeTop := bounds.Y + headerH + 1 + max(4, (codeAreaH-4*lineH)/2)
 	gutterW := float32(0)
 	if state.showLineNumbers {
-		gutterW = 34
+		gutterW = 36
 		canvas.Fill(gfx.Rect{X: bounds.X + 1, Y: bounds.Y + headerH + 1, Width: gutterW - 1, Height: bounds.Height - headerH - 2}, palette.dock)
 		canvas.Fill(gfx.Rect{X: bounds.X + gutterW, Y: bounds.Y + headerH + 1, Width: 1, Height: bounds.Height - headerH - 2}, palette.chromeLine)
 	}
-	codeX := bounds.X + gutterW + 12
+	codeX := bounds.X + gutterW + 14
 
 	type codeSpan struct {
 		text  string
 		color gfx.Color
 	}
-	kwColor, strColor, commentColor := palette.accent, palette.diff[1], palette.muted
-	wsChar := ""
+	kwColor, fnColor, strColor, commentColor := surface.accent, palette.accent, palette.diff[1], palette.muted
+	wsChar := "    "
 	if state.showWhitespace {
 		wsChar = "····"
-	} else {
-		wsChar = "    "
 	}
 	eolChar := ""
 	if state.showEOL {
@@ -652,19 +780,26 @@ func (state *model) paintLiveEditorPreview(canvas *gfx.Canvas, bounds gfx.Rect) 
 	}{
 		{"1", []codeSpan{
 			{"func ", kwColor},
-			{"renderSettings", palette.editorForeground},
-			{"() {", palette.muted},
+			{"renderWorkspace", fnColor},
+			{"(theme ", palette.editorForeground},
+			{"string", kwColor},
+			{") {", palette.muted},
 			{eolChar, palette.invisible},
 		}},
 		{"2", []codeSpan{
 			{wsChar, palette.invisible},
-			{"mode := ", palette.editorForeground},
-			{`"VivaPad"`, strColor},
-			{"  ", palette.invisible},
-			{"// " + state.tr("crisp native view", "原生清爽视图"), commentColor},
+			{"engine := ", palette.editorForeground},
+			{`"VivaPad Atelier"`, strColor},
+			{"  // " + state.tr("crisp native speed", "原生极速渲染"), commentColor},
 			{eolChar, palette.invisible},
 		}},
 		{"3", []codeSpan{
+			{wsChar, palette.invisible},
+			{"applyTheme", fnColor},
+			{"(engine, theme)", palette.editorForeground},
+			{eolChar, palette.invisible},
+		}},
+		{"4", []codeSpan{
 			{"}", palette.muted},
 			{eolChar, palette.invisible},
 		}},
@@ -672,7 +807,7 @@ func (state *model) paintLiveEditorPreview(canvas *gfx.Canvas, bounds gfx.Rect) 
 
 	if state.showIndentGuides {
 		guideX := codeX + canvas.TextWidth("    ", 11.5)/2
-		canvas.Fill(gfx.Rect{X: guideX, Y: codeTop + lineH, Width: 1, Height: lineH}, palette.chromeLine)
+		canvas.Fill(gfx.Rect{X: guideX, Y: codeTop + lineH, Width: 1, Height: lineH * 2}, palette.chromeLine)
 	}
 
 	for index, line := range previewLines {
@@ -681,7 +816,7 @@ func (state *model) paintLiveEditorPreview(canvas *gfx.Canvas, bounds gfx.Rect) 
 			canvas.Fill(gfx.Rect{X: bounds.X + gutterW + 1, Y: ly, Width: bounds.Width - gutterW - 2, Height: lineH}, palette.hover)
 		}
 		if state.showLineNumbers {
-			canvas.Label(line.num, gfx.Rect{X: bounds.X + 10, Y: ly, Width: gutterW - 14, Height: lineH}, gfx.TextStyle{Size: 11, Color: palette.gutterForeground})
+			canvas.Label(line.num, gfx.Rect{X: bounds.X + 12, Y: ly, Width: gutterW - 16, Height: lineH}, gfx.TextStyle{Size: 10.5, Color: palette.gutterForeground})
 		}
 		sx := codeX
 		for _, span := range line.spans {
@@ -689,11 +824,93 @@ func (state *model) paintLiveEditorPreview(canvas *gfx.Canvas, bounds gfx.Rect) 
 				continue
 			}
 			w := canvas.TextWidth(span.text, 11.5)
-			if sx+w > bounds.X+bounds.Width-10 {
+			if sx+w > bounds.X+bounds.Width-12 {
 				break
 			}
 			canvas.Label(span.text, gfx.Rect{X: sx, Y: ly, Width: w + 4, Height: lineH}, gfx.TextStyle{Size: 11.5, Color: span.color})
 			sx += w
+		}
+	}
+}
+
+func (state *model) paintThemeGallery(canvas *gfx.Canvas, bounds gfx.Rect, labels, hits []string, selected int) {
+	palette := state.palette()
+	surface := state.settingsColors()
+	gap := float32(10)
+	cardW := (bounds.Width - gap*float32(len(themeOptions)-1)) / float32(len(themeOptions))
+	type thumbColors struct {
+		bg, header, gutter, kw, str, comment gfx.Color
+	}
+	thumbs := [4]thumbColors{
+		{gfx.RGB24(0xffffff), gfx.RGB24(0xf4f1eb), gfx.RGB24(0xf8f6f2), gfx.RGB24(0x4f46e5), gfx.RGB24(0x16a34a), gfx.RGB24(0x9ca3af)},
+		{gfx.RGB24(0x13161e), gfx.RGB24(0x1b202c), gfx.RGB24(0x181c26), gfx.RGB24(0x818cf8), gfx.RGB24(0x34d399), gfx.RGB24(0x64748b)},
+		{gfx.RGB24(0x272822), gfx.RGB24(0x32342b), gfx.RGB24(0x2d2e27), gfx.RGB24(0xf92672), gfx.RGB24(0xa6e22e), gfx.RGB24(0xe6db74)},
+		{gfx.RGB24(0xffffff), gfx.RGB24(0xf4f1eb), gfx.RGB24(0xf8f6f2), gfx.RGB24(0x4f46e5), gfx.RGB24(0x16a34a), gfx.RGB24(0x9ca3af)},
+	}
+	for index := range themeOptions {
+		card := gfx.Rect{X: bounds.X + float32(index)*(cardW+gap), Y: bounds.Y, Width: cardW, Height: bounds.Height}
+		id := preferencesThemeScope.At(index)
+		isSelected := index == selected
+		borderCol, bgCol, borderW := surface.border, surface.card, float32(1)
+		if isSelected {
+			borderCol, bgCol, borderW = surface.accent, surface.accentSoft, 2
+		} else if canvas.Hovered() == id {
+			borderCol, bgCol = surface.accentBorder, surface.tile
+		}
+		if canvas.FocusVisible() == id {
+			borderCol = surface.accent
+		}
+		if state.renderTheme == syntax.ClassicLight {
+			canvas.Elevate(card, 10, gfx.ShadowXS)
+		}
+		canvas.RoundedBorder(card, 10, borderW, borderCol, bgCol)
+
+		mini := gfx.Rect{X: card.X + 7, Y: card.Y + 7, Width: card.Width - 14, Height: max(36, card.Height-34)}
+		tc := thumbs[index]
+		canvas.Clip(mini)
+		canvas.Rounded(mini, 6, tc.bg)
+		canvas.Fill(gfx.Rect{X: mini.X, Y: mini.Y, Width: mini.Width, Height: 12}, tc.header)
+		canvas.Fill(gfx.Rect{X: mini.X, Y: mini.Y + 12, Width: 14, Height: mini.Height - 12}, tc.gutter)
+		if index == 3 {
+			// Split light/dark preview for Follow System
+			halfX := mini.X + mini.Width/2
+			canvas.Fill(gfx.Rect{X: halfX, Y: mini.Y, Width: mini.Width / 2, Height: mini.Height}, gfx.RGB24(0x13161e))
+			canvas.Fill(gfx.Rect{X: halfX, Y: mini.Y, Width: mini.Width / 2, Height: 12}, gfx.RGB24(0x1b202c))
+			canvas.Fill(gfx.Rect{X: halfX, Y: mini.Y, Width: 1, Height: mini.Height}, surface.border)
+		}
+		for i, c := range [3]gfx.Color{gfx.RGB24(0xf87171), gfx.RGB24(0xfbbf24), gfx.RGB24(0x34d399)} {
+			canvas.Rounded(gfx.Rect{X: mini.X + 6 + float32(i)*6, Y: mini.Y + 4.5, Width: 3.5, Height: 3.5}, 1.75, c)
+		}
+		barX := mini.X + 20
+		canvas.Rounded(gfx.Rect{X: barX, Y: mini.Y + 18, Width: min(26, mini.Width*0.24), Height: 4}, 2, tc.kw)
+		canvas.Rounded(gfx.Rect{X: barX + 30, Y: mini.Y + 18, Width: min(38, mini.Width*0.32), Height: 4}, 2, tc.str)
+		canvas.Rounded(gfx.Rect{X: barX + 8, Y: mini.Y + 26, Width: min(52, mini.Width*0.44), Height: 4}, 2, tc.comment)
+		canvas.Rounded(gfx.Rect{X: barX + 8, Y: mini.Y + 34, Width: min(34, mini.Width*0.30), Height: 4}, 2, tc.kw)
+		if index == 3 {
+			rightBarX := mini.X + mini.Width/2 + 8
+			canvas.Rounded(gfx.Rect{X: rightBarX, Y: mini.Y + 18, Width: min(30, mini.Width*0.28), Height: 4}, 2, gfx.RGB24(0x818cf8))
+			canvas.Rounded(gfx.Rect{X: rightBarX + 4, Y: mini.Y + 26, Width: min(36, mini.Width*0.32), Height: 4}, 2, gfx.RGB24(0x34d399))
+			canvas.Rounded(gfx.Rect{X: rightBarX + 4, Y: mini.Y + 34, Width: min(24, mini.Width*0.24), Height: 4}, 2, gfx.RGB24(0x64748b))
+		}
+		canvas.Unclip()
+		canvas.RoundedBorder(mini, 6, 1, surface.border, gfx.Color{})
+
+		if isSelected {
+			checkBadge := gfx.Rect{X: mini.X + mini.Width - 18, Y: mini.Y + 4, Width: 14, Height: 14}
+			canvas.Rounded(checkBadge, 7, surface.accent)
+			canvas.DrawIcon(checkIcon, checkBadge.Inset(gfx.All(2.5)), surface.primaryText)
+		}
+
+		labelColor, weight := palette.text, gfx.WeightMedium
+		if isSelected {
+			labelColor, weight = surface.accent, gfx.WeightSemibold
+		}
+		labelRect := gfx.Rect{X: card.X + 4, Y: mini.Y + mini.Height + 3, Width: card.Width - 8, Height: card.Y + card.Height - (mini.Y + mini.Height + 5)}
+		sz := state.interfaceSize(11)
+		canvas.LabelCenter(canvas.FitLine(labels[index], sz, weight, labelRect.Width), labelRect, gfx.TextStyle{Size: sz, Color: labelColor, Weight: weight})
+		canvas.HitWithOptions(id, card, hits[index], gfx.HitOptions{Role: gfx.RoleRadio, Checked: isSelected})
+		if index != selected && canvas.Clicked(id) {
+			state.command(themeOptions[index].command())
 		}
 	}
 }
@@ -708,16 +925,74 @@ func (state *model) paintViewPreferences(canvas *gfx.Canvas, body gfx.Rect, heig
 			selected = index
 		}
 	}
-	title := state.tr("Theme", "主题")
-	extra := state.settingsSegmentExtra(canvas, body, title, labels[:])
 
-	if body.Height >= 380 && body.Width >= 460 {
-		previewH := min(float32(96), max(float32(84), body.Height-308))
-		state.paintLiveEditorPreview(canvas, gfx.Rect{X: body.X, Y: body.Y, Width: body.Width, Height: previewH})
-		body.Y += previewH + 10
-		body.Height -= previewH + 10
+	options := [...]struct {
+		id      gfx.ID
+		label   string
+		checked bool
+		command string
+	}{
+		{preferencesLineNumbersID, "Line Numbers", state.showLineNumbers, "Show Line Numbers"},
+		{preferencesWrapID, "Word Wrap", state.wrap, "Word Wrap"},
+		{preferencesWhitespaceID, "Show Space and Tab", state.showWhitespace, "Show Space and Tab"},
+		{preferencesEOLID, "Show End of Line", state.showEOL, "Show End of Line"},
+		{preferencesIndentGuideID, "Show Indent Guide", state.showIndentGuides, "Show Indent Guide"},
+		{preferencesZoomSyncID, "Synchronize Zoom Across Views", state.zoomSync, "Synchronize Zoom Across Views"},
 	}
 
+	halfTextW := (body.Width-1)/2 - 28 - 48
+	twoColFits := body.Width >= 560 && body.Height >= 410
+	if twoColFits {
+		for _, opt := range options {
+			if canvas.TextWidthWeight(state.preferenceText(opt.label), state.interfaceSize(12.5), gfx.WeightMedium) > halfTextW {
+				twoColFits = false
+				break
+			}
+		}
+	}
+
+	if twoColFits {
+		body.Y += state.settingsSectionHeading(canvas, body, state.tr("Appearance Theme", "主题风格"))
+		galleryH := float32(80)
+		state.paintThemeGallery(canvas, gfx.Rect{X: body.X, Y: body.Y, Width: body.Width, Height: galleryH}, labels[:], hits[:], selected)
+		body.Y += galleryH + 10
+
+		previewH := float32(102)
+		state.paintLiveEditorPreview(canvas, gfx.Rect{X: body.X, Y: body.Y, Width: body.Width, Height: previewH})
+		body.Y += previewH + 10
+
+		fontCard := state.settingsCard(canvas, body, 40)
+		fontLabel := state.editorFontFamily
+		if fontLabel == "" {
+			fontLabel = state.preferenceText("System Default")
+		}
+		if state.settingsAction(canvas, fontCard.row(canvas, 0, 40), state.preferenceText("Editor font"), preferencesFontFamilyID, fontLabel) {
+			cur := slices.Index(editorFontPresets, state.editorFontFamily)
+			next := (cur + 1) % len(editorFontPresets)
+			state.editorFontFamily = editorFontPresets[next]
+			state.saveGeneralPreferences()
+		}
+		body.Y += 40 + 10
+
+		body.Y += state.settingsSectionHeading(canvas, body, state.tr("Editor Display", "编辑器显示"))
+		deckRowH := min(float32(41), max(36, body.Height/3))
+		deckH := deckRowH * 3
+		deck := state.settingsCard(canvas, body, deckH)
+		colW := (deck.bounds.Width - 1) / 2
+		leftCard := settingsCard{bounds: gfx.Rect{X: deck.bounds.X, Y: deck.bounds.Y, Width: colW, Height: deckH}, line: deck.line}
+		rightCard := settingsCard{bounds: gfx.Rect{X: deck.bounds.X + colW + 1, Y: deck.bounds.Y, Width: colW, Height: deckH}, line: deck.line}
+		canvas.Fill(gfx.Rect{X: deck.bounds.X + colW, Y: deck.bounds.Y + 10, Width: 1, Height: deckH - 20}, deck.line)
+		for rowIdx := range 3 {
+			lOpt := options[rowIdx*2]
+			rOpt := options[rowIdx*2+1]
+			state.preferenceToggle(canvas, lOpt.id, leftCard.row(canvas, float32(rowIdx)*deckRowH, deckRowH), lOpt.label, lOpt.checked, lOpt.command)
+			state.preferenceToggle(canvas, rOpt.id, rightCard.row(canvas, float32(rowIdx)*deckRowH, deckRowH), rOpt.label, rOpt.checked, rOpt.command)
+		}
+		return
+	}
+
+	title := state.tr("Theme", "主题")
+	extra := state.settingsSegmentExtra(canvas, body, title, labels[:])
 	height = min(height, max(0, (body.Height-settingsCardGap-extra)/8))
 	appearance := state.settingsCard(canvas, body, height*2+extra)
 	row, title := state.settingsSegmentRow(canvas, appearance, height, extra, title)
@@ -735,19 +1010,6 @@ func (state *model) paintViewPreferences(canvas *gfx.Canvas, body gfx.Rect, heig
 		state.saveGeneralPreferences()
 	}
 	body.Y += appearance.bounds.Height + settingsCardGap
-	options := [...]struct {
-		id      gfx.ID
-		label   string
-		checked bool
-		command string
-	}{
-		{preferencesLineNumbersID, "Line Numbers", state.showLineNumbers, "Show Line Numbers"},
-		{preferencesWrapID, "Word Wrap", state.wrap, "Word Wrap"},
-		{preferencesWhitespaceID, "Show Space and Tab", state.showWhitespace, "Show Space and Tab"},
-		{preferencesEOLID, "Show End of Line", state.showEOL, "Show End of Line"},
-		{preferencesIndentGuideID, "Show Indent Guide", state.showIndentGuides, "Show Indent Guide"},
-		{preferencesZoomSyncID, "Synchronize Zoom Across Views", state.zoomSync, "Synchronize Zoom Across Views"},
-	}
 	card := state.settingsCard(canvas, body, height*float32(len(options)))
 	for index, option := range options {
 		state.preferenceToggle(canvas, option.id, card.row(canvas, float32(index)*height, height), option.label, option.checked, option.command)
@@ -879,27 +1141,27 @@ func (state *model) paintPreferenceToggleState(canvas *gfx.Canvas, id gfx.ID, ro
 	if enabled && canvas.Hovered() == id {
 		canvas.Rounded(row.Inset(gfx.Insets{Top: 3, Bottom: 3}), 6, surface.navHover)
 	}
-	track := settingsControl(row, 36, 20)
+	track := settingsControl(row, 38, 21)
 	fill := surface.toggleOff
 	if !enabled {
 		fill = surface.segTrack
 	} else if checked {
 		fill = surface.toggleOn
 	}
-	canvas.Rounded(track, 10, fill)
-	thumb := gfx.Rect{X: track.X + 3, Y: track.Y + 3, Width: 14, Height: 14}
+	canvas.Rounded(track, 10.5, fill)
+	thumb := gfx.Rect{X: track.X + 3, Y: track.Y + 3, Width: 15, Height: 15}
 	if checked {
-		thumb.X = track.X + track.Width - 17
+		thumb.X = track.X + track.Width - 18
 	}
 	if enabled {
-		canvas.Elevate(thumb, 7, gfx.ShadowXS)
-		canvas.Rounded(thumb, 7, gfx.RGB24(0xffffff))
+		canvas.Elevate(thumb, 7.5, gfx.ShadowXS)
+		canvas.Rounded(thumb, 7.5, gfx.RGB24(0xffffff))
 	} else {
-		canvas.Rounded(thumb, 7, surface.border)
+		canvas.Rounded(thumb, 7.5, surface.border)
 	}
 	if enabled && canvas.FocusVisible() == id {
 		ring := gfx.Rect{X: track.X - 2, Y: track.Y - 2, Width: track.Width + 4, Height: track.Height + 4}
-		canvas.RoundedBorder(ring, 12, 1, palette.accent, gfx.Color{})
+		canvas.RoundedBorder(ring, 12.5, 1, surface.accent, gfx.Color{})
 	}
 	labelRect := row
 	labelRect.Width = max(20, track.X-row.X-10)
@@ -913,26 +1175,25 @@ func (state *model) paintPreferenceToggleState(canvas *gfx.Canvas, id gfx.ID, ro
 }
 
 func (state *model) paintPreferenceToggleWithSubtitle(canvas *gfx.Canvas, id gfx.ID, row gfx.Rect, title, subtitle string, checked bool) bool {
-	palette := state.palette()
 	surface := state.settingsColors()
 	if canvas.Hovered() == id {
 		canvas.Rounded(row.Inset(gfx.Insets{Top: 3, Bottom: 3}), 6, surface.navHover)
 	}
-	track := settingsControl(row, 36, 20)
+	track := settingsControl(row, 38, 21)
 	fill := surface.toggleOff
 	if checked {
 		fill = surface.toggleOn
 	}
-	canvas.Rounded(track, 10, fill)
-	thumb := gfx.Rect{X: track.X + 3, Y: track.Y + 3, Width: 14, Height: 14}
+	canvas.Rounded(track, 10.5, fill)
+	thumb := gfx.Rect{X: track.X + 3, Y: track.Y + 3, Width: 15, Height: 15}
 	if checked {
-		thumb.X = track.X + track.Width - 17
+		thumb.X = track.X + track.Width - 18
 	}
-	canvas.Elevate(thumb, 7, gfx.ShadowXS)
-	canvas.Rounded(thumb, 7, gfx.RGB24(0xffffff))
+	canvas.Elevate(thumb, 7.5, gfx.ShadowXS)
+	canvas.Rounded(thumb, 7.5, gfx.RGB24(0xffffff))
 	if canvas.FocusVisible() == id {
 		ring := gfx.Rect{X: track.X - 2, Y: track.Y - 2, Width: track.Width + 4, Height: track.Height + 4}
-		canvas.RoundedBorder(ring, 12, 1, palette.accent, gfx.Color{})
+		canvas.RoundedBorder(ring, 12.5, 1, surface.accent, gfx.Color{})
 	}
 	state.settingsRowTitleSubtitle(canvas, title, subtitle, row, track)
 	canvas.HitWithOptions(id, row, title, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: checked})

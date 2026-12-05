@@ -273,7 +273,9 @@ func TestCapturePreferencesDialogWhenRequested(t *testing.T) {
 		{"preferences-general-light.png", preferencesGeneralID, preferences.ClassicLight},
 		{"preferences-view-light.png", preferencesViewID, preferences.ClassicLight},
 		{"preferences-view-dark.png", preferencesViewID, preferences.ModernDark},
+		{"preferences-view-monokai.png", preferencesViewID, preferences.Monokai},
 		{"preferences-about-light.png", preferencesAboutID, preferences.ClassicLight},
+		{"preferences-about-dark.png", preferencesAboutID, preferences.ModernDark},
 	} {
 		state.themeChoice = shot.theme
 		state.invalidator.Invalidate()
