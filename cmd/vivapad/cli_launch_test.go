@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"vivapad/internal/cliinstall"
 )
 
 func TestParseLaunchPlanFlagsAndLineTargets(t *testing.T) {
@@ -64,5 +66,42 @@ func TestApplyLaunchPlanPipedJSONAndDiff(t *testing.T) {
 	}
 	if !state2.splitEnabled || state2.comparison == nil {
 		t.Fatalf("--diff did not enable split comparison: split=%t comp=%v", state2.splitEnabled, state2.comparison)
+	}
+}
+
+func TestFormatCLIInstallNotice(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "user")
+	zhUpdated := formatCLIInstallNotice(cliinstall.Result{
+		CommandPath:     filepath.Join(home, ".local", "bin", "vp"),
+		PathConfigured:  true,
+		UpdatedProfiles: []string{filepath.Join(home, ".zshrc")},
+	}, true, home)
+	if !strings.Contains(zhUpdated, "~/.zshrc") || !strings.Contains(zhUpdated, "自动写入") {
+		t.Fatalf("unexpected zh updated notice: %q", zhUpdated)
+	}
+
+	winUpdated := formatCLIInstallNotice(cliinstall.Result{
+		CommandPath:     `C:\Users\demo\AppData\Local\VivaPad\bin\vp.cmd`,
+		PathConfigured:  true,
+		UpdatedProfiles: []string{`HKCU\Environment\Path`},
+	}, true, home)
+	if !strings.Contains(winUpdated, "自动加入用户 PATH") {
+		t.Fatalf("unexpected Windows notice: %q", winUpdated)
+	}
+
+	enReady := formatCLIInstallNotice(cliinstall.Result{
+		CommandPath:   "/usr/local/bin/vp",
+		AlreadyInPath: true,
+	}, false, home)
+	if !strings.Contains(enReady, "PATH ready") {
+		t.Fatalf("unexpected en ready notice: %q", enReady)
+	}
+
+	zhErr := formatCLIInstallNotice(cliinstall.Result{
+		CommandPath: "/tmp/vp",
+		ConfigError: "permission denied",
+	}, true, home)
+	if !strings.Contains(zhErr, "permission denied") || !strings.Contains(zhErr, "手动") {
+		t.Fatalf("unexpected error fallback notice: %q", zhErr)
 	}
 }

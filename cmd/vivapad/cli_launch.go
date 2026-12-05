@@ -189,6 +189,54 @@ func (state *model) applyLaunchPlan(plan launchPlan, stdinText string, stdinTrun
 	}
 }
 
+func shortCLIProfilePath(p, homeDir string) string {
+	if strings.TrimSpace(homeDir) == "" {
+		return p
+	}
+	cleanHome := filepath.Clean(homeDir)
+	cleanPath := filepath.Clean(p)
+	if rel, err := filepath.Rel(cleanHome, cleanPath); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		if rel == "." {
+			return "~"
+		}
+		return "~/" + filepath.ToSlash(rel)
+	}
+	return p
+}
+
+func formatCLIInstallNotice(res cliinstall.Result, chinese bool, homeDir string) string {
+	tr := func(en, zh string) string {
+		if chinese {
+			return zh
+		}
+		return en
+	}
+	if res.PathConfigured {
+		if len(res.UpdatedProfiles) == 1 && res.UpdatedProfiles[0] == `HKCU\Environment\Path` {
+			return tr("Installed vp and added to user PATH (open a new terminal to use vp)",
+				"已安装 vp 并自动加入用户 PATH（重开终端即可直接使用 vp）")
+		}
+		short := make([]string, len(res.UpdatedProfiles))
+		for i, p := range res.UpdatedProfiles {
+			short[i] = shortCLIProfilePath(p, homeDir)
+		}
+		return fmt.Sprintf(tr("Installed vp and updated %s (open a new terminal to use vp)",
+			"已安装 vp 并自动写入 %s（重开终端即可直接使用 vp）"), strings.Join(short, ", "))
+	}
+	if res.AlreadyInPath {
+		return fmt.Sprintf(tr("Installed vp at %s (PATH ready — run vp directly in terminal)",
+			"已安装 vp 至 %s（PATH 已就绪，可直接在终端使用 vp）"), res.CommandPath)
+	}
+	dir := filepath.Dir(res.CommandPath)
+	if res.ConfigError != "" {
+		return fmt.Sprintf(tr("Installed vp at %s, but auto-PATH failed: %s (add %s to PATH)",
+			"已安装 vp 至 %s，但自动配置 PATH 失败：%s（可手动将 %s 加入 PATH）"),
+			res.CommandPath, res.ConfigError, dir)
+	}
+	return fmt.Sprintf(tr("Installed vp at %s (add %s to PATH)",
+		"已安装 vp 命令至 %s（请将 %s 加入 PATH）"), res.CommandPath, dir)
+}
+
 func (state *model) installCLICommandAction() {
 	exe, err := os.Executable()
 	if err != nil {
@@ -201,11 +249,8 @@ func (state *model) installCLICommandAction() {
 		state.showToast(state.notice)
 		return
 	}
-	msg := fmt.Sprintf(state.tr("Installed vp at %s", "已安装 vp 命令至 %s"), res.CommandPath)
-	if !res.AlreadyInPath {
-		dir := filepath.Dir(res.CommandPath)
-		msg += fmt.Sprintf(state.tr(" (add %s to PATH)", "（请将 %s 加入 PATH）"), dir)
-	}
+	home, _ := os.UserHomeDir()
+	msg := formatCLIInstallNotice(res, state.chineseUI, home)
 	state.notice = msg
 	state.showToast(msg)
 }

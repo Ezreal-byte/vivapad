@@ -849,7 +849,7 @@ func (state *model) paintGeneralPreferences(canvas *gfx.Canvas, body gfx.Rect, h
 		cliBtn := settingsControl(cliRow, state.settingsButtonWidth(canvas, cliLabel), 28)
 		state.settingsRowTitleSubtitle(canvas,
 			state.tr("Terminal CLI companion (vp)", "终端命令行工具 (vp)"),
-			state.tr("Open files, diffs, or piped stdin directly from shell", "在终端用 vp 快速打开文件、对比或读取管道内容"),
+			state.tr("Auto-install vp and configure PATH to open files, diffs, or piped stdin", "自动安装 vp 并配置 PATH，在终端快速打开文件、对比或读取管道内容"),
 			cliRow, cliBtn)
 		if state.settingsButton(canvas, installCLIPrefID, cliBtn, cliLabel, false) {
 			state.installCLICommandAction()
