@@ -11,7 +11,6 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"vivapad/internal/document"
-	"vivapad/internal/logfilter"
 	"vivapad/internal/shortcuts"
 	"vivapad/internal/syntax"
 )
@@ -347,6 +346,7 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 	state.paintToast(canvas, size, status)
 	state.paintEditorContextMenu(canvas, size)
 	state.paintTabContextMenu(canvas, size)
+	state.paintSearchAssistOverlay(canvas, size)
 	if state.resultFocusRequested {
 		if state.resultFocusArmed {
 			focus := resultsPaneID
@@ -377,6 +377,7 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 		}
 	}
 	state.paintEditorCommandFocus(canvas)
+	state.tickAutoSave()
 	state.snapshotRecovery()
 }
 
@@ -1403,48 +1404,6 @@ func (state *model) paintPane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc
 	state.paintSmartOverlays(canvas, bounds, pane, doc, value)
 }
 
-func (state *model) paintEmptyEditorWatermark(canvas *gfx.Canvas, bounds gfx.Rect) {
-	if bounds.Width < 520 || bounds.Height < 260 {
-		return
-	}
-	palette := state.palette()
-	muted := palette.muted
-	muted.Alpha = 0.62
-	borderColor := palette.chromeLine
-	keyFill := palette.tabs
-	items := [...]struct {
-		english, chinese, command string
-	}{
-		{"Open File", "打开文件", "Open..."},
-		{"Quick File Switcher", "快速切换文件", shortcuts.QuickSwitcher},
-		{"Command Palette", "命令面板", shortcuts.CommandPalette},
-		{"Preferences", "偏好设置", "Preferences..."},
-	}
-	const rowHeight, panelWidth = float32(28), float32(290)
-	panelHeight := float32(len(items)) * rowHeight
-	startX := bounds.X + (bounds.Width-panelWidth)/2
-	startY := bounds.Y + max(48, (bounds.Height-panelHeight)/2)
-	if startY+panelHeight > bounds.Y+bounds.Height-24 {
-		return
-	}
-	fontSize := state.interfaceSize(12)
-	badgeSize := state.interfaceSize(11)
-	for index, item := range items {
-		row := gfx.Rect{X: startX, Y: startY + float32(index)*rowHeight, Width: panelWidth, Height: rowHeight}
-		label := state.tr(item.english, item.chinese)
-		badge := formatShortcut(state.shortcuts.Binding(item.command))
-		badgeWidth := float32(0)
-		if badge != "" {
-			badgeWidth = canvas.TextWidth(badge, badgeSize) + 14
-			badgeRect := gfx.Rect{X: row.X + row.Width - badgeWidth, Y: row.Y + 4, Width: badgeWidth, Height: 20}
-			canvas.RoundedBorder(badgeRect, 4, 1, borderColor, keyFill)
-			canvas.LabelCenter(badge, badgeRect, gfx.TextStyle{Size: badgeSize, Color: muted})
-		}
-		labelWidth := row.Width - badgeWidth - 12
-		canvas.Label(label, gfx.Rect{X: row.X, Y: row.Y, Width: max(0, labelWidth), Height: rowHeight}, gfx.TextStyle{Size: fontSize, Color: muted})
-	}
-}
-
 func (state *model) paintModernCheckbox(canvas *gfx.Canvas, palette *themePalette, box gfx.Rect, checked bool) {
 	if checked {
 		canvas.RoundedBorder(box, 3, 1, palette.accent, palette.accent)
@@ -1467,25 +1426,26 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 	card := gfx.Rect{X: 8, Y: y + 4, Width: max(40, width-16), Height: max(32, panelH-8)}
 	canvas.Elevate(card, 9, gfx.ShadowXS)
 	canvas.RoundedBorder(card, 9, 1, surface.border, surface.card)
-	fieldWidth := min(330, max(170, width-380))
+	fieldWidth := min(330, max(150, width-404))
 	fieldTheme := state.uiTheme()
 	fieldTheme.Metrics.ControlHeight, fieldTheme.Metrics.FontSizeM, fieldTheme.Metrics.RadiusControl = 26, 12, 6
 	fieldTheme.Border, fieldTheme.Ring = surface.btnBorder, palette.accent
 	fieldTheme.Background, fieldTheme.Foreground = palette.inputBackground, palette.text
-	paintField := func(id gfx.ID, editorValue string, row float32, label string) {
+	paintField := func(id, histID gfx.ID, histKind searchPopoverKind, editorValue string, row float32, label, histHint string) {
 		label = state.preferenceText(label)
 		state.interfaceLabel(canvas, label, gfx.Rect{X: 14, Y: y + row, Width: 56, Height: 26}, palette.text, 12)
 		components.PaintInput(canvas, fieldTheme, gfx.Rect{X: 70, Y: y + row, Width: fieldWidth, Height: 25}, components.InputSnapshot{
 			ID: id, Label: label, Value: editorValue, PlatformEditing: canvas.Focused() == id,
 		})
+		state.paintSearchHistoryButton(canvas, histID, histKind, gfx.Rect{X: 72 + fieldWidth, Y: y + row, Width: 22, Height: 25}, histHint)
 	}
-	paintField(queryID, state.query.String(), 8, "Find:")
-	paintField(replacementID, state.replacement.String(), 38, "Replace:")
+	paintField(queryID, findHistoryBtnID, searchPopoverFindHistory, state.query.String(), 8, "Find:", state.tr("Find History", "查找历史"))
+	paintField(replacementID, replaceHistoryBtnID, searchPopoverReplaceHistory, state.replacement.String(), 38, "Replace:", state.tr("Replace History", "替换历史"))
 	if state.searchFocusPending {
 		canvas.RequestFocus(queryID)
 		state.searchFocusPending = false
 	}
-	x := 78 + fieldWidth
+	x := 100 + fieldWidth
 	searchAction := func(id gfx.ID, label string, top float32, buttonWidth float32, primary bool) bool {
 		label = state.preferenceText(label)
 		bounds := gfx.Rect{X: x, Y: y + top, Width: buttonWidth, Height: 25}
@@ -1531,8 +1491,10 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 			canvas.LabelCenter(canvas.FitLine(countText, 11, gfx.WeightRegular, badgeWidth-8), badgeBounds, gfx.TextStyle{Size: 11, Color: countColor})
 		}
 	}
-	x = 78 + fieldWidth
+	x = 100 + fieldWidth
 	if searchAction(replaceID, "Replace", 38, 70, false) {
+		state.recordFindHistory(state.query.String())
+		state.recordReplaceHistory(state.replacement.String())
 		doc := state.space.Current()
 		if doc.LargeFile() != nil {
 			state.prepareLargeReplace(true)
@@ -1550,6 +1512,8 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 		}
 	}
 	if searchAction(replaceAllID, "Replace All", 38, 87, false) {
+		state.recordFindHistory(state.query.String())
+		state.recordReplaceHistory(state.replacement.String())
 		doc := state.space.Current()
 		if doc.LargeFile() != nil {
 			if state.searchInSelection {
@@ -1849,8 +1813,9 @@ func (state *model) paintFileResults(canvas *gfx.Canvas, width, y, height float3
 			heading = fmt.Sprintf(state.tr("Find result: %s  (%s in open documents, %d large files skipped)", "查找结果：%s（%s，已打开文档，跳过 %d 个大文件）"), query, count, state.fileResults.FilesSkipped)
 		}
 	}
-	heading = canvas.FitLine(heading, 12, gfx.WeightRegular, width-48)
-	smallLabel(canvas, heading, gfx.Rect{X: 10, Y: y + 1, Width: width - 48, Height: 27}, palette.text, 12)
+	exportReserved := state.paintResultsExportButton(canvas, width, y)
+	heading = canvas.FitLine(heading, 12, gfx.WeightRegular, max(40, width-48-exportReserved))
+	smallLabel(canvas, heading, gfx.Rect{X: 10, Y: y + 1, Width: max(40, width-48-exportReserved), Height: 27}, palette.text, 12)
 	closeBounds := gfx.Rect{X: width - 29, Y: y + 4, Width: 22, Height: 22}
 	canvas.DrawIcon(closeIcon, controlIconBounds(closeBounds), palette.muted)
 	if hitButton(canvas, resultsCloseID, closeBounds, state.preferenceText("Close find results")) {
@@ -1949,126 +1914,6 @@ func (state *model) paintResultPreviewHighlighted(canvas *gfx.Canvas, preview, q
 		canvas.Label(canvas.FitLine(suffix, 11, gfx.WeightRegular, rem), gfx.Rect{X: x, Y: bounds.Y, Width: rem, Height: bounds.Height}, style)
 	}
 	canvas.Unclip()
-}
-
-func (state *model) paintStatus(canvas *gfx.Canvas, width, y float32) {
-	palette := state.palette()
-	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: statusHeight}, palette.statusBar)
-	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: 1}, palette.chromeLine)
-	doc := state.space.Current()
-	large := doc.LargeFile() != nil
-	if state.noChangeNoticeDoc != nil {
-		if state.notice != noChangeNavigationNotice || doc != state.noChangeNoticeDoc {
-			state.retireNoChangeNotice("")
-		} else if consumer, err := doc.ChangeHistory(); err != nil {
-			state.retireNoChangeNotice(err.Error())
-		} else if consumer.Revision() != state.noChangeNoticeRevision {
-			state.retireNoChangeNotice("")
-		}
-	}
-	line, column := 0, 0
-	if large {
-		line, column, _ = state.largeView(doc, state.activePane).position()
-	} else {
-		line, column = doc.Position()
-	}
-	message := state.notice
-	if state.largeNoticeDoc != nil && message == state.largeNoticeText && state.largeNoticeDoc != doc {
-		message = ""
-	}
-	if message == "Searching large file..." && (state.largeSearch == nil || state.largeSearch.doc != doc) {
-		message = ""
-	}
-	if large {
-		status := state.largeStatus(doc)
-		if state.largeView(doc, state.activePane).clipped {
-			status += "   Long line clipped"
-		}
-		if err := doc.LargeFile().Progress().Err; err != nil {
-			status += "   Index stopped: " + err.Error()
-		}
-		if message != "" && message != "Large File (Read-Only)" {
-			status = message + "   |   " + status
-		}
-		message = status
-	} else if message == "" && state.macroRecording {
-		message = fmt.Sprintf("Recording macro (%d steps)", len(state.macroSteps))
-	} else if message == "" && !large && doc != nil && doc.Editor != nil {
-		sel := doc.Editor.Selection()
-		if sel.Start != sel.End {
-			start, end := doc.Editor.ByteOffset(sel.Start), doc.Editor.ByteOffset(sel.End)
-			raw := doc.Editor.String()
-			if start >= 0 && start < end && end <= len(raw) {
-				if delta, ok := logfilter.SelectionTimestampDelta(raw[start:end]); ok {
-					message = state.tr("Log Δt: ", "日志时间差：") + logfilter.FormatDelta(delta)
-				}
-			}
-		}
-	}
-	for _, hover := range []struct {
-		id    gfx.ID
-		label string
-	}{
-		{newID, "New"}, {openID, "Open"}, {saveID, "Save"}, {undoID, "Undo"},
-		{redoID, "Redo"}, {cutID, "Cut"}, {copyID, "Copy"}, {pasteID, "Paste"}, {searchID, "Find"},
-	} {
-		if canvas.Hovered() == hover.id {
-			message = hover.label
-			break
-		}
-	}
-	encoding := doc.EncodingLabel()
-	mode, modeWidth := "INS", float32(38)
-	if state.isReadOnly(doc) {
-		mode, modeWidth = "READ ONLY", 72
-	}
-	if doc.Lightweight() {
-		mode, modeWidth = "Lightweight Edit", 104
-		if state.isReadOnly(doc) {
-			mode, modeWidth = "Lightweight · Read-Only", 145
-		}
-	}
-	if large {
-		mode, modeWidth = "", 0
-		if state.canEnableOverlay(doc) {
-			mode, modeWidth = state.tr("Enable Editing", "启用大文件编辑"), 116
-		}
-	}
-	modeID := gfx.ID{}
-	if large && state.canEnableOverlay(doc) {
-		modeID = statusLargeEditID
-	}
-	cells := [...]struct {
-		id    gfx.ID
-		label string
-		width float32
-	}{
-		{gfx.ID{}, fmt.Sprintf(state.tr("length: %d", "长度：%d"), doc.Editor.RuneCount()), 91},
-		{gfx.ID{}, fmt.Sprintf(state.tr("lines: %d", "行数：%d"), doc.LineCount()), 78},
-		{statusGoToID, fmt.Sprintf(state.tr("Ln: %d  Col: %d", "行：%d 列：%d"), line, column), 112},
-		{statusEncodingID, encoding, 85}, {statusEOLID, doc.NewlineLabel(), 112},
-		{statusLanguageID, state.languageLabel(doc), 105}, {modeID, state.statusMessage(mode), modeWidth},
-	}
-	shown := cells[:]
-	if large || width < 850 {
-		shown = cells[2:]
-	}
-	if width < 850 {
-		cells[2].width, cells[3].width, cells[4].width, cells[5].width = 90, 68, 83, 68
-	}
-	total := float32(0)
-	for _, cell := range shown {
-		total += cell.width
-	}
-	messageWidth := max(0, width-total-20)
-	state.interfaceLabel(canvas, state.statusMessage(message), gfx.Rect{X: 10, Y: y + 1, Width: messageWidth, Height: statusHeight - 2}, palette.muted, 11)
-	x := width - total
-	for _, cell := range shown {
-		if cell.width > 0 {
-			state.paintStatusAction(canvas, cell.id, gfx.Rect{X: x, Y: y + 1, Width: cell.width, Height: statusHeight - 1}, cell.label)
-		}
-		x += cell.width
-	}
 }
 
 func (state *model) paintOpenMenu(canvas *gfx.Canvas, size gfx.Size) {

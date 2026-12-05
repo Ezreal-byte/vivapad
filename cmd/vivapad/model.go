@@ -874,6 +874,9 @@ type model struct {
 	resetPreferencesPending       bool
 	preferencesNotice             string
 	updates                       updateUI
+	searchAssist                  searchAssistState
+	autoSave                      autoSaveState
+	gitStatus                     gitStatusState
 	printFields                   [6]*text.Editor
 	printFieldSelected            int
 	printVariableIndex            int

@@ -1,0 +1,170 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/vivaui/viva/gfx"
+	"vivapad/internal/document"
+	"vivapad/internal/logfilter"
+)
+
+func (state *model) statusSelectionSummary(doc *document.Document) string {
+	if doc == nil || doc.LargeFile() != nil || doc.Editor == nil {
+		return ""
+	}
+	count := doc.Editor.SelectionCount()
+	if count > 1 {
+		return fmt.Sprintf(state.tr("%d cursors", "%d 个光标"), count)
+	}
+	sel := doc.Editor.Selection()
+	if sel.Start == sel.End {
+		return ""
+	}
+	start, end := doc.Editor.ByteOffset(sel.Start), doc.Editor.ByteOffset(sel.End)
+	raw := doc.Editor.String()
+	if start < 0 || start >= end || end > len(raw) {
+		return ""
+	}
+	selected := raw[start:end]
+	chars := utf8.RuneCountInString(selected)
+	lines := strings.Count(selected, "\n") + 1
+	return fmt.Sprintf(state.tr("Sel: %d (%dL)", "选中：%d字 (%d行)"), chars, lines)
+}
+
+func (state *model) paintStatus(canvas *gfx.Canvas, width, y float32) {
+	palette := state.palette()
+	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: statusHeight}, palette.statusBar)
+	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: 1}, palette.chromeLine)
+	doc := state.space.Current()
+	large := doc.LargeFile() != nil
+	if state.noChangeNoticeDoc != nil {
+		if state.notice != noChangeNavigationNotice || doc != state.noChangeNoticeDoc {
+			state.retireNoChangeNotice("")
+		} else if consumer, err := doc.ChangeHistory(); err != nil {
+			state.retireNoChangeNotice(err.Error())
+		} else if consumer.Revision() != state.noChangeNoticeRevision {
+			state.retireNoChangeNotice("")
+		}
+	}
+	line, column := 0, 0
+	if large {
+		line, column, _ = state.largeView(doc, state.activePane).position()
+	} else {
+		line, column = doc.Position()
+	}
+	message := state.notice
+	if state.largeNoticeDoc != nil && message == state.largeNoticeText && state.largeNoticeDoc != doc {
+		message = ""
+	}
+	if message == "Searching large file..." && (state.largeSearch == nil || state.largeSearch.doc != doc) {
+		message = ""
+	}
+	if large {
+		status := state.largeStatus(doc)
+		if state.largeView(doc, state.activePane).clipped {
+			status += "   Long line clipped"
+		}
+		if err := doc.LargeFile().Progress().Err; err != nil {
+			status += "   Index stopped: " + err.Error()
+		}
+		if message != "" && message != "Large File (Read-Only)" {
+			status = message + "   |   " + status
+		}
+		message = status
+	} else if message == "" && state.macroRecording {
+		message = fmt.Sprintf("Recording macro (%d steps)", len(state.macroSteps))
+	} else if message == "" && !large && doc != nil && doc.Editor != nil {
+		sel := doc.Editor.Selection()
+		if sel.Start != sel.End {
+			start, end := doc.Editor.ByteOffset(sel.Start), doc.Editor.ByteOffset(sel.End)
+			raw := doc.Editor.String()
+			if start >= 0 && start < end && end <= len(raw) {
+				if delta, ok := logfilter.SelectionTimestampDelta(raw[start:end]); ok {
+					message = state.tr("Log Δt: ", "日志时间差：") + logfilter.FormatDelta(delta)
+				}
+			}
+		}
+	}
+	for _, hover := range []struct {
+		id    gfx.ID
+		label string
+	}{
+		{newID, "New"}, {openID, "Open"}, {saveID, "Save"}, {undoID, "Undo"},
+		{redoID, "Redo"}, {cutID, "Cut"}, {copyID, "Copy"}, {pasteID, "Paste"}, {searchID, "Find"},
+	} {
+		if canvas.Hovered() == hover.id {
+			message = hover.label
+			break
+		}
+	}
+	encoding := doc.EncodingLabel()
+	mode, modeWidth := "INS", float32(38)
+	if state.isReadOnly(doc) {
+		mode, modeWidth = "READ ONLY", 72
+	}
+	if doc.Lightweight() {
+		mode, modeWidth = "Lightweight Edit", 104
+		if state.isReadOnly(doc) {
+			mode, modeWidth = "Lightweight · Read-Only", 145
+		}
+	}
+	if large {
+		mode, modeWidth = "", 0
+		if state.canEnableOverlay(doc) {
+			mode, modeWidth = state.tr("Enable Editing", "启用大文件编辑"), 116
+		}
+	}
+	modeID := gfx.ID{}
+	if large && state.canEnableOverlay(doc) {
+		modeID = statusLargeEditID
+	}
+	type statusCell struct {
+		id    gfx.ID
+		label string
+		width float32
+	}
+	selSummary := state.statusSelectionSummary(doc)
+	if message == "" && selSummary != "" && (large || width < 850) {
+		message = selSummary
+	}
+	lnColWidth, encWidth, eolWidth, langWidth := float32(112), float32(85), float32(112), float32(105)
+	if width < 850 {
+		lnColWidth, encWidth, eolWidth, langWidth = 90, 68, 83, 68
+	}
+	shown := make([]statusCell, 0, 9)
+	if !large && width >= 850 {
+		if branchLabel, branchW := state.statusGitCellWidth(canvas, doc, large, width); branchW > 0 {
+			shown = append(shown, statusCell{statusGitBranchID, branchLabel, branchW})
+		}
+		shown = append(shown,
+			statusCell{gfx.ID{}, fmt.Sprintf(state.tr("length: %d", "长度：%d"), doc.Editor.RuneCount()), 91},
+			statusCell{gfx.ID{}, fmt.Sprintf(state.tr("lines: %d", "行数：%d"), doc.LineCount()), 78},
+		)
+		if selSummary != "" {
+			selW := min(142, max(88, canvas.TextWidth(selSummary, 11)+18))
+			shown = append(shown, statusCell{gfx.ID{}, selSummary, selW})
+		}
+	}
+	shown = append(shown,
+		statusCell{statusGoToID, fmt.Sprintf(state.tr("Ln: %d  Col: %d", "行：%d 列：%d"), line, column), lnColWidth},
+		statusCell{statusEncodingID, encoding, encWidth},
+		statusCell{statusEOLID, doc.NewlineLabel(), eolWidth},
+		statusCell{statusLanguageID, state.languageLabel(doc), langWidth},
+		statusCell{modeID, state.statusMessage(mode), modeWidth},
+	)
+	total := float32(0)
+	for _, cell := range shown {
+		total += cell.width
+	}
+	messageWidth := max(0, width-total-20)
+	state.interfaceLabel(canvas, state.statusMessage(message), gfx.Rect{X: 10, Y: y + 1, Width: messageWidth, Height: statusHeight - 2}, palette.muted, 11)
+	x := width - total
+	for _, cell := range shown {
+		if cell.width > 0 {
+			state.paintStatusAction(canvas, cell.id, gfx.Rect{X: x, Y: y + 1, Width: cell.width, Height: statusHeight - 1}, cell.label)
+		}
+		x += cell.width
+	}
+}

@@ -189,7 +189,7 @@ var preferenceChinese = map[string]string{
 	"Focus on Another View": "切换至另一视图", "Hide Lines": "隐藏行", "Always on Top": "窗口置顶",
 	"Toggle Full Screen Mode": "切换全屏模式", "Synchronize Zoom Across Views": "同步视图缩放",
 	distractionFreeCommand: "专注模式", namedBrowserMenuCommand: "在浏览器中查看",
-	postItCommand: "便签模式", compareMenu: "文件对比", projectPanelCommand: "项目面板",
+	postItCommand: "便签模式", compareMenu: "文件对比", compareGitHeadCommand: "与 Git HEAD 对比", projectPanelCommand: "项目面板",
 	themeMenuCommand: "界面主题",
 
 	// Encoding & Language menus
@@ -937,10 +937,10 @@ func (state *model) paintGeneralPreferences(canvas *gfx.Canvas, body gfx.Rect, h
 func (state *model) paintSessionPreferences(canvas *gfx.Canvas, body gfx.Rect, height float32) {
 	spacious := body.Height >= 380 && body.Width >= 460
 	if spacious {
-		height = min(float32(46), (body.Height-44-settingsCardGap)/6)
+		height = min(float32(43), (body.Height-44-settingsCardGap)/7)
 		body.Y += state.settingsSectionHeading(canvas, body, state.tr("Workspace & Draft Recovery", "工作区与草稿恢复"))
 	}
-	card := state.settingsCard(canvas, body, height*3)
+	card := state.settingsCard(canvas, body, height*4)
 	parentLabel := state.tr("Restore previous session", "恢复上次会话")
 	if state.paintPreferenceToggleState(canvas, restorePreviousSessionID, card.row(canvas, 0, height), parentLabel, parentLabel, state.restorePreviousSession, true) {
 		state.restorePreviousSession = !state.restorePreviousSession
@@ -966,7 +966,8 @@ func (state *model) paintSessionPreferences(canvas *gfx.Canvas, body gfx.Rect, h
 		state.restoreTemporaryFiles = !state.restoreTemporaryFiles
 		state.saveGeneralPreferences()
 	}
-	body.Y += height*3 + settingsCardGap
+	state.paintAutoSavePreferenceRow(canvas, card.row(canvas, height*3, height))
+	body.Y += height*4 + settingsCardGap
 	if spacious {
 		body.Y += state.settingsSectionHeading(canvas, body, state.tr("Privileged Save", "提权保存"))
 	}

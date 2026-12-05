@@ -308,9 +308,11 @@ func (state *model) paintPreferencesDialog(canvas *gfx.Canvas, size gfx.Size) {
 		canvas.DrawIcon(codeIcon, crestRect.Inset(gfx.All(6)), surface.brandText)
 		state.settingsLabel(canvas, "VivaPad", gfx.Rect{X: x + 50, Y: y + 13, Width: sidebar - 104, Height: 18}, palette.text, 13.5, gfx.WeightSemibold)
 		state.interfaceLabel(canvas, state.tr("Preferences", "偏好设置"), gfx.Rect{X: x + 50, Y: y + 32, Width: sidebar - 104, Height: 14}, palette.muted, 9.5)
-		verBadge := gfx.Rect{X: x + sidebar - 46, Y: y + 19, Width: 32, Height: 17}
+		verText := shortVersionBadge()
+		badgeW := max(28, canvas.TextWidthWeight(verText, 9.5, gfx.WeightSemibold)+12)
+		verBadge := gfx.Rect{X: x + sidebar - badgeW - 14, Y: y + 19, Width: badgeW, Height: 17}
 		canvas.RoundedBorder(verBadge, 8.5, 1, surface.accentBorder, surface.accentSoft)
-		canvas.LabelCenter("v0.6", verBadge, gfx.TextStyle{Size: 9.5, Color: surface.accent, Weight: gfx.WeightSemibold})
+		canvas.LabelCenter(verText, verBadge, gfx.TextStyle{Size: 9.5, Color: surface.accent, Weight: gfx.WeightSemibold})
 	} else {
 		state.settingsLabel(canvas, state.tr("Settings", "设置"), gfx.Rect{X: x + 18, Y: y + 12, Width: sidebar - 32, Height: 26}, palette.text, 15, gfx.WeightSemibold)
 	}

@@ -79,6 +79,10 @@ func (state *model) applyPreferences(stored preferences.State) {
 	state.prefsCustomHeight = float32(stored.PrefsHeight)
 	state.leftDockCustomWidth = float32(stored.LeftDockWidth)
 	state.resultCustomHeight = float32(stored.ResultPanelHeight)
+	state.searchAssist.findHistory = append([]string(nil), stored.FindHistory...)
+	state.searchAssist.replaceHistory = append([]string(nil), stored.ReplaceHistory...)
+	state.autoSave.mode = stored.AutoSaveMode
+	state.autoSave.delayMs = stored.AutoSaveDelayMs
 }
 
 func (state *model) savePreferences() error {
@@ -121,6 +125,10 @@ func (state *model) currentPreferences() preferences.State {
 		PrefsHeight:          int(state.prefsCustomHeight),
 		LeftDockWidth:        int(state.leftDockCustomWidth),
 		ResultPanelHeight:    int(state.resultCustomHeight),
+		FindHistory:          append([]string(nil), state.searchAssist.findHistory...),
+		ReplaceHistory:       append([]string(nil), state.searchAssist.replaceHistory...),
+		AutoSaveMode:         state.autoSave.normalizedMode(),
+		AutoSaveDelayMs:      state.autoSave.delayMs,
 		Print:                state.printSettings,
 		WebSearch:            state.webSearch,
 	}

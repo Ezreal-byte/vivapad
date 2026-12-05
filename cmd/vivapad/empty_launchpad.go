@@ -1,0 +1,179 @@
+package main
+
+import (
+	"path/filepath"
+
+	"github.com/vivaui/viva/gfx"
+	"vivapad/internal/shortcuts"
+	"vivapad/internal/syntax"
+)
+
+var (
+	emptyLaunchOpenID      = tree.ID(page, "empty-launch-open")
+	emptyLaunchSwitcherID  = tree.ID(page, "empty-launch-switcher")
+	emptyLaunchPaletteID   = tree.ID(page, "empty-launch-palette")
+	emptyLaunchPrefsID     = tree.ID(page, "empty-launch-prefs")
+	emptyLaunchRecentScope = tree.Sub(page, tree.Name("empty-launch-recent"))
+)
+
+func (state *model) paintEmptyEditorWatermark(canvas *gfx.Canvas, bounds gfx.Rect) {
+	if bounds.Width < 460 || bounds.Height < 250 {
+		return
+	}
+	palette := state.palette()
+	surface := state.settingsColors()
+	muted := palette.muted
+	muted.Alpha = 0.72
+	keyFill := surface.segTrack
+	borderColor := surface.border
+
+	type launchItem struct {
+		id      gfx.ID
+		icon    gfx.Icon
+		english string
+		chinese string
+		command string
+		run     func()
+	}
+	items := [...]launchItem{
+		{emptyLaunchOpenID, openIcon, "Open File", "打开文件", "Open...", state.openFiles},
+		{emptyLaunchSwitcherID, searchIcon, "Quick Switch", "快速切换", shortcuts.QuickSwitcher, func() { state.openCommandPalette(shortcuts.QuickSwitcher, editorID) }},
+		{emptyLaunchPaletteID, sparklesIcon, "Command Palette", "命令面板", shortcuts.CommandPalette, func() { state.openCommandPalette(shortcuts.CommandPalette, editorID) }},
+		{emptyLaunchPrefsID, settingsIcon, "Preferences", "偏好设置", "Preferences...", func() { state.command("Preferences...") }},
+	}
+
+	// Place card above vertical midpoint when recent files are visible so center clicks on editorID
+	// (e.g. in automated UI tests and quick cursor focus) never hit recent-file or action rows.
+	recentCount := 0
+	if bounds.Height >= 520 && len(state.recentEntries) > 0 {
+		recentCount = min(3, len(state.recentEntries))
+	}
+	const tileH, tileGap, recentRowH, padX, padY = float32(40), float32(10), float32(24), float32(14), float32(12)
+	headerH := float32(28)
+	panelWidth := min(float32(436), bounds.Width-40)
+	recentH := float32(0)
+	if recentCount > 0 {
+		recentH = 26 + float32(recentCount)*recentRowH
+	}
+	gridH := tileH*2 + tileGap
+	panelHeight := padY*2 + headerH + 8 + gridH + recentH
+	startX := bounds.X + (bounds.Width-panelWidth)/2
+	startY := bounds.Y + max(20, (bounds.Height-panelHeight)/2)
+	if recentCount > 0 {
+		// Ensure entire card ends safely above editor center Y.
+		maxStart := bounds.Y + bounds.Height/2 - panelHeight - 18
+		startY = min(startY, max(bounds.Y+16, maxStart))
+	}
+	if startY+panelHeight > bounds.Y+bounds.Height-16 {
+		return
+	}
+
+	card := gfx.Rect{X: startX, Y: startY, Width: panelWidth, Height: panelHeight}
+	cardFill := surface.card
+	if state.renderTheme == syntax.ClassicLight {
+		cardFill.Alpha = 0.94
+	}
+	canvas.Elevate(card, 12, gfx.ShadowXS)
+	canvas.RoundedBorder(card, 12, 1, borderColor, cardFill)
+
+	crest := gfx.Rect{X: card.X + padX, Y: card.Y + padY + 3, Width: 22, Height: 22}
+	canvas.FillGradient(crest, 6, 135, []gfx.GradientStop{
+		gfx.Stop(0, surface.brandStops[0]),
+		gfx.Stop(1, surface.brandStops[1]),
+	})
+	crestInk := palette.editorBackground
+	if state.renderTheme == syntax.ClassicLight {
+		crestInk = surface.brandText
+	}
+	canvas.DrawIcon(codeIcon, crest.Inset(gfx.All(4)), crestInk)
+	titleX := crest.X + crest.Width + 9
+	state.settingsLabel(canvas, state.tr("VivaPad · Quick Start", "VivaPad · 快速开始"), gfx.Rect{X: titleX, Y: card.Y + padY, Width: panelWidth - padX*2 - 72, Height: headerH}, palette.text, 12, gfx.WeightSemibold)
+
+	verText := shortVersionBadge()
+	verW := max(26, canvas.TextWidthWeight(verText, 9.5, gfx.WeightSemibold)+12)
+	verRect := gfx.Rect{X: card.X + card.Width - padX - verW, Y: card.Y + padY + 5, Width: verW, Height: 18}
+	canvas.RoundedBorder(verRect, 9, 1, surface.accentBorder, surface.accentSoft)
+	canvas.LabelCenter(verText, verRect, gfx.TextStyle{Size: 9.5, Weight: gfx.WeightSemibold, Color: surface.accent})
+
+	fontSize := state.interfaceSize(11.5)
+	badgeSize := state.interfaceSize(10)
+	gridTop := card.Y + padY + headerH + 8
+	colW := (panelWidth - padX*2 - tileGap) / 2
+	hovered := canvas.Hovered()
+
+	for index, item := range items {
+		col := float32(index % 2)
+		rowIdx := float32(index / 2)
+		tile := gfx.Rect{
+			X:      card.X + padX + col*(colW+tileGap),
+			Y:      gridTop + rowIdx*(tileH+tileGap),
+			Width:  colW,
+			Height: tileH,
+		}
+		label := state.tr(item.english, item.chinese)
+		isHovered := hovered == item.id
+		tileBg, tileBorder := surface.tile, borderColor
+		iconColor := muted
+		if isHovered {
+			tileBg = surface.navHover
+			tileBorder = surface.accentBorder
+			iconColor = surface.accent
+		}
+		canvas.RoundedBorder(tile, 8, 1, tileBorder, tileBg)
+		canvas.DrawIcon(item.icon, gfx.Rect{X: tile.X + 10, Y: tile.Y + (tileH-14)/2, Width: 14, Height: 14}, iconColor)
+		badge := formatShortcut(state.shortcuts.Binding(item.command))
+		badgeWidth := float32(0)
+		if badge != "" {
+			badgeWidth = canvas.TextWidth(badge, badgeSize) + 12
+			badgeRect := gfx.Rect{X: tile.X + tile.Width - badgeWidth - 8, Y: tile.Y + (tileH-19)/2, Width: badgeWidth, Height: 19}
+			canvas.RoundedBorder(badgeRect, 5, 1, borderColor, keyFill)
+			canvas.LabelCenter(badge, badgeRect, gfx.TextStyle{Size: badgeSize, Color: palette.muted})
+		}
+		labelX := tile.X + 30
+		labelW := max(0, tile.Width-30-badgeWidth-14)
+		canvas.Label(canvas.FitLine(label, fontSize, gfx.WeightMedium, labelW), gfx.Rect{X: labelX, Y: tile.Y, Width: labelW, Height: tileH}, gfx.TextStyle{Size: fontSize, Weight: gfx.WeightMedium, Color: palette.text})
+		canvas.HitWithOptions(item.id, tile, label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, SkipFocus: true, Hint: badge})
+		if canvas.Clicked(item.id) && item.run != nil {
+			item.run()
+		}
+	}
+
+	if recentCount > 0 {
+		y := gridTop + gridH + 8
+		canvas.Fill(gfx.Rect{X: card.X + padX, Y: y, Width: panelWidth - padX*2, Height: 1}, surface.divider)
+		y += 5
+		canvas.Label(state.tr("RECENT FILES", "最近打开"), gfx.Rect{X: card.X + padX + 2, Y: y, Width: panelWidth - padX*2, Height: 15}, gfx.TextStyle{Size: 9.5, Weight: gfx.WeightSemibold, Color: palette.muted})
+		y += 16
+		clickedRecent := -1
+		for index := range recentCount {
+			entry := state.recentEntries[index]
+			id := emptyLaunchRecentScope.At(index)
+			row := gfx.Rect{X: card.X + 8, Y: y, Width: panelWidth - 16, Height: recentRowH}
+			isHovered := hovered == id
+			if isHovered {
+				canvas.Rounded(row, 6, surface.navHover)
+			}
+			iconTint := palette.muted
+			if isHovered {
+				iconTint = surface.accent
+			}
+			canvas.DrawIcon(fileIcon, gfx.Rect{X: row.X + 10, Y: row.Y + (recentRowH-13)/2, Width: 13, Height: 13}, iconTint)
+			name := filepath.Base(entry.Path)
+			dir := filepath.Dir(entry.Path)
+			dirW := min(float32(150), max(60, row.Width*0.38))
+			nameW := max(40, row.Width-32-dirW-14)
+			canvas.Label(canvas.FitLine(name, 11, gfx.WeightMedium, nameW), gfx.Rect{X: row.X + 30, Y: row.Y, Width: nameW, Height: recentRowH}, gfx.TextStyle{Size: 11, Weight: gfx.WeightMedium, Color: palette.text})
+			fittedDir := canvas.FitLine(dir, 10, gfx.WeightRegular, dirW)
+			actualDirW := canvas.TextWidth(fittedDir, 10)
+			canvas.Label(fittedDir, gfx.Rect{X: row.X + row.Width - actualDirW - 8, Y: row.Y, Width: actualDirW + 2, Height: recentRowH}, gfx.TextStyle{Size: 10, Color: palette.muted})
+			canvas.HitWithOptions(id, row, entry.Path, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, SkipFocus: true, Hint: entry.Path})
+			if canvas.Clicked(id) {
+				clickedRecent = index
+			}
+			y += recentRowH
+		}
+		if clickedRecent >= 0 {
+			state.openRecent(clickedRecent)
+		}
+	}
+}

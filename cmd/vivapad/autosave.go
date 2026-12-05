@@ -1,0 +1,151 @@
+package main
+
+import (
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/vivaui/viva/gfx"
+	"vivapad/internal/document"
+)
+
+const defaultAutoSaveDelayMs = 1500
+
+type autoSaveState struct {
+	mode       string
+	delayMs    int
+	revisions  map[*document.Document]uint64
+	lastEditAt map[*document.Document]time.Time
+	timerArmed bool
+}
+
+var autoSaveModeScope = tree.Sub(page, tree.Name("preferences-auto-save"))
+
+func (a *autoSaveState) normalizedMode() string {
+	switch a.mode {
+	case "afterDelay", "onFocusChange":
+		return a.mode
+	default:
+		return "off"
+	}
+}
+
+func (a *autoSaveState) delayDuration() time.Duration {
+	ms := a.delayMs
+	if ms < 500 || ms > 30000 {
+		ms = defaultAutoSaveDelayMs
+	}
+	return time.Duration(ms) * time.Millisecond
+}
+
+func (state *model) autoSaveEligible(doc *document.Document) bool {
+	if doc == nil || doc.Path == "" || !doc.Dirty() {
+		return false
+	}
+	if state.isReadOnly(doc) || doc.LargeFile() != nil {
+		return false
+	}
+	if state.externalChanges[doc] != "" || state.pendingClose >= 0 || state.pendingReload >= 0 {
+		return false
+	}
+	if doc.Editor != nil && doc.Editor.CompositionActive() {
+		return false
+	}
+	return !state.isPrivateDataPath(doc.Path)
+}
+
+func (state *model) tryAutoSaveDocument(doc *document.Document) bool {
+	if !state.autoSaveEligible(doc) {
+		return false
+	}
+	if err := doc.Save(doc.Path); err != nil {
+		state.notice = state.tr("Auto-save skipped: ", "自动保存已跳过：") + err.Error()
+		return false
+	}
+	state.recordLocalHistory(doc, "autosave")
+	state.applyEditorConfigForDoc(doc)
+	state.stopMonitorAfterPathChange(doc)
+	state.rememberRecent(doc)
+	state.gitStatus.invalidate()
+	state.notice = state.tr("Auto-saved ", "已自动保存 ") + filepath.Base(doc.Path)
+	return true
+}
+
+func (state *model) autoSaveOnDeactivate() {
+	if state.autoSave.normalizedMode() != "onFocusChange" {
+		return
+	}
+	savedAny := false
+	for _, doc := range state.space.Documents {
+		if state.tryAutoSaveDocument(doc) {
+			savedAny = true
+		}
+	}
+	if savedAny {
+		state.invalidator.Invalidate()
+	}
+}
+
+func (state *model) tickAutoSave() {
+	if state.autoSave.normalizedMode() != "afterDelay" {
+		return
+	}
+	now := time.Now()
+	delay := state.autoSave.delayDuration()
+	if state.autoSave.revisions == nil {
+		state.autoSave.revisions = make(map[*document.Document]uint64)
+		state.autoSave.lastEditAt = make(map[*document.Document]time.Time)
+	}
+	needTimer := false
+	for _, doc := range state.space.Documents {
+		if !state.autoSaveEligible(doc) {
+			delete(state.autoSave.revisions, doc)
+			delete(state.autoSave.lastEditAt, doc)
+			continue
+		}
+		rev := uint64(0)
+		if doc.Editor != nil {
+			rev, _ = doc.Editor.LFLabelRevision()
+		}
+		prevRev, seen := state.autoSave.revisions[doc]
+		if !seen || prevRev != rev {
+			state.autoSave.revisions[doc] = rev
+			state.autoSave.lastEditAt[doc] = now
+			needTimer = true
+			continue
+		}
+		if now.Sub(state.autoSave.lastEditAt[doc]) >= delay {
+			state.tryAutoSaveDocument(doc)
+			delete(state.autoSave.revisions, doc)
+			delete(state.autoSave.lastEditAt, doc)
+		} else {
+			needTimer = true
+		}
+	}
+	if needTimer && !state.autoSave.timerArmed {
+		state.autoSave.timerArmed = true
+		time.AfterFunc(delay, func() {
+			state.invalidator.Post(func() {
+				state.autoSave.timerArmed = false
+				state.tickAutoSave()
+			})
+		})
+	}
+}
+
+func (state *model) paintAutoSavePreferenceRow(canvas *gfx.Canvas, row gfx.Rect) {
+	modes := []string{"off", "afterDelay", "onFocusChange"}
+	labels := []string{
+		state.tr("Off", "关闭"),
+		state.tr("After Delay", "延迟 1.5s"),
+		state.tr("On Blur", "失焦保存"),
+	}
+	selected := slices.Index(modes, state.autoSave.normalizedMode())
+	if index := state.settingsSegments(canvas, row, state.tr("Auto Save", "自动保存"), autoSaveModeScope, labels, labels, selected); index >= 0 {
+		state.autoSave.mode = modes[index]
+		if state.autoSave.mode == "afterDelay" && state.autoSave.delayMs == 0 {
+			state.autoSave.delayMs = defaultAutoSaveDelayMs
+		}
+		state.saveGeneralPreferences()
+	}
+}

@@ -322,6 +322,21 @@ func (state *model) finishUpdateInstall(allow func()) {
 	}
 }
 
+func shortVersionBadge() string {
+	v := strings.TrimPrefix(buildinfo.Version, "v")
+	if i := strings.IndexAny(v, "-+"); i >= 0 {
+		v = v[:i]
+	}
+	if v == "" || (v == "0.1.0" && buildinfo.Channel == "development") {
+		return "dev"
+	}
+	parts := strings.Split(v, ".")
+	if len(parts) >= 2 && parts[0] != "" && parts[1] != "" {
+		return "v" + parts[0] + "." + parts[1]
+	}
+	return "v" + v
+}
+
 func diagnosticRows() []string {
 	info, _ := debug.ReadBuildInfo()
 	details := helpBuildDetails(info, runtime.GOOS, runtime.GOARCH)
@@ -408,8 +423,8 @@ func (state *model) paintUpdatePreferences(canvas *gfx.Canvas, body gfx.Rect) {
 	titleW := max(40, copyBounds.X-titleX-12)
 	titleRect := gfx.Rect{X: titleX, Y: heroRect.Y + 19, Width: min(canvas.TextWidthWeight("VivaPad", state.interfaceSize(19), gfx.WeightSemibold)+6, titleW), Height: 24}
 	state.settingsLabel(canvas, "VivaPad", titleRect, gfx.RGB24(0xffffff), 19, gfx.WeightSemibold)
-	pillText := "v0.6"
-	pillW := canvas.TextWidthWeight(pillText, 10, gfx.WeightSemibold) + 14
+	pillText := shortVersionBadge()
+	pillW := max(28, canvas.TextWidthWeight(pillText, 10, gfx.WeightSemibold)+14)
 	if titleRect.X+titleRect.Width+6+pillW < copyBounds.X-8 {
 		pillRect := gfx.Rect{X: titleRect.X + titleRect.Width + 6, Y: heroRect.Y + 22, Width: pillW, Height: 18}
 		canvas.RoundedBorder(pillRect, 9, 1, gfx.RGBA(255, 255, 255, 0.24), gfx.RGBA(255, 255, 255, 0.14))

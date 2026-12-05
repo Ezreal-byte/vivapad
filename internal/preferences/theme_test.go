@@ -3,6 +3,7 @@ package preferences
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -24,7 +25,7 @@ func TestThemeSettingsMigrateAndRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, err := Load(path)
-		if err != nil || got != want {
+		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("reopened %q = %+v, %v; want %+v", theme, got, err, want)
 		}
 	}
@@ -36,7 +37,7 @@ func TestThemeSettingsMigrateAndRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := Load(path)
-	if err != nil || got != old {
+	if err != nil || !reflect.DeepEqual(got, old) {
 		t.Fatalf("unknown theme should fall back without losing settings: %+v, %v", got, err)
 	}
 }

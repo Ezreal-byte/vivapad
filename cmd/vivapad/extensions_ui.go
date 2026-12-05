@@ -11,6 +11,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"vivapad/internal/buildinfo"
 	"vivapad/internal/document"
 	"vivapad/internal/extension"
 	"vivapad/internal/external"
@@ -301,7 +302,11 @@ func docEOLString(eol document.LineEnding) string {
 }
 
 func buildVersionLabel() string {
-	return "v0.6.0"
+	v := strings.TrimPrefix(buildinfo.Version, "v")
+	if v == "" {
+		return "v0.1.0"
+	}
+	return "v" + v
 }
 
 func (state *model) consumeExtensionResult() {

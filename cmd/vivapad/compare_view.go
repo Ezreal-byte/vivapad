@@ -25,7 +25,7 @@ const (
 	compareLineLimit        = 200_000
 )
 
-var compareCommands = []string{compareSplitCommand, compareSavedCommand, compareClipboardCommand, nextDiffCommand, previousDiffCommand, clearCompareCommand}
+var compareCommands = []string{compareSplitCommand, compareSavedCommand, compareClipboardCommand, compareGitHeadCommand, nextDiffCommand, previousDiffCommand, clearCompareCommand}
 
 var readCompareClipboard = app.ClipboardText
 
@@ -49,6 +49,7 @@ type compareView struct {
 	reveal        bool
 	saved         bool
 	clipboard     bool
+	gitHead       bool
 	savedPane     int
 	wasSplit      bool
 	preview       components.CodeEditor
@@ -58,11 +59,15 @@ type compareView struct {
 }
 
 func (view *compareView) isPreview() bool {
-	return view.saved || view.clipboard
+	return view.saved || view.clipboard || view.gitHead
 }
 
 func (state *model) compareCommand(command string) bool {
 	switch command {
+	case compareGitHeadCommand:
+		state.compareWithGitHEAD()
+		state.invalidator.Invalidate()
+		return true
 	case compareSplitCommand, compareSavedCommand, compareClipboardCommand:
 		if command == compareSplitCommand && !state.splitEnabled && len(state.space.Documents) >= 2 {
 			state.toggleSplit()
@@ -500,6 +505,10 @@ func (state *model) paintComparison(canvas *gfx.Canvas, bounds gfx.Rect, view *c
 		previewSuffix = state.tr(" (Clipboard)", "（剪贴板）")
 		previewHeaderSuffix = state.tr(" (Clipboard, Read-Only)", "（剪贴板，只读）")
 		previewLabel = state.tr("Clipboard snapshot (Read-Only)", "剪贴板快照（只读）")
+	} else if view.gitHead {
+		previewSuffix = " (Git HEAD)"
+		previewHeaderSuffix = state.tr(" (Git HEAD, Read-Only)", "（Git HEAD，只读）")
+		previewLabel = state.tr("Git HEAD revision (Read-Only)", "Git HEAD 版本（只读）")
 	}
 	leftLabel := ""
 	if view.docs[0] != nil {

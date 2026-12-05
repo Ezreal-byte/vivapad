@@ -37,6 +37,7 @@ func newConfig(state *model) app.Config {
 		state.leaveLargeDocument(state.paneDocument(state.activePane))
 	}
 	config.OnActivate = func() {
+		state.gitStatus.invalidate()
 		state.refreshHexView()
 		if state.recoveryWriter != nil {
 			if err, _ := state.recoveryWriter.Status(); err != nil {
@@ -47,6 +48,7 @@ func newConfig(state *model) app.Config {
 	}
 	config.OnFullscreen = state.observeFullscreen
 	config.OnDeactivate = func() gfx.EventResult {
+		state.autoSaveOnDeactivate()
 		state.cancelLargeCompositionsExcept(nil, -1)
 		return gfx.EventResult{Repaint: true}
 	}
@@ -757,6 +759,9 @@ func newConfig(state *model) app.Config {
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
 		}
+		if res, ok := state.handleSearchHistoryKey(event); ok {
+			return res
+		}
 		if event.Key == gfx.KeyEscape && event.Modifiers == 0 {
 			return gfx.EventResult{}
 		}
@@ -1302,6 +1307,10 @@ func newConfig(state *model) app.Config {
 				state.readOnlyMenuOpen = false
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
+			if state.searchAssist.popover != searchPopoverNone {
+				state.searchAssist.popover = searchPopoverNone
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
 			if state.menuOpen >= 0 || state.searchOpen || state.goToOpen {
 				result := gfx.EventResult{Handled: true, Repaint: true}
 				if state.searchOpen || state.goToOpen {
@@ -1417,6 +1426,9 @@ func newConfig(state *model) app.Config {
 				state.activatePane(pane)
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
+		}
+		if res, ok := state.handleSearchHistoryKey(event); ok {
+			return res
 		}
 		if result := state.dispatchShortcut(event); result.Handled {
 			return result

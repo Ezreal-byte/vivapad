@@ -42,6 +42,7 @@ func (state *model) find(backward bool) {
 		state.notice = "Enter text to find"
 		return
 	}
+	state.recordFindHistory(state.query.String())
 	found, err := state.space.Current().FindWith(state.query.String(), state.searchOptions, backward)
 	if err != nil {
 		state.notice = err.Error()

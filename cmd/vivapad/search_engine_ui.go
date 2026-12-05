@@ -67,7 +67,8 @@ func (state *model) paintSearchGuidance(canvas *gfx.Canvas, width, y float32) {
 				canvas.HitWithOptions(searchEngineBadgeID, bounds, engine, gfx.HitOptions{SkipFocus: true, Hint: badgeHint})
 			}
 		}
-		bounds := gfx.Rect{X: 12, Y: y + 92, Width: width - 24, Height: 20}
+		presetReserve := state.paintRegexPresetButton(canvas, width, y)
+		bounds := gfx.Rect{X: 12, Y: y + 92, Width: max(60, width-24-presetReserve), Height: 20}
 		state.interfaceLabel(canvas, hint, bounds, palette.muted, 11)
 		canvas.HitWithOptions(replacementHintID, bounds, hint, gfx.HitOptions{SkipFocus: true, Hint: hint})
 	}

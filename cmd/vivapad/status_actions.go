@@ -73,6 +73,8 @@ func (state *model) paintStatusAction(canvas *gfx.Canvas, id gfx.ID, bounds gfx.
 			hint = "Change encoding"
 		case statusLanguageID:
 			hint = "Change language"
+		case statusGitBranchID:
+			hint = state.tr("Compare with Git HEAD", "与 Git HEAD 对比")
 		case statusLargeEditID:
 			hint = state.tr("Enable Large File Editing", "启用大文件编辑")
 		}
@@ -113,6 +115,11 @@ func (state *model) useStatusAction(canvas *gfx.Canvas, id gfx.ID, bounds gfx.Re
 		state.statusPopup = statusPopup{}
 		state.command("Go to Line...")
 		canvas.RequestFocusOnce(goToFieldID)
+		return
+	}
+	if id == statusGitBranchID {
+		state.statusPopup = statusPopup{}
+		state.compareWithGitHEAD()
 		return
 	}
 	doc := state.space.Current()

@@ -87,6 +87,7 @@ var paletteCommands = [...]struct{ command, english, chinese string }{
 	{"Next Bookmark", "Bookmark: Next Bookmark", "书签：下一个书签"},
 	{"Previous Bookmark", "Bookmark: Previous Bookmark", "书签：上一个书签"},
 	{"Clear All Bookmarks", "Bookmark: Clear All", "书签：清除所有书签"},
+	{compareGitHeadCommand, "Compare: Compare with Git HEAD", "对比：与 Git HEAD 对比"},
 	{nextDiffCommand, "Compare: Next Difference", "对比：下一处差异"},
 	{previousDiffCommand, "Compare: Previous Difference", "对比：上一处差异"},
 	{clearCompareCommand, "Compare: Clear Comparison", "对比：清除对比视图"},

@@ -533,6 +533,7 @@ func (state *model) findAllCurrent() {
 	state.resultSelected = -1
 	doc := state.space.Current()
 	query := state.query.String()
+	state.recordFindHistory(query)
 	result, err := searchfiles.FindDocument(doc, query, state.searchOptions, 2000)
 	if err != nil {
 		state.discardFileResults()

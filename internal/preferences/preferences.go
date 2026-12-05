@@ -82,6 +82,10 @@ type State struct {
 	PrefsHeight          int               `json:"prefs_height,omitempty"`
 	LeftDockWidth        int               `json:"left_dock_width,omitempty"`
 	ResultPanelHeight    int               `json:"result_panel_height,omitempty"`
+	FindHistory          []string          `json:"find_history,omitempty"`
+	ReplaceHistory       []string          `json:"replace_history,omitempty"`
+	AutoSaveMode         string            `json:"auto_save_mode,omitempty"`
+	AutoSaveDelayMs      int               `json:"auto_save_delay_ms,omitempty"`
 	Print                printing.Settings `json:"print_settings"`
 	WebSearch            websearch.Config  `json:"web_search,omitzero"`
 }
@@ -173,10 +177,36 @@ func (state State) validate() error {
 			return fmt.Errorf("invalid remembered layout dimension %d", dim)
 		}
 	}
+	if err := validateSearchHistory("find", state.FindHistory); err != nil {
+		return err
+	}
+	if err := validateSearchHistory("replace", state.ReplaceHistory); err != nil {
+		return err
+	}
+	switch state.AutoSaveMode {
+	case "", "off", "afterDelay", "onFocusChange":
+	default:
+		return fmt.Errorf("invalid auto-save mode %q", state.AutoSaveMode)
+	}
+	if state.AutoSaveDelayMs != 0 && (state.AutoSaveDelayMs < 500 || state.AutoSaveDelayMs > 30000) {
+		return fmt.Errorf("invalid auto-save delay %d", state.AutoSaveDelayMs)
+	}
 	if err := state.Print.Validate(); err != nil {
 		return err
 	}
 	return state.WebSearch.Validate()
+}
+
+func validateSearchHistory(kind string, entries []string) error {
+	if len(entries) > 20 {
+		return fmt.Errorf("%s history exceeds 20 entries", kind)
+	}
+	for _, entry := range entries {
+		if len(entry) > 512 {
+			return fmt.Errorf("%s history entry exceeds 512 bytes", kind)
+		}
+	}
+	return nil
 }
 
 func Load(path string) (State, error) {
