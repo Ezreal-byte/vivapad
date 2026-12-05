@@ -20,6 +20,8 @@ var ErrNotConfigured = errors.New("signed updates are not configured for this bu
 
 type Engine struct {
 	client       *update.Client
+	http         *http.Client
+	feedURL      string
 	dir          string
 	current      string
 	channel      string
@@ -30,12 +32,15 @@ type Engine struct {
 }
 
 type Candidate struct {
-	engine    *Engine
-	version   string
-	full      update.Asset
-	delta     update.Asset
-	patch     update.Patch
-	downgrade bool
+	engine         *Engine
+	version        string
+	full           update.Asset
+	delta          update.Asset
+	patch          update.Patch
+	downgrade      bool
+	notesURL       string
+	releasePageURL string
+	notesMarkdown  string
 }
 
 func (candidate *Candidate) Version() string   { return candidate.version }
@@ -102,7 +107,7 @@ func NewForChannel(configDir, current, installedChannel, channel, feedURL, publi
 	if err != nil {
 		return nil, err
 	}
-	return &Engine{client: client, current: current, channel: channel, crossChannel: crossChannel, dir: filepath.Join(configDir, "updates"), installed: installedPayload, install: update.Install, managed: managedByPackageManager}, nil
+	return &Engine{client: client, http: httpClient, feedURL: feedURL, current: current, channel: channel, crossChannel: crossChannel, dir: filepath.Join(configDir, "updates"), installed: installedPayload, install: update.Install, managed: managedByPackageManager}, nil
 }
 
 func (engine *Engine) Check(ctx context.Context) (*Candidate, error) {
@@ -121,7 +126,7 @@ func (engine *Engine) Check(ctx context.Context) (*Candidate, error) {
 	if err != nil {
 		return nil, err
 	}
-	candidate := &Candidate{engine: engine, version: feed.Latest.Version, full: asset, downgrade: order < 0}
+	candidate := &Candidate{engine: engine, version: feed.Latest.Version, full: asset, downgrade: order < 0, notesURL: feed.Latest.NotesURL}
 	if !supportsPayload(asset.Format) && !(runtime.GOOS == "windows" && asset.Format == update.FormatNSIS) {
 		return nil, update.ErrNoAsset
 	}
@@ -136,6 +141,7 @@ func (engine *Engine) Check(ctx context.Context) (*Candidate, error) {
 			candidate.delta, candidate.patch = delta, patch
 		}
 	}
+	engine.populateCandidateNotes(ctx, candidate)
 	return candidate, nil
 }
 

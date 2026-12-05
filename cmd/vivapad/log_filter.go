@@ -94,6 +94,9 @@ func (state *model) isLogDocument(doc *document.Document) bool {
 	if logfilter.IsLogFileName(doc.Name) {
 		return true
 	}
+	if meta := state.compressedArchives[doc]; meta != nil && logfilter.IsLogFileName(meta.innerName) {
+		return true
+	}
 	return strings.Contains(strings.ToLower(state.languages[doc]), "log")
 }
 
@@ -298,6 +301,14 @@ func (state *model) paintLogFilterPanel(canvas *gfx.Canvas, width, y, height flo
 	closeBounds := gfx.Rect{X: right - 24, Y: y + 6, Width: 24, Height: 24}
 	right = closeBounds.X - 6
 
+	sliceLabel := state.tr("Time Slice", "时间窗")
+	sliceW := min(float32(94), max(float32(52), canvas.TextWidth(sliceLabel, 11)+16))
+	sliceBounds := gfx.Rect{}
+	if width >= 540 {
+		sliceBounds = gfx.Rect{X: right - sliceW, Y: y + 6, Width: sliceW, Height: 24}
+		right = sliceBounds.X - 6
+	}
+
 	exportLabel := state.tr("Export", "导出")
 	exportW := min(float32(92), max(float32(48), canvas.TextWidth(exportLabel, 11)+18))
 	exportBounds := gfx.Rect{X: right - exportW, Y: y + 6, Width: exportW, Height: 24}
@@ -413,6 +424,18 @@ func (state *model) paintLogFilterPanel(canvas *gfx.Canvas, width, y, height flo
 	canvas.HitWithOptions(logFilterExportID, exportBounds, state.tr("Export filtered lines to new tab", "导出过滤结果到新标签页"), gfx.HitOptions{Role: gfx.RoleButton, Disabled: !canExport})
 	if canExport && canvas.Clicked(logFilterExportID) {
 		state.exportLogFilterToNewTab()
+	}
+
+	if sliceBounds.Width > 0 {
+		sBg, sBorder := palette.toolbar, palette.border
+		if canvas.Hovered() == logFilterTimeSliceID {
+			sBg, sBorder = palette.hover, palette.accent
+		}
+		canvas.RoundedBorder(sliceBounds, 5, 1, sBorder, sBg)
+		canvas.LabelCenter(canvas.FitLine(sliceLabel, 11, gfx.WeightMedium, sliceBounds.Width-8), sliceBounds, gfx.TextStyle{Size: 11, Weight: gfx.WeightMedium, Color: palette.text})
+		if hitButton(canvas, logFilterTimeSliceID, sliceBounds, state.tr("Slice log by time window", "按时间窗截取日志")) {
+			state.openTimeSliceDialog()
+		}
 	}
 
 	canvas.DrawIcon(closeIcon, controlIconBounds(closeBounds), palette.muted)

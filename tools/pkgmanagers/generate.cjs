@@ -66,7 +66,7 @@ function generateScoopManifest({ version, repo, windowsZipSha }) {
     version,
     description: 'Fast, lightweight cross-platform native text and log editor',
     homepage: `https://github.com/${repo}`,
-    license: 'MIT',
+    license: 'Apache-2.0',
     architecture: {
       '64bit': {
         url: `https://github.com/${repo}/releases/download/v${version}/vivapad-${version}-windows-amd64.zip`,
@@ -99,7 +99,7 @@ PackageLocale: en-US
 Publisher: ${publisher}
 PackageName: VivaPad
 PackageUrl: https://github.com/${repo}
-License: MIT
+License: Apache-2.0
 ShortDescription: Fast, lightweight cross-platform native text and log editor
 Commands:
   - vivapad
@@ -111,6 +111,160 @@ Installers:
     InstallerSha256: ${windowsSetupSha.toUpperCase()}
 ManifestType: singleton
 ManifestVersion: 1.6.0
+`;
+}
+
+function generateInstallSh({ version, repo, darwinArm64Sha, darwinAmd64Sha, linuxTarSha }) {
+  return `#!/bin/sh
+# VivaPad v${version} one-line certificate-free installer (macOS & Linux)
+set -eu
+
+VERSION="${version}"
+REPO="${repo}"
+BASE_URL="https://github.com/\${REPO}/releases/download/v\${VERSION}"
+
+OS="$(uname -s)"
+ARCH="$(uname -m)"
+
+verify_sha256() {
+  file="$1"
+  expected="$2"
+  if command -v shasum >/dev/null 2>&1; then
+    actual="$(shasum -a 256 "$file" | awk '{print $1}')"
+  elif command -v sha256sum >/dev/null 2>&1; then
+    actual="$(sha256sum "$file" | awk '{print $1}')"
+  else
+    echo "Error: neither shasum nor sha256sum is installed." >&2
+    exit 1
+  fi
+  if [ "$actual" != "$expected" ]; then
+    echo "Error: SHA-256 mismatch for $file (expected $expected, got $actual)" >&2
+    exit 1
+  fi
+}
+
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+case "$OS" in
+  Darwin)
+    case "$ARCH" in
+      arm64|aarch64)
+        ASSET="vivapad-\${VERSION}-darwin-arm64.zip"
+        EXPECTED_SHA="${darwinArm64Sha}"
+        ;;
+      x86_64|amd64)
+        ASSET="vivapad-\${VERSION}-darwin-amd64.zip"
+        EXPECTED_SHA="${darwinAmd64Sha}"
+        ;;
+      *)
+        echo "Unsupported macOS architecture: $ARCH" >&2
+        exit 1
+        ;;
+    esac
+    echo "Downloading VivaPad v\${VERSION} for macOS (\${ARCH})..."
+    curl -fsSL "\${BASE_URL}/\${ASSET}" -o "\${TMP_DIR}/\${ASSET}"
+    verify_sha256 "\${TMP_DIR}/\${ASSET}" "$EXPECTED_SHA"
+    ditto -x -k "\${TMP_DIR}/\${ASSET}" "\${TMP_DIR}/extracted"
+    DEST_DIR="/Applications"
+    if [ ! -w "/Applications" ]; then
+      DEST_DIR="\${HOME}/Applications"
+      mkdir -p "$DEST_DIR"
+    fi
+    rm -rf "\${DEST_DIR}/VivaPad.app"
+    mv "\${TMP_DIR}/extracted/VivaPad.app" "\${DEST_DIR}/VivaPad.app"
+    /usr/bin/xattr -dr com.apple.quarantine "\${DEST_DIR}/VivaPad.app" 2>/dev/null || true
+    BIN_DIR="\${HOME}/.local/bin"
+    mkdir -p "$BIN_DIR"
+    ln -sf "\${DEST_DIR}/VivaPad.app/Contents/MacOS/vivapad" "\${BIN_DIR}/vp"
+    ln -sf "\${DEST_DIR}/VivaPad.app/Contents/MacOS/vivapad" "\${BIN_DIR}/vivapad"
+    echo "Installed VivaPad.app to \${DEST_DIR}/VivaPad.app and linked 'vp' in \${BIN_DIR}."
+    ;;
+  Linux)
+    case "$ARCH" in
+      x86_64|amd64)
+        ASSET="vivapad-\${VERSION}-linux-amd64.tar.gz"
+        EXPECTED_SHA="${linuxTarSha}"
+        ;;
+      *)
+        echo "Unsupported Linux architecture: $ARCH" >&2
+        exit 1
+        ;;
+    esac
+    echo "Downloading VivaPad v\${VERSION} for Linux (\${ARCH})..."
+    curl -fsSL "\${BASE_URL}/\${ASSET}" -o "\${TMP_DIR}/\${ASSET}"
+    verify_sha256 "\${TMP_DIR}/\${ASSET}" "$EXPECTED_SHA"
+    mkdir -p "\${TMP_DIR}/extracted"
+    tar -xzf "\${TMP_DIR}/\${ASSET}" -C "\${TMP_DIR}/extracted"
+    BIN_PATH="$(find "\${TMP_DIR}/extracted" -type f -name vivapad | head -n 1)"
+    if [ -z "$BIN_PATH" ]; then
+      echo "Error: vivapad executable not found in archive" >&2
+      exit 1
+    fi
+    BIN_DIR="\${HOME}/.local/bin"
+    mkdir -p "$BIN_DIR"
+    install -m 0755 "$BIN_PATH" "\${BIN_DIR}/vivapad"
+    ln -sf "\${BIN_DIR}/vivapad" "\${BIN_DIR}/vp"
+    echo "Installed VivaPad v\${VERSION} to \${BIN_DIR}/vivapad (alias: vp)."
+    ;;
+  *)
+    echo "Unsupported OS: $OS (use install.ps1 on Windows)" >&2
+    exit 1
+    ;;
+esac
+`;
+}
+
+function generateInstallPs1({ version, repo, windowsZipSha }) {
+  return `# VivaPad v${version} one-line certificate-free installer for Windows (PowerShell)
+$ErrorActionPreference = 'Stop'
+
+$Version = '${version}'
+$Repo = '${repo}'
+$Asset = "vivapad-$Version-windows-amd64.zip"
+$ExpectedSha = '${windowsZipSha}'
+$Url = "https://github.com/$Repo/releases/download/v$Version/$Asset"
+
+$TempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("vivapad-install-" + [System.Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $TempDir -Force | Out-Null
+
+try {
+  $ZipPath = Join-Path $TempDir $Asset
+  Write-Host "Downloading VivaPad v$Version..."
+  Invoke-WebRequest -Uri $Url -OutFile $ZipPath -UseBasicParsing
+
+  $ActualSha = (Get-FileHash -Path $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+  if ($ActualSha -ne $ExpectedSha) {
+    throw "SHA-256 mismatch for $Asset (expected $ExpectedSha, got $ActualSha)"
+  }
+
+  $InstallDir = Join-Path $env:LOCALAPPDATA 'Programs\\VivaPad'
+  if (Test-Path $InstallDir) {
+    Remove-Item -Path $InstallDir -Recurse -Force
+  }
+  New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
+  Expand-Archive -Path $ZipPath -DestinationPath $InstallDir -Force
+
+  Get-ChildItem -Path $InstallDir -Recurse -File | ForEach-Object {
+    Unblock-File -Path $_.FullName -ErrorAction SilentlyContinue
+  }
+
+  $VpShim = Join-Path $InstallDir 'vp.cmd'
+  Set-Content -Path $VpShim -Value "@echo off` + "`r`n" + `\"%~dp0vivapad.exe\" %*` + "`r`n" + `" -Encoding ASCII
+
+  $UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+  $Parts = @()
+  if ($UserPath) { $Parts = $UserPath -split ';' | Where-Object { $_ -ne '' } }
+  if ($Parts -notcontains $InstallDir) {
+    $NewPath = (($Parts + $InstallDir) -join ';')
+    [Environment]::SetEnvironmentVariable('Path', $NewPath, 'User')
+    $env:Path = "$env:Path;$InstallDir"
+  }
+
+  Write-Host "Installed VivaPad v$Version to $InstallDir ('vivapad' and 'vp' are ready)."
+} finally {
+  Remove-Item -Path $TempDir -Recurse -Force -ErrorAction SilentlyContinue
+}
 `;
 }
 
@@ -128,17 +282,23 @@ function generateManifests({ dir, version, repo }) {
   const darwinAmd64Sha = requireDigest(sums, `vivapad-${version}-darwin-amd64.zip`);
   const windowsZipSha = requireDigest(sums, `vivapad-${version}-windows-amd64.zip`);
   const windowsSetupSha = requireDigest(sums, `vivapad-${version}-windows-amd64-setup.exe`);
-  requireDigest(sums, `vivapad-${version}-linux-amd64.tar.gz`);
+  const linuxTarSha = requireDigest(sums, `vivapad-${version}-linux-amd64.tar.gz`);
   requireDigest(sums, `vivapad_${version}_amd64.deb`);
 
   const outputs = {
     'vivapad.rb': generateHomebrewCask({ version, repo, darwinArm64Sha, darwinAmd64Sha }),
     'vivapad.json': generateScoopManifest({ version, repo, windowsZipSha }),
     'vivapad-winget.yaml': generateWingetManifest({ version, repo, windowsSetupSha }),
+    'install.sh': generateInstallSh({ version, repo, darwinArm64Sha, darwinAmd64Sha, linuxTarSha }),
+    'install.ps1': generateInstallPs1({ version, repo, windowsZipSha }),
   };
 
   for (const [filename, content] of Object.entries(outputs)) {
-    fs.writeFileSync(path.join(dir, filename), content, 'utf8');
+    const outPath = path.join(dir, filename);
+    fs.writeFileSync(outPath, content, 'utf8');
+    if (filename === 'install.sh') {
+      fs.chmodSync(outPath, 0o755);
+    }
   }
   return outputs;
 }
@@ -173,5 +333,7 @@ module.exports = {
   generateHomebrewCask,
   generateScoopManifest,
   generateWingetManifest,
+  generateInstallSh,
+  generateInstallPs1,
   generateManifests,
 };

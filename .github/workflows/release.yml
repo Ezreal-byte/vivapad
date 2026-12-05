@@ -325,3 +325,10 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" build/release/current/* --verify-tag --latest \
             --notes-file "release-notes/$GITHUB_REF_NAME.md"
+      - name: Sync Homebrew tap and Scoop bucket if configured
+        env:
+          PACKAGEMGR_TAP_TOKEN: ${{ secrets.PACKAGEMGR_TAP_TOKEN }}
+          HOMEBREW_TAP_REPO: ${{ vars.HOMEBREW_TAP_REPO }}
+          SCOOP_BUCKET_REPO: ${{ vars.SCOOP_BUCKET_REPO }}
+        run: |
+          node tools/pkgmanagers/sync-tap.cjs --dir build/release/current --version "${GITHUB_REF_NAME#v}"

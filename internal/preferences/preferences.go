@@ -77,6 +77,7 @@ type State struct {
 	RainbowCSV           bool              `json:"rainbow_csv"`
 	AutoDetectLanguage   bool              `json:"auto_detect_language"`
 	EditorConfigEnabled  bool              `json:"editorconfig_enabled"`
+	GroupLargeTypingUndo bool              `json:"group_large_typing_undo,omitempty"`
 	StickyScrollDisabled bool              `json:"sticky_scroll_disabled,omitempty"`
 	PrefsWidth           int               `json:"prefs_width,omitempty"`
 	PrefsHeight          int               `json:"prefs_height,omitempty"`

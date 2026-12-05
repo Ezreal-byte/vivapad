@@ -205,7 +205,7 @@ var preferenceChinese = map[string]string{
 	"Change History: Margin": "修改历史：边栏显示", "Change History: Indicator": "修改历史：指示器显示",
 	"Change History: Both": "修改历史：全部显示", "Change History: Off": "修改历史：关闭",
 	shortcutMapperCommand: "快捷键管理…", styleConfiguratorCommand: "配色与样式配置…",
-	localHistoryCommand: "本地历史记录…", closedDraftsCommand: "最近关闭的草稿…", installCLICommand: "安装 vp 命令行工具",
+	localHistoryCommand: "本地历史记录…", closedDraftsCommand: "最近关闭的草稿…", timeSliceCommand: "按时间窗截取日志…", clipboardRingCommand: "剪贴板历史…", undoLargeBurstCommand: "撤销连续输入段", installCLICommand: "安装 vp 命令行工具",
 	snippetsCommand: "代码片段库…", "Shortcuts": "键盘快捷键",
 
 	// Tools, Macro, Run, Window, Help menus

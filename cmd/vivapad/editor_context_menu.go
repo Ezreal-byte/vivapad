@@ -118,8 +118,12 @@ func (state *model) editorContextEnabled(command string, readonly, selected, rec
 	case "Select and Find Next":
 		return query != ""
 	case highlightTokenAutoCommand:
-		if doc.LargeFile() != nil || rectangular || multiple {
+		if rectangular || multiple {
 			return false
+		}
+		if doc.LargeFile() != nil {
+			target, _, _ := largeSelectedSearchTarget(state.largeView(doc, state.editorContext.pane), true)
+			return target != "" && !strings.ContainsAny(target, "\r\n")
 		}
 		target, _ := doc.SelectedSearchTarget(true)
 		return target != ""

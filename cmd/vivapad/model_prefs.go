@@ -60,6 +60,7 @@ func (state *model) applyPreferences(stored preferences.State) {
 	state.fontSize, state.subFontSize, state.zoomSync, state.tabWidth = stored.FontSize, stored.SubFontSize, stored.ZoomSync, stored.TabWidth
 	state.wrap, state.showLineNumbers = stored.Wrap, stored.LineNumbers
 	state.indentMode, state.autoIndent, state.autoClose = stored.IndentMode, stored.AutoIndent, stored.AutoClose
+	state.groupLargeTypingUndo = stored.GroupLargeTypingUndo
 	state.dateTimeFormat, state.dateTimeReverse = stored.DateTimeFormat, stored.DateTimeReverseOrder
 	state.showWhitespace, state.showEOL, state.showIndentGuides, state.showWrapSymbol = stored.ShowWhitespace, stored.ShowEOL, stored.ShowIndentGuides, stored.ShowWrapSymbol
 	state.showNonPrinting, state.showControls, state.representationsReady = stored.ShowNonPrinting, stored.ShowControls, false
@@ -111,7 +112,8 @@ func (state *model) currentPreferences() preferences.State {
 		FontSize: state.fontSize, SubFontSize: state.subFontSize, ZoomSync: state.zoomSync, TabWidth: state.tabWidth,
 		Wrap: state.wrap, LineNumbers: state.showLineNumbers,
 		IndentMode: state.indentMode, AutoIndent: state.autoIndent, AutoClose: state.autoClose,
-		DateTimeFormat: state.dateTimeFormat, DateTimeReverseOrder: state.dateTimeReverse,
+		GroupLargeTypingUndo: state.groupLargeTypingUndo,
+		DateTimeFormat:       state.dateTimeFormat, DateTimeReverseOrder: state.dateTimeReverse,
 		ShowWhitespace: state.showWhitespace, ShowEOL: state.showEOL, ShowIndentGuides: state.showIndentGuides, ShowWrapSymbol: state.showWrapSymbol,
 		ShowNonPrinting: state.showNonPrinting, ShowControls: state.showControls,
 		NPCMode: state.npcMode, NPCIncludeControls: state.npcIncludeControls,

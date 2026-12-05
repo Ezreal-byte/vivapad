@@ -99,6 +99,10 @@ func (state *model) focusLargeOffset(doc *document.Document, off int64) {
 }
 
 func (state *model) replaceLarge(doc *document.Document, start, end int64, value string) {
+	state.replaceLargeKind(doc, start, end, value, false)
+}
+
+func (state *model) replaceLargeKind(doc *document.Document, start, end int64, value string, typing bool) {
 	state.cancelLargeEnd()
 	whole := state.largeView(doc, state.activePane).selectAll
 	if start == end && value == "" {
@@ -129,6 +133,7 @@ func (state *model) replaceLarge(doc *document.Document, start, end int64, value
 		}
 		return
 	}
+	state.recordLargeTypingEdit(doc, start, end, value, typing && !whole)
 	state.clearLargeSelection(doc)
 	state.focusLargeOffset(doc, start+int64(len(value)))
 	if whole && value != "" {
@@ -148,7 +153,7 @@ func (state *model) insertLarge(doc *document.Document, value string, paste bool
 	}
 	start, end, ok := state.largeEditRange(doc)
 	if ok {
-		state.replaceLarge(doc, start, end, value)
+		state.replaceLargeKind(doc, start, end, value, !paste)
 	}
 }
 
@@ -288,6 +293,7 @@ func (state *model) historyLarge(doc *document.Document, redo bool) {
 		changed = doc.Overlay().Undo()
 	}
 	if changed {
+		state.noteRawLargeHistoryStep(doc, redo)
 		state.clearLargeSelection(doc)
 		state.focusLargeOffset(doc, off)
 		state.invalidator.Invalidate()
@@ -321,7 +327,9 @@ func (state *model) largeEditKey(doc *document.Document, event gfx.KeyEvent) {
 func (state *model) largeInputCommand(doc *document.Document, command string) bool {
 	switch command {
 	case "Undo", "Redo":
-		state.historyLarge(doc, command == "Redo")
+		state.userHistoryLarge(doc, command == "Redo")
+	case undoLargeBurstCommand:
+		state.undoLargeTypingBurst(doc, false)
 	case "Paste":
 		if state.largeInputAllowed(doc) {
 			value, err := largeClipboardRead()
@@ -343,6 +351,7 @@ func (state *model) largeInputCommand(doc *document.Document, command string) bo
 				if err := largeClipboardWrite(value); err != nil {
 					state.notice = err.Error()
 				} else {
+					state.recordClipboardHistory(value)
 					state.replaceLarge(doc, start, end, "")
 				}
 			}
@@ -460,9 +469,9 @@ func (state *model) largeTextInput(doc *document.Document, pane int) *app.TextIn
 				var modifiers gfx.Modifiers
 				switch event.Command {
 				case app.TextUndo:
-					state.historyLarge(doc, false)
+					state.userHistoryLarge(doc, false)
 				case app.TextRedo:
-					state.historyLarge(doc, true)
+					state.userHistoryLarge(doc, true)
 				case app.TextSelectAll:
 					state.selectAllLarge(doc)
 				case app.TextDeleteBackward:

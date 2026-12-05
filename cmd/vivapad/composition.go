@@ -207,6 +207,18 @@ func (state *model) resolveTextInput(context app.TextInputContext) *app.TextInpu
 		}
 		return nil
 	}
+	if state.timeSliceUI != nil && state.timeSliceUI.open {
+		if ed := state.timeSliceField(context.ID); ed != nil {
+			return &app.TextInput{Editor: ed}
+		}
+		return nil
+	}
+	if state.clipboardRingUI != nil && state.clipboardRingUI.open {
+		if context.ID == clipboardRingFilterID {
+			return &app.TextInput{Editor: state.ensureClipboardRingUI().filter}
+		}
+		return nil
+	}
 	if state.summaryOpen || state.helpMode != noHelp {
 		return nil
 	}
@@ -315,6 +327,10 @@ func (state *model) resolveTextInput(context app.TextInputContext) *app.TextInpu
 		return &app.TextInput{Editor: state.filesPattern}
 	case logFilterQueryID:
 		return &app.TextInput{Editor: state.ensureLogFilter().query}
+	case timeSliceStartID:
+		return &app.TextInput{Editor: state.ensureTimeSliceUI().startField}
+	case timeSliceEndID:
+		return &app.TextInput{Editor: state.ensureTimeSliceUI().endField}
 	case csvTableFilterID:
 		doc := state.activeCSVTableDoc()
 		return &app.TextInput{Editor: state.ensureCSVTable(doc).filter}

@@ -154,7 +154,7 @@ func menuCommandIcon(command string) (gfx.Icon, bool) {
 		return closeIcon, true
 	case "Reload from Disk", checkUpdatesCommand:
 		return refreshIcon, true
-	case localHistoryCommand, closedDraftsCommand:
+	case localHistoryCommand, closedDraftsCommand, timeSliceCommand:
 		return historyIcon, true
 	case "Rename...":
 		return fileIcon, true
@@ -179,7 +179,7 @@ func menuCommandIcon(command string) (gfx.Icon, bool) {
 		return cutIcon, true
 	case "Copy", "Copy to Clipboard", "Copy Styled Text", pasteSpecialCommand:
 		return copyIcon, true
-	case "Paste":
+	case "Paste", clipboardRingCommand:
 		return pasteIcon, true
 	case "Select All", "Column Editor...":
 		return selectAllIcon, true

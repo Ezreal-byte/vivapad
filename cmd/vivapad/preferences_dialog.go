@@ -706,7 +706,7 @@ func (state *model) settingsRowTitleSubtitle(canvas *gfx.Canvas, title, subtitle
 func (state *model) paintEditingPreferences(canvas *gfx.Canvas, body gfx.Rect, height float32) {
 	spacious := body.Height >= 380 && body.Width >= 460
 	if spacious {
-		h1 := min(float32(44), (body.Height-44-settingsCardGap)/7)
+		h1 := min(float32(44), (body.Height-44-settingsCardGap)/8)
 		headingH := state.settingsSectionHeading(canvas, body, state.tr("Indentation & Tabs", "缩进与制表符"))
 		body.Y += headingH
 		card := state.settingsCard(canvas, body, h1*4)
@@ -734,7 +734,7 @@ func (state *model) paintEditingPreferences(canvas *gfx.Canvas, body gfx.Rect, h
 		body.Y += h1*4 + settingsCardGap
 		headingH = state.settingsSectionHeading(canvas, body, state.tr("Language & File Intelligence", "语法检测与智能辅助"))
 		body.Y += headingH
-		card2 := state.settingsCard(canvas, body, h1*3)
+		card2 := state.settingsCard(canvas, body, h1*4)
 		if state.paintPreferenceToggle(canvas, preferencesAutoDetectID, card2.row(canvas, 0, h1), state.preferenceText("Auto-detect new tab syntax"), state.preferenceText("Auto-detect new tab syntax"), state.autoDetectLanguage) {
 			state.autoDetectLanguage = !state.autoDetectLanguage
 			state.saveGeneralPreferences()
@@ -747,10 +747,16 @@ func (state *model) paintEditingPreferences(canvas *gfx.Canvas, body gfx.Rect, h
 			state.rainbowCSV = !state.rainbowCSV
 			state.saveGeneralPreferences()
 		}
+		largeUndoLabel := state.tr("Group contiguous typing undo in large files", "大文件编辑合并连续输入撤销")
+		if state.paintPreferenceToggle(canvas, preferencesLargeUndoID, card2.row(canvas, h1*3, h1), largeUndoLabel, largeUndoLabel, state.groupLargeTypingUndo) {
+			state.groupLargeTypingUndo = !state.groupLargeTypingUndo
+			state.saveGeneralPreferences()
+		}
 		return
 	}
 
-	card := state.settingsCard(canvas, body, height*7)
+	height = min(height, max(26, (body.Height-8)/8))
+	card := state.settingsCard(canvas, body, height*8)
 	widths := []int{2, 4, 8}
 	widthLabels := []string{"2", "4", "8"}
 	widthHits := []string{"Tab width: 2", "Tab width: 4", "Tab width: 8"}
@@ -781,6 +787,11 @@ func (state *model) paintEditingPreferences(canvas *gfx.Canvas, body gfx.Rect, h
 	}
 	if state.paintPreferenceToggle(canvas, preferencesRainbowCSVID, card.row(canvas, height*6, height), state.preferenceText("Rainbow CSV columns"), state.preferenceText("Rainbow CSV columns"), state.rainbowCSV) {
 		state.rainbowCSV = !state.rainbowCSV
+		state.saveGeneralPreferences()
+	}
+	largeUndoLabel := state.tr("Group contiguous typing undo in large files", "大文件编辑合并连续输入撤销")
+	if state.paintPreferenceToggle(canvas, preferencesLargeUndoID, card.row(canvas, height*7, height), largeUndoLabel, largeUndoLabel, state.groupLargeTypingUndo) {
+		state.groupLargeTypingUndo = !state.groupLargeTypingUndo
 		state.saveGeneralPreferences()
 	}
 }

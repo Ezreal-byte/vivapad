@@ -555,6 +555,7 @@ type model struct {
 	markedSpans                   []text.Span
 	markedTracking                indicatorTracker
 	styledMarks                   map[*document.Document]*styleMarkState
+	largeStyledTokens             map[*document.Document][tokenStyleCount]string
 	markDialogOpen                bool
 	markFocusPending              bool
 	markBookmarkLine              bool
@@ -673,12 +674,18 @@ type model struct {
 	resultsOpen                   bool
 	fileResults                   searchfiles.Result
 	logFilter                     *logFilterState
+	timeSliceUI                   *timeSliceUIState
 	csvTables                     map[*document.Document]*csvTableState
 	largeOpenDuration             map[*document.Document]time.Duration
+	compressedArchives            map[*document.Document]*compressedDocMeta
 	localHistoryStore             *localhistory.Store
 	localHistoryUI                *localHistoryUIState
 	draftTrashStore               *drafttrash.Store
 	draftTrashUI                  *draftTrashUIState
+	clipboardRing                 []clipboardRingEntry
+	clipboardRingUI               *clipboardRingUIState
+	largeTypingRuns               map[*document.Document]*largeTypingTracker
+	groupLargeTypingUndo          bool
 	scratchTitleCache             map[*document.Document]scratchTitleCacheEntry
 	nextAutoTokenStyle            int
 	snippetsUI                    *snippetsUIState

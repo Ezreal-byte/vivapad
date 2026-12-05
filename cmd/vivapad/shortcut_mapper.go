@@ -152,7 +152,7 @@ func (state *model) mapperCommandDisplay(command shortcuts.Command) string {
 	if strings.HasPrefix(command.ID, "run:") {
 		return "运行：" + strings.TrimPrefix(command.Name, "Run: ")
 	}
-	return state.preferenceText(command.Name)
+	return strings.TrimSuffix(state.preferenceText(command.Name), "…")
 }
 
 func (state *model) shortcutCategoryLabel(id string) string {

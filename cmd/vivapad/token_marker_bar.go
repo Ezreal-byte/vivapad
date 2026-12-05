@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bufio"
+	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -29,7 +32,44 @@ type activeTokenStyle struct {
 	count int
 }
 
+func shortenTokenPillLabel(label string) string {
+	label = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ").Replace(label)
+	if utf8.RuneCountInString(label) > 16 {
+		var b strings.Builder
+		n := 0
+		for _, r := range label {
+			if n >= 15 {
+				break
+			}
+			b.WriteRune(r)
+			n++
+		}
+		label = b.String() + "…"
+	}
+	return label
+}
+
 func (state *model) collectActiveTokenStyles(doc *document.Document, value string, provisional bool) []activeTokenStyle {
+	if doc != nil && doc.LargeFile() != nil {
+		tokens, ok := state.largeStyledTokens[doc]
+		if !ok {
+			return nil
+		}
+		var out []activeTokenStyle
+		for style := range tokenStyleCount {
+			tok := tokens[style]
+			if tok == "" {
+				continue
+			}
+			spans := findLargeViewportTokenSpans(value, tok)
+			out = append(out, activeTokenStyle{
+				style: style,
+				label: shortenTokenPillLabel(tok),
+				count: len(spans),
+			})
+		}
+		return out
+	}
 	stored := state.styledMarks[doc]
 	if stored == nil {
 		return nil
@@ -54,26 +94,104 @@ func (state *model) collectActiveTokenStyles(doc *document.Document, value strin
 				label = fmt.Sprintf("#%d", style+1)
 			}
 		}
-		label = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ").Replace(label)
-		if utf8.RuneCountInString(label) > 16 {
-			var b strings.Builder
-			n := 0
-			for _, r := range label {
-				if n >= 15 {
-					break
-				}
-				b.WriteRune(r)
-				n++
-			}
-			label = b.String() + "…"
-		}
-		out = append(out, activeTokenStyle{style: style, label: label, count: len(spans)})
+		out = append(out, activeTokenStyle{style: style, label: shortenTokenPillLabel(label), count: len(spans)})
 	}
 	return out
 }
 
+func (state *model) extractLargeStyledLines(doc *document.Document) {
+	tokensMap, ok := state.largeStyledTokens[doc]
+	if !ok {
+		state.notice = state.tr("No highlighted tokens to extract", "当前没有可提取的高亮标记行")
+		return
+	}
+	var activeTokens []string
+	for _, tok := range tokensMap {
+		if tok != "" {
+			activeTokens = append(activeTokens, tok)
+		}
+	}
+	if len(activeTokens) == 0 {
+		state.notice = state.tr("No highlighted tokens to extract", "当前没有可提取的高亮标记行")
+		return
+	}
+	var src io.Reader
+	if ov := doc.Overlay(); ov != nil {
+		src = io.NewSectionReader(ov, 0, ov.Len())
+	} else if lf := doc.LargeFile(); lf != nil {
+		src = io.NewSectionReader(lf, 0, doc.LargeContentLen())
+	}
+	if src == nil {
+		return
+	}
+	const (
+		maxExtractLines = 10000
+		maxExtractBytes = 8 << 20
+	)
+	reader := bufio.NewReaderSize(src, 128<<10)
+	var (
+		extracted  []string
+		totalBytes int
+		truncated  bool
+	)
+	for {
+		chunk, err := reader.ReadBytes('\n')
+		if len(chunk) > 0 {
+			raw := strings.TrimSuffix(string(chunk), "\n")
+			raw = strings.TrimSuffix(raw, "\r")
+			matched := false
+			for _, tok := range activeTokens {
+				if len(findLargeViewportTokenSpans(raw, tok)) > 0 {
+					matched = true
+					break
+				}
+			}
+			if matched {
+				if len(extracted) >= maxExtractLines || totalBytes+len(raw)+1 > maxExtractBytes {
+					truncated = true
+					break
+				}
+				extracted = append(extracted, raw)
+				totalBytes += len(raw) + 1
+			}
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			state.notice = err.Error()
+			return
+		}
+	}
+	if len(extracted) == 0 {
+		state.notice = state.tr("No highlighted tokens to extract", "当前没有可提取的高亮标记行")
+		return
+	}
+	target := state.space.NewDocument()
+	target.Editor.Insert(strings.Join(extracted, "\n"))
+	target.Editor.MoveTo(0, false)
+	target.Editor.ClearHistory()
+	if lang := state.languageFor(doc); lang != "" {
+		state.assignKnownSyntaxLanguage(target, lang)
+	}
+	state.showInActivePane(target)
+	msg := fmt.Sprintf(state.tr("Extracted %d highlighted line(s)", "已提取 %d 行高亮内容"), len(extracted))
+	if truncated {
+		msg += state.tr(" (capped)", "（已达上限）")
+	}
+	state.notice = msg
+	state.showToast(msg)
+}
+
 func (state *model) extractStyledLines(doc *document.Document) {
-	if doc == nil || doc.LargeFile() != nil || doc.Editor == nil {
+	if doc == nil {
+		return
+	}
+	if doc.LargeFile() != nil {
+		state.extractLargeStyledLines(doc)
+		return
+	}
+	if doc.Editor == nil {
 		return
 	}
 	var allSpans []text.Span
@@ -128,8 +246,7 @@ func (state *model) extractStyledLines(doc *document.Document) {
 	target.Editor.Insert(strings.Join(extracted, "\n"))
 	target.Editor.MoveTo(0, false)
 	if lang := state.languageFor(doc); lang != "" {
-		state.languages[target] = lang
-		state.configureCode(target)
+		state.assignKnownSyntaxLanguage(target, lang)
 	}
 	state.showInActivePane(target)
 	msg := fmt.Sprintf(state.tr("Extracted %d highlighted line(s)", "已提取 %d 行高亮内容"), len(extracted))

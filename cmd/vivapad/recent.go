@@ -14,15 +14,16 @@ import (
 const recentFilesCommand = "Recent Files"
 
 func (state *model) rememberRecent(doc *document.Document) {
-	if doc == nil || doc.Path == "" {
+	recPath := state.persistentDocPath(doc)
+	if doc == nil || recPath == "" {
 		return
 	}
-	state.forgetClosed(doc.Path)
+	state.forgetClosed(recPath)
 	encoding := document.UTF8
 	if doc.SavedEncoding().IsLegacy() {
 		encoding = doc.SavedEncoding()
 	}
-	state.recentEntries = recent.Add(state.recentEntries, recent.Entry{Path: doc.Path, Encoding: encoding})
+	state.recentEntries = recent.Add(state.recentEntries, recent.Entry{Path: recPath, Encoding: encoding})
 	if state.recentPath != "" {
 		if err := recent.Save(state.recentPath, state.recentEntries); err != nil {
 			state.notice = "Recent files not saved: " + err.Error()
@@ -37,7 +38,11 @@ func (state *model) openRecent(index int) {
 	}
 	entry := state.recentEntries[index]
 	started := time.Now()
-	if err := state.openIntoWorkspace(func() error { return state.space.OpenRecorded(entry.Path, entry.Encoding) }); err != nil {
+	if err := state.openIntoWorkspace(func() error {
+		return state.openPathOrCompressed(entry.Path, func(target string) error {
+			return state.space.OpenRecorded(target, entry.Encoding)
+		})
+	}); err != nil {
 		state.notice = "Cannot open recent " + filepath.Base(entry.Path) + ": " + err.Error()
 		return
 	}

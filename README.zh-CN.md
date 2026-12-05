@@ -37,9 +37,9 @@ VivaPad 是一款采用 **Go 1.26** 与 **[Viva](https://github.com/vivaui/viva)
 
 | 模块 | 能力介绍 |
 | :--- | :--- |
-| **超大文件引擎与视口直编** | 200 MiB+ 日志与 >1 GiB 稀疏文件毫秒级首帧秒开（状态栏直观展示体积与首帧耗时，如 `512.0 MiB · 1.2 ms`），支持启用覆盖层视口直接键盘输入、中文/多语种输入法预编辑子句下划线与候选框精准跟随、崩溃编辑日志恢复、流式搜索替换与另存为，以及 Windows `FILE_SHARE_READ\|WRITE\|DELETE` 实时监控。 |
+| **超大文件引擎与压缩日志直开** | 200 MiB+ 日志与 >1 GiB 稀疏文件毫秒级首帧秒开（`512.0 MiB · 1.2 ms`），支持 **`.gz` / `.zip` 压缩日志零解压流式直开**、**大文件多色词标记栏与流式提取高亮行**、**按时间窗流式截取日志（保留多行堆栈）**、视口直接输入与中文输入法候选框校准、崩溃编辑日志恢复及可选连续输入撤销合并。 |
 | **快速开始、导航与 Git 对比** | 新建空标签页内置纯净 **快速开始面板**（中间省略路径与已关闭草稿快捷入口），状态栏左侧常驻 **Git 分支指示与一键对比 `HEAD`**，提供自适应文件名标签栏与 **标签页溢出快切器**、全局命令面板（`Primary+Shift+P`）、快速切文件（`Primary+P`）、快捷键分类直录与行号严丝对齐的 Sticky Scroll。 |
-| **零摩擦草稿本、片段与解码** | **未保存草稿智能标题推导**（从首段有效 SQL/JSON/Markdown 内容自动生成标签与 `Primary+P` 检索标题，不侵入底层名称）、**最近关闭草稿回收站**（放弃保存的非空草稿本地自动保留 7 天，支持双栏预览与一键恢复）、**`触发词 + Tab` 代码片段展开**、带内联 Diff 的本地历史及选区即时解码。 |
+| **零摩擦草稿本、剪贴板环与片段** | **未保存草稿智能标题推导**、**最近关闭草稿回收站**（本地保留 7 天，双栏预览一键恢复）、**进程内存剪贴板历史环**（`Primary+Shift+V`，保留最近 15 条复制内容且绝不落盘防泄密）、**`触发词 + Tab` 代码片段展开**、带内联 Diff 的本地历史及选区即时解码。 |
 | **结构化数据、多色日志与语义对比** | 编辑器顶部内置 **多色高亮词标记栏**（最多 5 组彩色胶囊、点击循环跳转与一键提取全部高亮行至新标签页）；右键一键 **与剪贴板对比**，分屏对比新增 **`JSON/XML` 语义归一化**（自动按键排序与缩进美化后仅高亮真实值差异）；内置结构大纲、CSV/TSV 表格模式、Markdown 实时预览与日志过滤工作台。 |
 | **多光标与列块编辑** | 支持 `Primary+Shift+D` 逐个选中同词、`Primary+Shift+L` 全选同词、`Primary+Shift+J` 跳过、`Alt+点击` 增删副光标、`Alt+拖动` 列块选择、按行分发粘贴及单步原子撤销/重做。 |
 | **`vp` 命令行与单实例路由** | 偏好设置一键安装 **`vp` CLI** 并跨平台自动配置用户 `PATH`（macOS / Linux / Windows），支持跨平台单实例 IPC 路由：`vp file:line[:col]`、`vp --diff a b`、`vp --json`、`vp --new-window` 及标准输入管道 `cmd \| vp -`。 |
@@ -54,6 +54,7 @@ VivaPad 是一款采用 **Go 1.26** 与 **[Viva](https://github.com/vivaui/viva)
 | :--- | :--- |
 | 全局命令面板 | `Primary + Shift + P` |
 | 快速切换标签 / 文件 | `Primary + P` |
+| 内存剪贴板历史环 | `Primary + Shift + V` |
 | 偏好设置 | `Primary + ,` |
 | 查找 / 替换 / 目录中查找 | `Primary + F` / `Primary + H` / `Primary + Shift + F` |
 | 选中下一个 / 全选 / 跳过同词 | `Primary + Shift + D` / `Primary + Shift + L` / `Primary + Shift + J` |
@@ -65,7 +66,11 @@ VivaPad 是一款采用 **Go 1.26** 与 **[Viva](https://github.com/vivaui/viva)
 
 当前预编译安装包暂未购买 Apple 公证或 Windows 代码签名证书，首次打开如遇系统拦截可按以下方式放行：
 
-- **macOS（推荐 Homebrew Cask 一行安装，自动清理 Gatekeeper 隔离属性并配置 `vp` 命令）**：
+- **macOS / Linux（推荐一行脚本安装，自动校验 SHA-256、清理 Gatekeeper 隔离属性并链接 `vp`）**：
+  ```sh
+  curl -fsSL https://github.com/caichangqing1120/vivapad/releases/latest/download/install.sh | sh
+  ```
+- **macOS（Homebrew Cask 一行安装）**：
   ```sh
   brew install --cask https://github.com/caichangqing1120/vivapad/releases/latest/download/vivapad.rb
   ```
@@ -74,8 +79,10 @@ VivaPad 是一款采用 **Go 1.26** 与 **[Viva](https://github.com/vivaui/viva)
   xattr -dr com.apple.quarantine /Applications/VivaPad.app
   open /Applications/VivaPad.app
   ```
-- **Windows（推荐 Scoop 一行安装，免 SmartScreen 弹窗且自动注册 `vivapad` / `vp` 命令）**：
+- **Windows（推荐 PowerShell 一行脚本或 Scoop 安装，免 SmartScreen 弹窗且自动注册 `vivapad` / `vp` 命令）**：
   ```powershell
+  irm https://github.com/caichangqing1120/vivapad/releases/latest/download/install.ps1 | iex
+  # 或使用 Scoop：
   scoop install https://github.com/caichangqing1120/vivapad/releases/latest/download/vivapad.json
   ```
   若直接运行 `-setup.exe` 安装包弹出 SmartScreen 保护提示，点击 **更多信息** → **仍要运行**。

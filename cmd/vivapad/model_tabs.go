@@ -57,7 +57,9 @@ func (state *model) releaseDocument(doc *document.Document) {
 		state.largeDrag, state.largeDragDoc = 0, nil
 	}
 	delete(state.largeViews, doc)
+	state.resetLargeTypingTracker(doc)
 	_ = doc.Close()
+	state.cleanupCompressedArchive(doc)
 	// A tab strip may not paint again while its view is hidden. Rebuild its
 	// scratch list on demand instead of keeping a closed document alive.
 	state.paneTabScratch = [2][]*document.Document{}
@@ -93,6 +95,8 @@ func (state *model) releaseDocument(doc *document.Document) {
 	delete(state.resourceHighlighters, doc)
 	delete(state.ansiBackgrounds, doc)
 	delete(state.bookmarks, doc)
+	delete(state.styledMarks, doc)
+	delete(state.largeStyledTokens, doc)
 	delete(state.changeView, doc)
 	if state.noChangeNoticeDoc == doc {
 		state.retireNoChangeNotice("")

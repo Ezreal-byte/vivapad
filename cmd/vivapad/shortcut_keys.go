@@ -142,6 +142,9 @@ func (state *model) dispatchShortcut(event gfx.KeyEvent) gfx.EventResult {
 	doc := state.paneDocument(state.activePane)
 	result := gfx.EventResult{Handled: true, Repaint: true}
 	if nativeEditShortcut(command) && doc.LargeFile() == nil && !state.isReadOnly(doc) {
+		if !event.Release && (command == "Copy" || command == "Cut") {
+			state.captureDocSelectionToClipboardRing(doc, state.activePane)
+		}
 		return gfx.EventResult{}
 	}
 	if command == original {

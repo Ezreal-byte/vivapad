@@ -37,9 +37,9 @@ VivaPad is a lightweight, local-first desktop text & code editor crafted in **Go
 
 | Category | Capabilities |
 | :--- | :--- |
-| **Blazing Large-File Engine** | Paged, bounded-memory viewer & piece-overlay editor for 200 MiB+ logs and sparse files (>1 GiB) with sub-millisecond first-frame open (`512.0 MiB · 1.2 ms`), direct viewport typing with calibrated CJK/Unicode IME preedit & candidate tracking, crash recovery journal, streaming regex/text search & Save As, and Windows `FILE_SHARE_READ\|WRITE\|DELETE` live-tail compatibility. |
+| **Blazing Large-File & Archive Engine** | Paged, bounded-memory viewer & piece-overlay editor for 200 MiB+ logs and sparse files (>1 GiB) with sub-millisecond first-frame open (`512.0 MiB · 1.2 ms`), **zero-extraction `.gz` / `.zip` compressed log direct open**, **Large-File Multi-Color Token Marker Bar** with streaming line extraction, **Time-Window Log Slice** (preserving multi-line stack traces), calibrated CJK/Unicode IME preedit, crash recovery journal, and opt-in contiguous typing undo grouping. |
 | **Launchpad, Navigation & Git** | Clean **Empty-Tab Launchpad** with middle-ellipsis recent paths & closed-draft recovery badge, left-anchored Status Bar **Git branch** badge with one-click **Compare with Git HEAD**, adaptive-width tabs + searchable **Tab Overflow Quick Picker**, global **Command Palette** (`Primary+Shift+P`), **Quick Switcher** (`Primary+P`), categorized **Shortcut Mapper**, gutter-aligned Sticky Scroll, and Document Map. |
-| **Zero-Friction Scratchpad & Snippets** | **Smart Auto-Derived Scratch Titles** (automatic tab & Quick Switcher labels from first SQL/JSON/Markdown line without renaming the buffer), **Closed Scratch Drafts Trash** (7-day local retention for discarded unsaved tabs with 1-click preview & restore), inline **`Prefix + Tab` Code Snippets**, **Local History** with inline unified diff, and instant selection decoding (Base64, URL, JWT, Unix timestamps, `#Hex`). |
+| **Zero-Friction Scratchpad, Clipboard Ring & Snippets** | **Smart Auto-Derived Scratch Titles**, **Closed Scratch Drafts Trash** (7-day local retention with 1-click preview & restore), ephemeral **In-Memory Clipboard History Ring** (`Primary+Shift+V`, up to 15 snippets never written to disk), inline **`Prefix + Tab` Code Snippets**, **Local History** with inline unified diff, and instant selection decoding (Base64, URL, JWT, Unix timestamps, `#Hex`). |
 | **Structured Data, Logs & Diff** | Contextual toolbar quick-mode switcher, **Visual Multi-Color Token Marker Bar** (up to 5 color chips with click-to-jump & 1-click **Extract Highlighted Lines**), JSON/XML/YAML Outline (`JSONPath`/`XPath`), **CSV/TSV Table Mode**, **Markdown Live Preview**, Log Workbench (`Δt` & JSONL drawer), and side-by-side **Compare** (1-click **Compare with Clipboard**, **`JSON/XML` Semantic Key-Sorted Diff**, `Space`/`Case`/`EOL` ignore + single-hunk apply). |
 | **Multi-Cursor & Column Editing** | `Primary+Shift+D` select next occurrence, `Primary+Shift+L` select all, `Primary+Shift+J` skip, `Alt+Click` add/remove carets, `Alt+Drag` rectangular column selection, per-line multi-cursor paste, and single-step atomic Undo/Redo. |
 | **Companion `vp` CLI & Single-Instance IPC** | One-click **`vp` CLI** installation with automatic cross-platform user `PATH` setup (`macOS`/`Linux`/`Windows`) and cross-platform single-instance IPC routing supporting `vp file:line[:col]`, `vp --diff a b`, `vp --json`, `vp --new-window`, and piped stdin (`cmd \| vp -`). |
@@ -54,6 +54,7 @@ VivaPad is a lightweight, local-first desktop text & code editor crafted in **Go
 | :--- | :--- |
 | Command Palette | `Primary + Shift + P` |
 | Quick Switch Tab / File | `Primary + P` |
+| Clipboard History Ring (In-Memory) | `Primary + Shift + V` |
 | Preferences | `Primary + ,` |
 | Find / Replace / Find in Files | `Primary + F` / `Primary + H` / `Primary + Shift + F` |
 | Multi-select Next / All / Skip | `Primary + Shift + D` / `Primary + Shift + L` / `Primary + Shift + J` |
@@ -65,7 +66,11 @@ VivaPad is a lightweight, local-first desktop text & code editor crafted in **Go
 
 macOS bundles are ad-hoc signed so in-app updates can verify and replace them, but they do not have Apple Developer ID signatures or notarization. Windows installers do not yet have an Authenticode certificate. Update feeds are separately signed and verified on every platform.
 
-- **macOS (Homebrew Cask — Recommended, auto-clears Gatekeeper quarantine)**:
+- **macOS / Linux (One-line SHA-256 verified installer — clears Gatekeeper quarantine & links `vp`)**:
+  ```sh
+  curl -fsSL https://github.com/caichangqing1120/vivapad/releases/latest/download/install.sh | sh
+  ```
+- **macOS (Homebrew Cask — auto-clears Gatekeeper quarantine)**:
   ```sh
   brew install --cask https://github.com/caichangqing1120/vivapad/releases/latest/download/vivapad.rb
   ```
@@ -73,8 +78,10 @@ macOS bundles are ad-hoc signed so in-app updates can verify and replace them, b
   ```sh
   xattr -dr com.apple.quarantine /Applications/VivaPad.app && open /Applications/VivaPad.app
   ```
-- **Windows (Scoop — Recommended, zero SmartScreen prompt & auto-registers `vp` CLI)**:
+- **Windows (PowerShell one-liner or Scoop — zero SmartScreen prompt & auto-registers `vp` CLI)**:
   ```powershell
+  irm https://github.com/caichangqing1120/vivapad/releases/latest/download/install.ps1 | iex
+  # Or via Scoop:
   scoop install https://github.com/caichangqing1120/vivapad/releases/latest/download/vivapad.json
   ```
   If using the NSIS `-setup.exe` installer and SmartScreen displays a warning, click **More info** → **Run anyway**.

@@ -39,6 +39,10 @@ var (
 	downgradeCancelID   = tree.ID(page, "update-downgrade-cancel")
 	autoInstallID       = tree.ID(page, "auto-update-install")
 	autoLaterID         = tree.ID(page, "auto-update-later")
+	autoHeaderCloseID   = tree.ID(page, "auto-update-header-close")
+	autoNotesLinkID     = tree.ID(page, "auto-update-notes-link")
+	updateNotesID       = tree.ID(page, "update-notes-summary")
+	updateNotesLinkID   = tree.ID(page, "update-notes-link")
 	updateBuildScope    = tree.Sub(page, tree.Name("update-build-info"))
 )
 
@@ -486,7 +490,11 @@ func (state *model) paintUpdatePreferences(canvas *gfx.Canvas, body gfx.Rect) {
 	availH := body.Height - heroH - 14
 	bentoH := min(float32(236), availH)
 	if downloading || panel.candidate != nil {
-		bentoH = max(float32(236), min(272, availH))
+		maxBento := float32(272)
+		if panel.candidate != nil && (len(panel.candidate.SummaryBullets(state.chineseUI, 4)) > 0 || panel.candidate.NotesURL() != "") {
+			maxBento = 324
+		}
+		bentoH = max(float32(236), min(maxBento, availH))
 	}
 	leftW := float32(int((body.Width - 12) * 0.61))
 	rightW := body.Width - leftW - 12
@@ -630,21 +638,46 @@ func (state *model) openUpdateLink(target string) {
 	}
 }
 
+func (state *model) updateDeltaBadgeText(candidate *updater.Candidate) string {
+	if candidate == nil || candidate.PatchFrom() == "" {
+		return ""
+	}
+	if state.updates.prepared != nil && state.updates.prepared.FellBack() {
+		return ""
+	}
+	return fmt.Sprintf(state.tr("Delta %s", "增量 %s"), updateSize(candidate.PatchSize()))
+}
+
 func (state *model) paintAutomaticUpdatePrompt(canvas *gfx.Canvas, size gfx.Size) {
 	panel := &state.updates
 	if !panel.downgradePrompt && (!panel.autoPrompt || state.otherDialogOpen() || state.menuOpen >= 0) {
 		return
 	}
 	palette := state.palette()
+	surface := state.settingsColors()
 	cancelID, continueID := autoLaterID, autoInstallID
+	ver := ""
+	if panel.candidate != nil && panel.candidate.Version() != "" {
+		ver = "v" + strings.TrimPrefix(panel.candidate.Version(), "v")
+	}
 	title := state.tr("Update ready", "更新已准备就绪")
+	if ver != "" {
+		title = fmt.Sprintf(state.tr("VivaPad %s is ready", "VivaPad %s 已准备就绪"), ver)
+	}
 	message := state.tr("Save your open documents before installing and restarting.", "安装并重启前请保存打开的文档。")
 	continueLabel := state.tr("Install & Restart", "安装并重启")
+	var bullets []string
+	notesURL := ""
+	deltaBadge := ""
 	if panel.downgradePrompt {
 		cancelID, continueID = downgradeCancelID, downgradeContinueID
 		title = state.tr("Confirm downgrade", "确认降级")
 		message = state.tr("This channel has an older version. Installing it may not support newer settings or files.", "此渠道版本较旧，安装后可能不支持较新版本的设置或文件。")
 		continueLabel = state.tr("Downgrade & Restart", "降级并重启")
+	} else if panel.candidate != nil {
+		bullets = panel.candidate.SummaryBullets(state.chineseUI, 4)
+		notesURL = panel.candidate.NotesURL()
+		deltaBadge = state.updateDeltaBadgeText(panel.candidate)
 	}
 	cancelLabel := state.tr("Later", "稍后")
 	if panel.downgradePrompt {
@@ -654,37 +687,90 @@ func (state *model) paintAutomaticUpdatePrompt(canvas *gfx.Canvas, size gfx.Size
 	canvas.PushLayer(5)
 	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(0, 0, 0, 0.30))
 	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, title, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
-	width := min(float32(440), size.Width-32)
-	height := float32(170)
+
+	width := min(float32(476), size.Width-28)
+	baseHeight := float32(168)
+	if len(bullets) > 0 {
+		baseHeight = 190 + float32(len(bullets))*19 + 24
+	}
+	height := min(baseHeight, max(154, size.Height-28))
 	x, y := (size.Width-width)/2, (size.Height-height)/2
 	box := gfx.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.RoundedBorder(box, 6, 1, palette.border, palette.popup)
-	state.interfaceLabel(canvas, title, gfx.Rect{X: x + 18, Y: y + 16, Width: width - 36, Height: 26}, palette.text, 15)
-	for index, line := range canvas.WrapLines(nil, message, state.interfaceSize(12), gfx.WeightRegular, width-36, 2) {
-		state.interfaceLabel(canvas, line, gfx.Rect{X: x + 18, Y: y + 51 + float32(index)*20, Width: width - 36, Height: 20}, palette.muted, 12)
-	}
-	later := gfx.Rect{X: x + width - 250, Y: y + height - 47, Width: 88, Height: 29}
-	install := gfx.Rect{X: x + width - 154, Y: later.Y, Width: 136, Height: 29}
-	for _, action := range []struct {
-		id     gfx.ID
-		bounds gfx.Rect
-		label  string
-	}{
-		{cancelID, later, cancelLabel},
-		{continueID, install, continueLabel},
-	} {
-		canvas.Border(action.bounds, 1, palette.border, palette.toolbar)
-		canvas.LabelCenter(canvas.FitLine(action.label, state.interfaceSize(12), gfx.WeightRegular, action.bounds.Width-8), action.bounds, gfx.TextStyle{Size: state.interfaceSize(12), Color: palette.text})
-		if !hitButton(canvas, action.id, action.bounds, action.label) {
-			continue
-		}
+	canvas.Elevate(box, 12, gfx.ShadowLG)
+	canvas.RoundedBorder(box, 12, 1, surface.border, surface.canvas)
+
+	closeBtn := gfx.Rect{X: x + width - 40, Y: y + 12, Width: 26, Height: 26}
+	if state.paintDialogHeaderClose(canvas, autoHeaderCloseID, closeBtn, cancelLabel) {
 		panel.autoPrompt, panel.downgradePrompt = false, false
-		if action.id == downgradeContinueID {
+		canvas.PopLayer()
+		return
+	}
+
+	titleMaxW := max(60, closeBtn.X-x-24)
+	badgeW := float32(0)
+	if deltaBadge != "" {
+		badgeW = canvas.TextWidth(deltaBadge, state.interfaceSize(10)) + 14
+		if titleMaxW-badgeW-8 >= 150 {
+			pill := gfx.Rect{X: closeBtn.X - badgeW - 8, Y: y + 15, Width: badgeW, Height: 20}
+			canvas.RoundedBorder(pill, 10, 1, surface.accentBorder, surface.accentSoft)
+			canvas.LabelCenter(deltaBadge, pill, gfx.TextStyle{Size: state.interfaceSize(10), Weight: gfx.WeightMedium, Color: surface.accent})
+			titleMaxW = pill.X - x - 20
+		}
+	}
+	state.settingsLabel(canvas, title, gfx.Rect{X: x + 18, Y: y + 13, Width: titleMaxW, Height: 24}, palette.text, 15, gfx.WeightSemibold)
+
+	curY := y + 44
+	footerY := y + height - 42
+	if len(bullets) > 0 && footerY-curY >= 78 {
+		notesH := min(float32(24+len(bullets)*19+8), footerY-curY-30)
+		if notesH >= 44 {
+			notesBox := gfx.Rect{X: x + 18, Y: curY, Width: width - 36, Height: notesH}
+			canvas.RoundedBorder(notesBox, 8, 1, surface.border, surface.tile)
+			state.settingsLabel(canvas, state.tr("What's New", "本次更新内容"), gfx.Rect{X: notesBox.X + 12, Y: notesBox.Y + 5, Width: notesBox.Width - 24, Height: 16}, palette.muted, 10.5, gfx.WeightSemibold)
+			by := notesBox.Y + 23
+			for _, item := range bullets {
+				if by+17 > notesBox.Y+notesBox.Height-4 {
+					break
+				}
+				dot := gfx.Rect{X: notesBox.X + 12, Y: by + 6, Width: 5, Height: 5}
+				canvas.Rounded(dot, 2.5, surface.accent)
+				lineRect := gfx.Rect{X: notesBox.X + 22, Y: by, Width: notesBox.Width - 32, Height: 18}
+				canvas.Label(canvas.FitLine(item, state.interfaceSize(11), gfx.WeightRegular, lineRect.Width), lineRect, gfx.TextStyle{Size: state.interfaceSize(11), Color: palette.text})
+				by += 19
+			}
+			curY = notesBox.Y + notesBox.Height + 8
+		}
+	}
+
+	for index, line := range canvas.WrapLines(nil, message, state.interfaceSize(11.5), gfx.WeightRegular, width-36, 2) {
+		if curY+float32(index)*18+16 > footerY-4 {
+			break
+		}
+		state.interfaceLabel(canvas, line, gfx.Rect{X: x + 18, Y: curY + float32(index)*18, Width: width - 36, Height: 18}, palette.muted, 11.5)
+	}
+
+	installW := state.settingsButtonWidth(canvas, continueLabel)
+	laterW := state.settingsButtonWidth(canvas, cancelLabel)
+	install := gfx.Rect{X: x + width - 18 - installW, Y: footerY, Width: installW, Height: 28}
+	later := gfx.Rect{X: install.X - 8 - laterW, Y: footerY, Width: laterW, Height: 28}
+
+	if notesURL != "" && later.X-(x+18) >= 104 {
+		linkLabel := state.tr("Release Notes ↗", "完整说明 ↗")
+		linkW := min(later.X-(x+18)-8, state.settingsButtonWidth(canvas, linkLabel))
+		linkRect := gfx.Rect{X: x + 18, Y: footerY, Width: linkW, Height: 28}
+		if state.settingsButton(canvas, autoNotesLinkID, linkRect, linkLabel, false) {
+			state.openUpdateLink(notesURL)
+		}
+	}
+	if state.settingsButton(canvas, cancelID, later, cancelLabel, false) {
+		panel.autoPrompt, panel.downgradePrompt = false, false
+	}
+	if state.settingsButton(canvas, continueID, install, continueLabel, true) {
+		panel.autoPrompt, panel.downgradePrompt = false, false
+		if continueID == downgradeContinueID {
 			panel.downgradeApproved = true
 		}
-		if action.id == continueID {
-			state.requestUpdateInstall()
-		}
+		state.requestUpdateInstall()
 	}
 	canvas.PopLayer()
 }
@@ -757,8 +843,23 @@ func (state *model) paintUpdateControlsSpacious(canvas *gfx.Canvas, card setting
 		return
 	}
 
-	style := gfx.TextStyle{Color: palette.text, Size: state.interfaceSize(11.5), Weight: gfx.WeightMedium}
-	statusBounds := gfx.Rect{X: statusArea.X, Y: statusArea.Y + 8, Width: statusArea.Width, Height: lineH}
+	style := gfx.TextStyle{Color: palette.text, Size: state.interfaceSize(11.5), Weight: gfx.WeightSemibold}
+	actions := gfx.Rect{X: statusArea.X, Y: card.bounds.Y + card.bounds.Height - 34, Width: statusArea.Width, Height: 28}
+	deltaText := ""
+	if !(job != nil && job.download) && panel.candidate != nil {
+		deltaText = state.updateDeltaBadgeText(panel.candidate)
+	}
+	statusMaxW := statusArea.Width
+	inlineBadge := gfx.Rect{}
+	if deltaText != "" {
+		bw := min(statusArea.Width*0.46, canvas.TextWidth(deltaText, state.interfaceSize(10))+14)
+		statusTextW := canvas.TextWidthWeight(status, style.Size, style.Weight)
+		if statusTextW+bw+10 <= statusArea.Width {
+			inlineBadge = gfx.Rect{X: statusArea.X + statusArea.Width - bw, Y: statusArea.Y + 6, Width: bw, Height: 20}
+			statusMaxW = inlineBadge.X - statusArea.X - 8
+		}
+	}
+	statusBounds := gfx.Rect{X: statusArea.X, Y: statusArea.Y + 6, Width: max(40, statusMaxW), Height: lineH}
 	lines := canvas.WrapLines(nil, status, style.Size, style.Weight, statusBounds.Width, 2)
 	statusRows := max(1, len(lines))
 	statusBounds.Height = float32(statusRows) * lineH
@@ -767,6 +868,10 @@ func (state *model) paintUpdateControlsSpacious(canvas *gfx.Canvas, card setting
 	}
 	canvas.HoverHint(page, statusBounds, status, updateStatusID)
 	canvas.HitWithOptions(updateStatusID, statusBounds, status, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
+	if inlineBadge.Width > 0 {
+		canvas.RoundedBorder(inlineBadge, 10, 1, surface.accentBorder, surface.accentSoft)
+		canvas.LabelCenter(deltaText, inlineBadge, gfx.TextStyle{Size: state.interfaceSize(10), Weight: gfx.WeightMedium, Color: surface.accent})
+	}
 
 	progressTop := statusBounds.Y + statusBounds.Height + 4
 	if job != nil && job.download {
@@ -782,16 +887,61 @@ func (state *model) paintUpdateControlsSpacious(canvas *gfx.Canvas, card setting
 		}
 		canvas.HitWithOptions(updateProgressID, gfx.Rect{X: statusArea.X, Y: progressTop, Width: statusArea.Width, Height: 24}, fmt.Sprintf("%d / %d", progress.Done, progress.Total), gfx.HitOptions{Role: gfx.RoleProgressBar, SkipFocus: true})
 	} else if candidate := panel.candidate; candidate != nil {
-		text := fmt.Sprintf(state.tr("Full package %s", "全量包 %s"), updateSize(candidate.FullSize()))
-		if candidate.PatchFrom() != "" {
-			text = fmt.Sprintf(state.tr("Delta %s · Full %s", "增量 %s · 全量 %s"), updateSize(candidate.PatchSize()), updateSize(candidate.FullSize()))
+		if deltaText != "" && inlineBadge.Width == 0 {
+			badge := gfx.Rect{X: statusArea.X, Y: progressTop, Width: min(statusArea.Width, canvas.TextWidth(deltaText, state.interfaceSize(10))+14), Height: 20}
+			canvas.RoundedBorder(badge, 10, 1, surface.accentBorder, surface.accentSoft)
+			canvas.LabelCenter(deltaText, badge, gfx.TextStyle{Size: state.interfaceSize(10), Weight: gfx.WeightMedium, Color: surface.accent})
+			progressTop = badge.Y + badge.Height + 6
 		}
-		badge := gfx.Rect{X: statusArea.X, Y: progressTop, Width: min(statusArea.Width, canvas.TextWidth(text, state.interfaceSize(10.5))+16), Height: 22}
-		canvas.Rounded(badge, 6, surface.tile)
-		state.interfaceLabel(canvas, text, badge.Inset(gfx.Insets{Left: 8, Right: 8}), palette.accent, 10.5)
+		bullets := candidate.SummaryBullets(state.chineseUI, 4)
+		notesURL := candidate.NotesURL()
+		availNotesH := actions.Y - 6 - progressTop
+		if availNotesH >= 36 && (len(bullets) > 0 || notesURL != "") {
+			notesBox := gfx.Rect{X: statusArea.X, Y: progressTop, Width: statusArea.Width, Height: availNotesH}
+			canvas.RoundedBorder(notesBox, 8, 1, surface.border, surface.tile)
+			headLabel := state.tr("What's New", "更新内容")
+			linkRight := notesBox.X + notesBox.Width - 10
+			if notesURL != "" && notesBox.Width >= 190 {
+				linkText := state.tr("Full Notes ↗", "完整说明 ↗")
+				lw := canvas.TextWidthWeight(linkText, state.interfaceSize(10), gfx.WeightMedium) + 10
+				linkRect := gfx.Rect{X: linkRight - lw, Y: notesBox.Y + 3, Width: lw, Height: 18}
+				linkColor := surface.accent
+				if canvas.Hovered() == updateNotesLinkID {
+					canvas.Rounded(linkRect, 4, surface.accentSoft)
+				}
+				canvas.LabelCenter(linkText, linkRect, gfx.TextStyle{Size: state.interfaceSize(10), Weight: gfx.WeightMedium, Color: linkColor})
+				if hitButton(canvas, updateNotesLinkID, linkRect, linkText) {
+					state.openUpdateLink(notesURL)
+				}
+				linkRight = linkRect.X - 6
+			}
+			headRect := gfx.Rect{X: notesBox.X + 10, Y: notesBox.Y + 4, Width: max(40, linkRight-(notesBox.X+10)), Height: 16}
+			state.settingsLabel(canvas, headLabel, headRect, palette.muted, 10, gfx.WeightSemibold)
+
+			bulletTop := notesBox.Y + 21
+			bulletH := float32(16.5)
+			if len(bullets) == 0 && notesURL != "" && bulletTop+16 <= notesBox.Y+notesBox.Height-3 {
+				fallback := state.tr("Click Full Notes to view changelog details.", "点击右上角“完整说明”查看详细变更列表。")
+				smallLabel(canvas, canvas.FitLine(fallback, state.interfaceSize(10.5), gfx.WeightRegular, notesBox.Width-20), gfx.Rect{X: notesBox.X + 10, Y: bulletTop, Width: notesBox.Width - 20, Height: 16}, palette.muted, 10.5)
+			} else if len(bullets) > 0 {
+				listBody := gfx.Rect{X: notesBox.X, Y: bulletTop, Width: notesBox.Width, Height: max(14, notesBox.Y+notesBox.Height-bulletTop)}
+				by := bulletTop
+				for _, item := range bullets {
+					if by+15 > notesBox.Y+notesBox.Height-3 {
+						break
+					}
+					canvas.Rounded(gfx.Rect{X: notesBox.X + 10, Y: by + 5.5, Width: 4.5, Height: 4.5}, 2.25, surface.accent)
+					lineRect := gfx.Rect{X: notesBox.X + 19, Y: by, Width: max(30, notesBox.Width-27), Height: 16}
+					canvas.Label(canvas.FitLine(item, state.interfaceSize(10.5), gfx.WeightRegular, lineRect.Width), lineRect, gfx.TextStyle{Size: state.interfaceSize(10.5), Color: palette.text})
+					by += bulletH
+				}
+				fullHint := strings.Join(bullets, "\n")
+				canvas.HoverHint(page, listBody, fullHint, updateNotesID)
+				canvas.HitWithOptions(updateNotesID, listBody, headLabel, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
+			}
+		}
 	}
 
-	actions := gfx.Rect{X: statusArea.X, Y: card.bounds.Y + card.bounds.Height - 34, Width: statusArea.Width, Height: 28}
 	button := settingsControl(actions, state.settingsButtonWidth(canvas, buttonLabel), 28)
 	if job == nil && panel.candidate != nil && !managed {
 		secondaryLabel := state.tr("Check Again", "重新检查")
@@ -880,14 +1030,19 @@ func (state *model) paintUpdateControls(canvas *gfx.Canvas, card settingsCard, a
 		state.interfaceLabel(canvas, fmt.Sprintf("%s / %s", updateSize(progress.Done), updateSize(progress.Total)), row(progressTop, 16), palette.muted, 10)
 		canvas.HitWithOptions(updateProgressID, row(progressTop, 25), fmt.Sprintf("%d / %d", progress.Done, progress.Total), gfx.HitOptions{Role: gfx.RoleProgressBar, SkipFocus: true})
 	} else if candidate := panel.candidate; candidate != nil {
-		text := fmt.Sprintf(state.tr("Full package %s", "全量包 %s"), updateSize(candidate.FullSize()))
-		if candidate.PatchFrom() != "" {
-			text = fmt.Sprintf(state.tr("Delta %s vs Full %s", "增量 %s · 全量 %s"), updateSize(candidate.PatchSize()), updateSize(candidate.FullSize()))
+		curTop := progressTop + 1
+		if deltaText := state.updateDeltaBadgeText(candidate); deltaText != "" && curTop+20 <= actionsTop-2 {
+			badge := row(curTop, 19)
+			badge.Width = min(badge.Width, canvas.TextWidth(deltaText, state.interfaceSize(10))+14)
+			canvas.Rounded(badge, 9.5, palette.selectedRow)
+			state.interfaceLabel(canvas, deltaText, badge.Inset(gfx.Insets{Left: 7, Right: 7}), palette.accent, 10)
+			curTop += 20
 		}
-		badge := row(progressTop+2, 24)
-		badge.Width = min(badge.Width, canvas.TextWidth(text, state.interfaceSize(10))+16)
-		canvas.Rounded(badge, 12, palette.selectedRow)
-		state.interfaceLabel(canvas, text, badge.Inset(gfx.Insets{Left: 8, Right: 8}), palette.accent, 10)
+		if bullets := candidate.SummaryBullets(state.chineseUI, 1); len(bullets) > 0 && curTop+16 <= actionsTop-2 {
+			line := "• " + bullets[0]
+			r := row(curTop, 16)
+			canvas.Label(canvas.FitLine(line, state.interfaceSize(10), gfx.WeightRegular, r.Width), r, gfx.TextStyle{Size: state.interfaceSize(10), Color: palette.muted})
+		}
 	}
 	actions := card.row(canvas, actionsTop, card.bounds.Height-actionsTop)
 	buttonID, buttonLabel, emphasis := checkUpdateID, state.tr("Check for Updates", "立即检查更新"), true
@@ -939,9 +1094,6 @@ func (state *model) updateStatus() string {
 		if progress.Applying {
 			return state.tr("Applying delta patch…", "正在应用增量补丁…")
 		}
-		if progress.Full {
-			return state.tr("Downloading full package…", "正在下载全量包…")
-		}
 		return state.tr("Downloading update…", "正在下载更新…")
 	}
 	switch {
@@ -956,8 +1108,9 @@ func (state *model) updateStatus() string {
 	case panel.err != nil:
 		return state.tr("Update failed: ", "更新失败：") + panel.err.Error()
 	case panel.prepared != nil:
-		if panel.prepared.FellBack() {
-			return state.tr("Full package ready to install", "全量包已准备就绪")
+		if panel.candidate != nil && panel.candidate.Version() != "" {
+			ver := strings.TrimPrefix(panel.candidate.Version(), "v")
+			return fmt.Sprintf(state.tr("VivaPad v%s ready to install", "VivaPad v%s 已准备就绪"), ver)
 		}
 		return state.tr("Ready to install", "已准备就绪")
 	case panel.candidate != nil:

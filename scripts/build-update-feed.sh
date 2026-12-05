@@ -40,8 +40,20 @@ done
 export GOWORK=off
 stage=$(mktemp -d "$release_dir/.feed.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
+
+notes_args=()
+script_root=$(cd "$(dirname "$0")/.." && pwd)
+for candidate_notes in "$script_root/release-notes/v$version.md" "$script_root/release-notes/$version.md"; do
+  if [[ -f $candidate_notes && ! -e $release_dir/release-notes.md ]]; then
+    cp "$candidate_notes" "$release_dir/release-notes.md"
+    notes_args+=(--notes "$base_url/release-notes.md")
+    break
+  fi
+done
+
 go tool viva feed --dir "$release_dir" --out "$stage/latest.json" --app dev.vivapad.app \
-  --version "$version" --channel "$channel" --base-url "$base_url" --patch-max-ratio 0.6 ${patch_args[@]+"${patch_args[@]}"}
+  --version "$version" --channel "$channel" --base-url "$base_url" --patch-max-ratio 0.6 \
+  ${notes_args[@]+"${notes_args[@]}"} ${patch_args[@]+"${patch_args[@]}"}
 
 node - "$release_dir" "$stage" <<'NODE'
 const { createHash, createPublicKey, verify } = require('node:crypto');

@@ -455,11 +455,15 @@ func (state *model) command(command string) {
 		selection := doc.Editor.Selection()
 		value := []rune(doc.Editor.String())
 		if selection.Start != selection.End {
-			if err := app.SetClipboardText(string(value[selection.Start:selection.End])); err != nil {
+			copiedText := string(value[selection.Start:selection.End])
+			if err := app.SetClipboardText(copiedText); err != nil {
 				state.notice = err.Error()
-			} else if command == "Cut" {
-				state.editWithBookmarkAnchor(doc, func() { doc.Editor.Insert("") })
-				state.recordMacro(doc, macro.Step{Kind: macro.TextStep, TextKind: app.TextCommandEvent, Command: app.TextDeleteForward})
+			} else {
+				state.recordClipboardHistory(copiedText)
+				if command == "Cut" {
+					state.editWithBookmarkAnchor(doc, func() { doc.Editor.Insert("") })
+					state.recordMacro(doc, macro.Step{Kind: macro.TextStep, TextKind: app.TextCommandEvent, Command: app.TextDeleteForward})
+				}
 			}
 		}
 	case pasteSpecialCommand:
@@ -827,6 +831,12 @@ func (state *model) command(command string) {
 		state.openLocalHistoryDialog()
 	case closedDraftsCommand:
 		state.openDraftTrashDialog()
+	case clipboardRingCommand:
+		state.openClipboardRingDialog()
+	case undoLargeBurstCommand:
+		if doc.LargeFile() == nil && doc.CanUndo() {
+			doc.Undo()
+		}
 	case highlightTokenAutoCommand:
 		state.styleTokenAuto()
 	case extractStyledLinesCommand:
@@ -1029,6 +1039,8 @@ func (state *model) command(command string) {
 		state.filesReplaceMode = false
 	case filterLinesCommand:
 		state.openLogFilter()
+	case timeSliceCommand:
+		state.openTimeSliceDialog()
 	case csvTableCommand:
 		state.toggleCSVTable()
 	case snippetsCommand:

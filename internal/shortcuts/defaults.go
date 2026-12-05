@@ -23,6 +23,7 @@ func Defaults() []Command {
 		{ID: "Cut", Default: Chord{Primary, "X"}, Fixed: true},
 		{ID: "Copy", Default: Chord{Primary, "C"}, Fixed: true},
 		{ID: "Paste", Default: Chord{Primary, "V"}, Fixed: true},
+		{ID: "Clipboard History...", Default: Chord{Primary | Shift, "V"}, OptionalDefault: true},
 		{ID: "Select All", Default: Chord{Primary, "A"}, Fixed: true},
 		{ID: "Duplicate Line", Default: Chord{Primary, "D"}, Aliases: []Chord{{Alt | Shift, "Down"}}},
 		{ID: "Duplicate Lines Up", Default: Chord{Alt | Shift, "Up"}},

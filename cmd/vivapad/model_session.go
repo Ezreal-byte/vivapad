@@ -290,7 +290,8 @@ func (state *model) buildSessionCloseState() (session.State, session.DraftState)
 			}
 		}
 		if hasPath {
-			stored.Paths = append(stored.Paths, doc.Path)
+			persistPath := state.persistentDocPath(doc)
+			stored.Paths = append(stored.Paths, persistPath)
 			settings, closed := state.closingTabSettings[doc]
 			if !closed {
 				settings = state.sessionSettingsForTab(doc)
@@ -299,48 +300,48 @@ func (state *model) buildSessionCloseState() (session.State, session.DraftState)
 				if stored.Folds == nil {
 					stored.Folds = make(map[string]session.FoldState)
 				}
-				stored.Folds[doc.Path] = settings.folds
+				stored.Folds[persistPath] = settings.folds
 			}
 			if settings.languageSelected {
 				if stored.Languages == nil {
 					stored.Languages = make(map[string]string)
 				}
-				stored.Languages[doc.Path] = settings.language
+				stored.Languages[persistPath] = settings.language
 			}
 			if settings.readOnly {
 				if stored.ReadOnly == nil {
 					stored.ReadOnly = make(map[string]bool)
 				}
-				stored.ReadOnly[doc.Path] = true
+				stored.ReadOnly[persistPath] = true
 			}
 			if settings.pinned {
 				if stored.Pinned == nil {
 					stored.Pinned = make(map[string]bool)
 				}
-				stored.Pinned[doc.Path] = true
+				stored.Pinned[persistPath] = true
 			}
 			if doc.RTL {
 				if stored.RTL == nil {
 					stored.RTL = make(map[string]bool)
 				}
-				stored.RTL[doc.Path] = true
+				stored.RTL[persistPath] = true
 			}
 			if settings.color > 0 {
 				if stored.TabColors == nil {
 					stored.TabColors = make(map[string]uint8)
 				}
-				stored.TabColors[doc.Path] = settings.color
+				stored.TabColors[persistPath] = settings.color
 			}
 			if spec, ok := doc.SavedEncoding().LegacySpec(); ok {
 				if stored.Encodings == nil {
 					stored.Encodings = make(map[string]string)
 				}
-				stored.Encodings[doc.Path] = spec.Label
+				stored.Encodings[persistPath] = spec.Label
 			}
 		}
 	}
 	if state.closingActive != nil {
-		stored.Active = state.closingActive.Path
+		stored.Active = state.persistentDocPath(state.closingActive)
 	}
 	if stored.Active != "" {
 		found := false

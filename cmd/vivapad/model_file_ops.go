@@ -46,9 +46,11 @@ func (state *model) openRemembered(path string, encodings map[string]string) err
 		if !ok {
 			return fmt.Errorf("unsupported session encoding %q", label)
 		}
-		return state.space.OpenWithEncoding(absolute, format)
+		return state.openPathOrCompressed(absolute, func(target string) error {
+			return state.space.OpenWithEncoding(target, format)
+		})
 	}
-	return state.space.Open(absolute)
+	return state.openPathOrCompressed(absolute, state.space.Open)
 }
 
 func (state *model) openFiles() {
@@ -65,7 +67,9 @@ func (state *model) openFiles() {
 }
 
 func (state *model) openDocumentPaths(paths []string) bool {
-	return state.openDocumentBatch(paths, state.space.OpenInteractive)
+	return state.openDocumentBatch(paths, func(path string) error {
+		return state.openPathOrCompressed(path, state.space.OpenInteractive)
+	})
 }
 
 func (state *model) openDocumentBatch(paths []string, open func(string) error) (opened bool) {
@@ -107,7 +111,9 @@ func (state *model) openFilesWithEncoding(encoding document.Encoding) {
 		return
 	}
 	state.openDocumentBatch(paths, func(path string) error {
-		return state.space.OpenInteractiveWithEncoding(path, encoding)
+		return state.openPathOrCompressed(path, func(target string) error {
+			return state.space.OpenInteractiveWithEncoding(target, encoding)
+		})
 	})
 }
 
@@ -122,11 +128,20 @@ func (state *model) save(index int, saveAs bool) bool {
 		return false
 	}
 	state.cancelFileCommandComposition(doc)
+	archiveMeta := state.compressedArchives[doc]
+	if archiveMeta != nil && !saveAs {
+		state.notice = state.tr("Compressed archive is opened read-only; use Save As to export uncompressed copy", "压缩日志以只读模式打开；请使用“另存为”导出解压副本")
+		return false
+	}
 	path := doc.Path
+	suggestedName := doc.Name
+	if archiveMeta != nil && archiveMeta.innerName != "" {
+		suggestedName = archiveMeta.innerName
+	}
 	choosingPath := saveAs || path == ""
 	if choosingPath {
 		defer state.requestNativeChooserFocus()
-		chosen, err := app.SaveFile(app.SaveFileOptions{Title: state.tr("Save As", "另存为"), SuggestedName: doc.Name, DefaultExtension: "txt"})
+		chosen, err := app.SaveFile(app.SaveFileOptions{Title: state.tr("Save As", "另存为"), SuggestedName: suggestedName, DefaultExtension: "txt"})
 		if err != nil {
 			if !errors.Is(err, app.ErrCanceled) {
 				state.notice = err.Error()
@@ -169,6 +184,10 @@ func (state *model) save(index int, saveAs bool) bool {
 		return false
 	}
 	state.notice = "Saved " + filepath.Base(doc.Path)
+	if archiveMeta != nil {
+		state.cleanupCompressedArchive(doc)
+		delete(state.readOnly, doc)
+	}
 	state.recordLocalHistory(doc, "save")
 	state.applyEditorConfigForDoc(doc)
 	state.showToast(state.statusMessage(state.notice))

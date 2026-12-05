@@ -581,6 +581,15 @@ func newConfig(state *model) app.Config {
 			state.localHistoryUI.offset = min(max(0, state.localHistoryUI.offset+step), max(0, len(state.localHistoryUI.entries)-max(1, state.localHistoryUI.visible)))
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
+		if state.clipboardRingUI != nil && state.clipboardRingUI.open &&
+			(event.Target == clipboardRingListID || event.Target.Scope() == clipboardRingRowScope) {
+			step := 1
+			if event.StepY(42) < 0 {
+				step = -1
+			}
+			state.clipboardRingUI.offset = min(max(0, state.clipboardRingUI.offset+step), max(0, len(state.clipboardRingUI.filtered)-max(1, state.clipboardRingUI.visible)))
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
 		if state.draftTrashUI != nil && state.draftTrashUI.open &&
 			(event.Target == draftTrashListID || event.Target.Scope() == draftTrashRowScope) {
 			step := 1
@@ -828,6 +837,18 @@ func newConfig(state *model) app.Config {
 		}
 		if state.runDialogOpen {
 			if event.Target == runDialogInputID || event.Target == runDialogNameID {
+				return gfx.EventResult{}
+			}
+			return gfx.EventResult{Handled: true}
+		}
+		if state.clipboardRingUI != nil && state.clipboardRingUI.open {
+			if event.Target == clipboardRingFilterID {
+				return gfx.EventResult{}
+			}
+			return gfx.EventResult{Handled: true}
+		}
+		if state.timeSliceUI != nil && state.timeSliceUI.open {
+			if state.timeSliceField(event.Target) != nil {
 				return gfx.EventResult{}
 			}
 			return gfx.EventResult{Handled: true}
@@ -1097,6 +1118,23 @@ func newConfig(state *model) app.Config {
 			if event.Key == gfx.KeyEscape && !event.Release {
 				state.closeLocalHistoryDialog()
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: state.commandEditorFocusID()}
+			}
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		if state.clipboardRingUI != nil && state.clipboardRingUI.open {
+			return state.handleClipboardRingKey(event)
+		}
+		if state.timeSliceUI != nil && state.timeSliceUI.open {
+			if event.Key == gfx.KeyEscape && !event.Release {
+				state.closeTimeSliceDialog()
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: state.commandEditorFocusID()}
+			}
+			if event.Key == gfx.KeyEnter && !event.Release && !state.timeSliceUI.running {
+				state.runTimeSliceExtract()
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
+			if state.timeSliceField(event.Target) != nil {
+				return gfx.EventResult{}
 			}
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
@@ -1660,6 +1698,16 @@ func newConfig(state *model) app.Config {
 			state.invalidator.Invalidate()
 			return
 		}
+		if state.timeSliceUI != nil && state.timeSliceUI.open {
+			state.notice = state.tr("Close Slice Log by Time Window before exiting", "请先关闭按时间窗截取日志窗口后再退出")
+			state.invalidator.Invalidate()
+			return
+		}
+		if state.clipboardRingUI != nil && state.clipboardRingUI.open {
+			state.notice = state.tr("Close Clipboard History before exiting", "请先关闭剪贴板历史窗口后再退出")
+			state.invalidator.Invalidate()
+			return
+		}
 		if state.snippetsUI != nil && state.snippetsUI.open {
 			state.notice = state.tr("Close Code Snippets before exiting", "请先关闭代码片段库后再退出")
 			state.invalidator.Invalidate()
@@ -1730,6 +1778,7 @@ func newConfig(state *model) app.Config {
 		state.consumeFileSearch()
 		state.consumeLargeSearch()
 		state.consumeLogFilter()
+		state.consumeTimeSlice()
 		state.consumeExtensionResult()
 		state.consumeLargeEnd()
 		state.consumeLargeCopy()
@@ -1742,6 +1791,7 @@ func newConfig(state *model) app.Config {
 	}
 	config.OnClosed = func() {
 		state.cancelLogFilterJob()
+		state.cancelTimeSliceJob()
 		state.closeExtensionsRuntime()
 		state.shutdownOverlayJournals()
 		closingSave := state.largeSave
@@ -1773,6 +1823,7 @@ func newConfig(state *model) app.Config {
 			dialog.job.cancel()
 		}
 		state.closeUpdates()
+		state.cleanupAllCompressedArchives()
 		state.unwatchAppearance()
 		state.nativeThemeChoice = ""
 		state.cancelFileSearch()

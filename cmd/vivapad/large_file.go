@@ -312,8 +312,13 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 	monoFace := state.editorMonoFace()
 	cell, height := canvas.MonoCellSize(font, monoFace)
 	view.rowHeight = max(height, float32(int(font*1.5+0.5)), 1)
-	view.rows = min(396, max(1, int((bounds.Height-28)/view.rowHeight)))
+	availEditorH := bounds.Height
+	if bounds.Height >= 140 && bounds.Width >= 240 && state.hasActiveTokenStyles(doc) {
+		availEditorH -= 28
+	}
+	view.rows = min(396, max(1, int((availEditorH-28)/view.rowHeight)))
 	progress := state.refreshLargeWindow(doc, pane)
+	bounds = state.paintTokenMarkerBar(canvas, bounds, pane, doc, view.value, view.preedit != nil)
 	lastTop := view.bottom(progress.Lines)
 	code := state.codeEditorForPane(pane)
 	id, barID, horizontalID := editorID, scrollbarID, horizontalBarID
@@ -329,12 +334,30 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 	body := gfx.Rect{X: bounds.X + numberWidth, Y: bounds.Y, Width: max(1, bounds.Width-numberWidth-scrollbarWidth), Height: bounds.Height}
 	code.SetScrollY(view.fraction)
 	selectionStart, selectionEnd := view.selection()
+	var markLayers []components.CodeEditorMarkLayer
+	if tokens, ok := state.largeStyledTokens[doc]; ok {
+		for style, tok := range tokens {
+			if tok == "" {
+				continue
+			}
+			spans := findLargeViewportTokenSpans(view.value, tok)
+			if len(spans) == 0 {
+				continue
+			}
+			col := palette.tokenMarks[style]
+			if state.renderTheme == syntax.ClassicLight {
+				col.Alpha = 100.0 / 255
+			}
+			markLayers = append(markLayers, components.CodeEditorMarkLayer{Spans: spans, Color: col})
+		}
+	}
 	// This pane owns native placement below. Paint without CodeEditor's own hit
 	// so there is exactly one editor target and a stable, clamped caret rectangle.
 	code.Paint(canvas, theme, body, components.CodeEditorSnapshot{
 		Focused: canvas.Focused() == id, Label: state.largeViewLabel(doc), Value: view.value, ReadOnly: state.isReadOnly(doc),
 		ShowCaret: true, Caret: view.caret, SelectionStart: selectionStart, SelectionEnd: selectionEnd,
 		FontSize: font, MonoFace: monoFace, TabWidth: state.tabWidth, HorizontalScrollbarID: horizontalID,
+		MarkLayers: markLayers,
 	})
 	view.fraction = code.ScrollY()
 	view.cellWidth, view.fontSize, view.scrollX, view.monoFace = cell, font, code.ScrollX(), monoFace
@@ -726,10 +749,14 @@ func (state *model) copyLarge(doc *document.Document) {
 		return
 	}
 	if selected := view.selectedText(); selected != "" {
-		if err := largeClipboardWrite(strings.ToValidUTF8(selected, "\uFFFD")); err != nil {
+		sanitized := strings.ToValidUTF8(selected, "\uFFFD")
+		if err := largeClipboardWrite(sanitized); err != nil {
 			state.notice = err.Error()
-		} else if selected == view.value {
-			state.notice = "Copied loaded large-file window only"
+		} else {
+			state.recordClipboardHistory(sanitized)
+			if selected == view.value {
+				state.notice = "Copied loaded large-file window only"
+			}
 		}
 	}
 }

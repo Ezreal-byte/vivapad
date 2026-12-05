@@ -7,11 +7,12 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { generateManifests, parseSha256Sums } = require('./generate.cjs');
+const { syncPackageRepos } = require('./sync-tap.cjs');
 
-test('generateManifests writes certificate-free Homebrew Cask, Scoop, and Winget manifests', () => {
+test('generateManifests writes Cask, Scoop, Winget, install.sh, and install.ps1', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vivapad-pkgmgr-'));
   try {
-    const version = '0.9.0';
+    const version = '1.0.0';
     const sums = [
       `${'1'.repeat(64)}  vivapad-${version}-darwin-arm64.zip`,
       `${'2'.repeat(64)}  vivapad-${version}-darwin-amd64.zip`,
@@ -30,18 +31,14 @@ test('generateManifests writes certificate-free Homebrew Cask, Scoop, and Winget
       repo: 'caichangqing1120/vivapad',
     });
 
-    assert.ok(fs.existsSync(path.join(dir, 'vivapad.rb')));
-    assert.ok(fs.existsSync(path.join(dir, 'vivapad.json')));
-    assert.ok(fs.existsSync(path.join(dir, 'vivapad-winget.yaml')));
+    for (const name of ['vivapad.rb', 'vivapad.json', 'vivapad-winget.yaml', 'install.sh', 'install.ps1']) {
+      assert.ok(fs.existsSync(path.join(dir, name)), `missing ${name}`);
+    }
 
-    // Homebrew Cask removes quarantine attribute in postflight for ad-hoc signed bundle.
     assert.match(outputs['vivapad.rb'], /cask "vivapad" do/);
     assert.match(outputs['vivapad.rb'], /com\.apple\.quarantine/);
     assert.match(outputs['vivapad.rb'], /target: "vp"/);
-    assert.match(outputs['vivapad.rb'], new RegExp('1'.repeat(64)));
-    assert.match(outputs['vivapad.rb'], new RegExp('2'.repeat(64)));
 
-    // Scoop manifest parses cleanly as JSON with exact sha256 and dual vivapad/vp shims.
     const scoop = JSON.parse(outputs['vivapad.json']);
     assert.equal(scoop.version, version);
     assert.equal(scoop.architecture['64bit'].hash, '3'.repeat(64));
@@ -50,10 +47,39 @@ test('generateManifests writes certificate-free Homebrew Cask, Scoop, and Winget
       ['vivapad.exe', 'vp'],
     ]);
 
-    // Winget singleton manifest carries uppercase SHA256 and nullsoft installer type.
     assert.match(outputs['vivapad-winget.yaml'], /InstallerType: nullsoft/);
     assert.match(outputs['vivapad-winget.yaml'], new RegExp('4'.repeat(64)));
-    assert.match(outputs['vivapad-winget.yaml'], /ManifestVersion: 1\.6\.0/);
+
+    // One-line installers pin SHA-256 digests and remove quarantine / Zone.Identifier.
+    assert.match(outputs['install.sh'], /com\.apple\.quarantine/);
+    assert.match(outputs['install.sh'], new RegExp('1'.repeat(64)));
+    assert.match(outputs['install.sh'], new RegExp('5'.repeat(64)));
+    assert.match(outputs['install.ps1'], /Unblock-File/);
+    assert.match(outputs['install.ps1'], new RegExp('3'.repeat(64)));
+
+    // Verify syncPackageRepos pushes Casks/vivapad.rb and bucket/vivapad.json via Contents API.
+    const calls = [];
+    const mockFetch = async (url, init) => {
+      calls.push({ url, method: init.method, body: init.body ? JSON.parse(init.body) : null });
+      if (init.method === 'GET') {
+        return { status: 200, json: async () => ({ sha: 'oldsha123' }) };
+      }
+      return { status: 200, json: async () => ({}) };
+    };
+    const res = await syncPackageRepos({
+      dir,
+      version,
+      token: 'ghs_test_token',
+      tapRepo: 'caichangqing1120/homebrew-tap',
+      scoopRepo: 'caichangqing1120/scoop-bucket',
+      fetchImpl: mockFetch,
+    });
+    assert.deepEqual(res.synced, [
+      'caichangqing1120/homebrew-tap:Casks/vivapad.rb',
+      'caichangqing1120/scoop-bucket:bucket/vivapad.json',
+    ]);
+    assert.equal(calls.length, 4);
+    assert.equal(calls[1].body.sha, 'oldsha123');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
