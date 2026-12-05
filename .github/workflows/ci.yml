@@ -394,7 +394,7 @@ jobs:
           go-version-file: go.mod
       - name: Render UI preview screenshots and verify layout/pixels
         env:
-          VIVAPAD_UI_PREVIEW_DIR: build/ui-preview
+          VIVAPAD_UI_PREVIEW_DIR: ${{ github.workspace }}/build/ui-preview
         run: go test -tags vivahead ./cmd/vivapad -run '^TestGenerateUIPreviewSuite$' -count=1 -v
       - name: Generate preview gallery and step summary
         run: node tools/github/ui-preview-report.cjs build/ui-preview >> "$GITHUB_STEP_SUMMARY"

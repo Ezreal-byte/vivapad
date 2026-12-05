@@ -50,7 +50,7 @@ func (state *model) paintEmptyEditorWatermark(canvas *gfx.Canvas, bounds gfx.Rec
 	}
 	const tileH, tileGap, recentRowH, padX, padY = float32(40), float32(10), float32(24), float32(14), float32(12)
 	headerH := float32(28)
-	panelWidth := min(float32(436), bounds.Width-40)
+	panelWidth := min(float32(540), bounds.Width-40)
 	recentH := float32(0)
 	if recentCount > 0 {
 		recentH = 26 + float32(recentCount)*recentRowH
