@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       ci_run_id:
-        description: Successful main CI run containing the native beta packages
+        description: Successful main CI or Package Check run containing the native beta packages
         required: true
         type: string
       tag:
@@ -66,8 +66,10 @@ jobs:
           [[ $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID" --jq .head_sha) == "$head" ]]
           [[ $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID" --jq .head_branch) == main ]]
           [[ $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID" --jq .conclusion) == success ]]
-          workflow=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml" --jq .id)
-          [[ $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID" --jq .workflow_id) == "$workflow" ]]
+          pkg_workflow=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/package-check.yml" --jq .id || echo "")
+          ci_workflow=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml" --jq .id)
+          run_workflow=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID" --jq .workflow_id)
+          [[ "$run_workflow" == "$pkg_workflow" || "$run_workflow" == "$ci_workflow" ]]
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo 'Preview release already exists; refusing to replace assets.' >&2
             exit 1

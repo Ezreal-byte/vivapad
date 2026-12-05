@@ -10,13 +10,67 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   GOWORK: 'off'
 
 jobs:
+  changes:
+    name: Classify changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - name: Classify changed paths without checkout
+        id: classify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          code=true
+          files=""
+          truncated=false
+          if [[ "$EVENT_NAME" == pull_request ]]; then
+            files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" --jq '.[].filename' || true)
+            count=$(printf '%s\n' "$files" | sed '/^$/d' | wc -l | tr -d ' ')
+            if [[ "$count" -eq 0 || "$count" -ge 100 ]]; then
+              truncated=true
+            fi
+          elif [[ "$EVENT_NAME" == push ]]; then
+            if [[ "$BEFORE_SHA" =~ ^0+$ || -z "$BEFORE_SHA" ]]; then
+              files=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA" --jq '.files[].filename' || true)
+            else
+              files=$(gh api "repos/$GITHUB_REPOSITORY/compare/${BEFORE_SHA}...${HEAD_SHA}" --jq '.files[].filename' || true)
+            fi
+            count=$(printf '%s\n' "$files" | sed '/^$/d' | wc -l | tr -d ' ')
+            if [[ "$count" -eq 0 || "$count" -ge 300 ]]; then
+              truncated=true
+            fi
+          fi
+          if [[ "$EVENT_NAME" != workflow_dispatch && "$truncated" == false ]]; then
+            only_docs=true
+            while IFS= read -r path; do
+              [[ -z "$path" ]] && continue
+              case "$path" in
+                *.md|release-notes/*|LICENSE|.gitignore) ;;
+                *)
+                  only_docs=false
+                  break
+                  ;;
+              esac
+            done <<< "$files"
+            if [[ "$only_docs" == true ]]; then
+              code=false
+            fi
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   quality:
     name: Quality
     runs-on: ubuntu-24.04
@@ -46,8 +100,10 @@ jobs:
 
   native:
     name: Test and build (${{ matrix.os }})
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -59,7 +115,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
@@ -214,141 +270,11 @@ jobs:
           path: build/vivapad*
           if-no-files-found: error
           retention-days: 7
-      - name: Locate or install NSIS
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          if (Get-Command makensis -ErrorAction SilentlyContinue) { exit 0 }
-          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS'
-          if (!(Test-Path (Join-Path $nsis 'makensis.exe'))) {
-            choco install nsis --no-progress -y
-            if ($LASTEXITCODE -ne 0) { throw 'NSIS installation failed' }
-          }
-          if (!(Test-Path (Join-Path $nsis 'makensis.exe'))) { throw 'makensis.exe not found' }
-          $nsis | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-      - name: Build and inspect beta desktop packages
-        run: |
-          preview_version=0.1.0-beta.5
-          go test -tags vivapad_preview ./internal/buildinfo ./cmd/vivapad -run '^Test(PreviewIdentity|PreviewDiagnosticsShowBetaVersion)$' -count=1
-          case "$RUNNER_OS" in
-            macOS)
-              target=darwin
-              arch=amd64
-              if [[ "$RUNNER_ARCH" == ARM64 ]]; then arch=arm64; fi
-              bundle=build/VivaPad.app
-              go tool viva package --tags vivapad_preview --target darwin --arch "$arch" --format app --no-sign -o "$bundle"
-              go run ./tools/icon -app "$bundle"
-              go run ./tools/macfiletypes -app "$bundle"
-              plutil -lint "$bundle/Contents/Info.plist"
-              [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleDocumentTypes:3:LSItemContentTypes:0' "$bundle/Contents/Info.plist") == public.data ]]
-              [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleAllowMixedLocalizations' "$bundle/Contents/Info.plist") == true ]]
-              test -f "$bundle/Contents/Resources/zh-Hans.lproj/InfoPlist.strings"
-              [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$bundle/Contents/Info.plist") == 0.1.0 ]]
-              codesign --force --deep --sign - "$bundle"
-              codesign --verify --deep --strict "$bundle"
-              program=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$bundle/Contents/Info.plist")
-              usage=$("$bundle/Contents/MacOS/$program" --help)
-              [[ "$usage" == "Usage: vivapad "* ]]
-              mkdir -p build/packages
-              ditto -c -k --keepParent "$bundle" "build/packages/vivapad-$preview_version-darwin-$arch.zip"
-              ;;
-            Windows)
-              target=windows
-              go tool viva package --tags vivapad_preview --target windows --arch amd64 --format nsis,zip --no-sign -o build/packages
-              mv build/packages/vivapad-0.1.0-windows-amd64-setup.exe "build/packages/vivapad-$preview_version-windows-amd64-setup.exe"
-              mv build/packages/vivapad-0.1.0-windows-amd64.zip "build/packages/vivapad-$preview_version-windows-amd64.zip"
-              test -s "build/packages/vivapad-$preview_version-windows-amd64-setup.exe"
-              unzip -t build/packages/*.zip
-              ;;
-            Linux)
-              target=linux
-              go tool viva package --tags vivapad_preview --target linux --arch amd64 --format deb,tar.gz --no-sign -o build/packages
-              mv build/packages/vivapad-0.1.0-linux-amd64.tar.gz "build/packages/vivapad-$preview_version-linux-amd64.tar.gz"
-              dpkg-deb -R build/packages/vivapad_0.1.0_amd64.deb build/beta-deb-root
-              grep -qx 'Version: 0.1.0' build/beta-deb-root/DEBIAN/control
-              sed -i 's/^Version: 0\.1\.0$/Version: 0.1.0~beta5/' build/beta-deb-root/DEBIAN/control
-              dpkg-deb --build build/beta-deb-root "build/packages/vivapad-$preview_version-linux-amd64.deb"
-              rm build/packages/vivapad_0.1.0_amd64.deb
-              [[ $(dpkg-deb --field build/packages/*.deb Version) == 0.1.0~beta5 ]]
-              dpkg --compare-versions '0.1.0~beta4' lt '0.1.0~beta5'
-              dpkg --compare-versions '0.1.0~beta5' lt '0.1.0'
-              dpkg-deb --info build/packages/*.deb
-              tar -tzf build/packages/*.tar.gz
-              ;;
-            *) exit 1 ;;
-          esac
-          for package in build/packages/*; do
-            [[ "$(basename "$package")" == *"$preview_version"* ]]
-          done
-          mkdir -p build/feed-check
-          go tool viva update-keygen --private build/feed-check/key --public build/feed-check/key.pub
-          go tool viva feed --key build/feed-check/key --dir build/packages --out build/feed-check/latest.json \
-            --app dev.vivapad.app --version "$preview_version" --channel beta \
-            --base-url https://example.invalid/preview
-          node -e 'const feed=require("./build/feed-check/latest.json"); if (feed.channel !== "beta" || feed.latest.version !== process.argv[1] || !feed.latest.assets.some(asset => asset.os === process.argv[2])) process.exit(1)' "$preview_version" "$target"
-      - name: Cache immutable beta-base archive (4038ce95)
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: build/beta-base-cache
-          key: beta-base-4038ce95-${{ runner.os }}-${{ runner.arch }}
-      - name: Exercise native beta package delta and full fallback
-        timeout-minutes: 12
-        run: |
-          mkdir -p build/beta-base-cache
-          base="$RUNNER_TEMP/vivapad-beta-base"
-          case "$RUNNER_OS" in
-            macOS)
-              arch=amd64
-              if [[ "$RUNNER_ARCH" == ARM64 ]]; then arch=arm64; fi
-              old_archive="$PWD/build/beta-base-cache/vivapad-beta-base-darwin-$arch.zip"
-              if [[ ! -s "$old_archive" ]]; then
-                git worktree add --detach "$base" 4038ce9514fdfaf9a86ea9c14a7831e0ae1195fc
-                old_bundle="$base/build/VivaPad.app"
-                go tool viva package -C "$base" --tags vivapad_preview --target darwin --arch "$arch" --format app --no-sign -o "$old_bundle"
-                (cd "$base" && go run ./tools/icon -app "$old_bundle")
-                codesign --force --deep --sign - "$old_bundle"
-                codesign --verify --deep --strict "$old_bundle"
-                ditto -c -k --keepParent "$old_bundle" "$old_archive"
-                git worktree remove --force "$base"
-              fi
-              new_archive="build/packages/vivapad-0.1.0-beta.5-darwin-$arch.zip"
-              ;;
-            Windows)
-              old_archive="$PWD/build/beta-base-cache/vivapad-beta-base-windows-amd64.zip"
-              if [[ ! -s "$old_archive" ]]; then
-                git worktree add --detach "$base" 4038ce9514fdfaf9a86ea9c14a7831e0ae1195fc
-                go tool viva package -C "$base" --tags vivapad_preview --target windows --arch amd64 --format zip --no-sign -o "$base/build/packages"
-                cp "$base/build/packages/vivapad-0.1.0-windows-amd64.zip" "$old_archive"
-                git worktree remove --force "$base"
-              fi
-              new_archive=build/packages/vivapad-0.1.0-beta.5-windows-amd64.zip
-              export VIVAPAD_BETA_INSTALLER_ARCHIVE="$PWD/build/packages/vivapad-0.1.0-beta.5-windows-amd64-setup.exe"
-              ;;
-            Linux)
-              old_archive="$PWD/build/beta-base-cache/vivapad-beta-base-linux-amd64.tar.gz"
-              if [[ ! -s "$old_archive" ]]; then
-                git worktree add --detach "$base" 4038ce9514fdfaf9a86ea9c14a7831e0ae1195fc
-                go tool viva package -C "$base" --tags vivapad_preview --target linux --arch amd64 --format tar.gz --no-sign -o "$base/build/packages"
-                cp "$base/build/packages/vivapad-0.1.0-linux-amd64.tar.gz" "$old_archive"
-                git worktree remove --force "$base"
-              fi
-              new_archive=build/packages/vivapad-0.1.0-beta.5-linux-amd64.tar.gz
-              ;;
-            *) exit 1 ;;
-          esac
-          export VIVAPAD_BETA_OLD_ARCHIVE="$old_archive"
-          export VIVAPAD_BETA_NEW_ARCHIVE="$PWD/$new_archive"
-          go test ./internal/updater -run '^TestNativeBetaPackageDelta$' -count=1 -v -timeout=10m
-      - name: Upload beta desktop packages
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: vivapad-packages-${{ runner.os }}-${{ runner.arch }}
-          path: build/packages/*
-          if-no-files-found: error
-          retention-days: 7
 
   race-internal:
     name: Race (internal & assets)
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -358,16 +284,32 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
+          cache: false
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/go/pkg/mod
+          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-mod-${{ runner.os }}-
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/go-build
+          key: go-race-internal-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            go-race-internal-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            go-race-internal-${{ runner.os }}-
       - run: go test -race ./internal/... ./assets ./tools/... -count=1 -timeout=12m
 
   race-ui:
     name: Race (cmd/vivapad shard ${{ matrix.shard }})
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -375,16 +317,30 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
+          cache: false
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/go/pkg/mod
+          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-mod-${{ runner.os }}-
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/go-build
+          key: go-race-ui-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            go-race-ui-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('go.sum') }}-
+            go-race-ui-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            go-race-ui-${{ runner.os }}-
       - name: Run sharded UI race tests
         run: |
-          if [ "${{ matrix.shard }}" = "1" ]; then
-            go test -race ./cmd/vivapad -run '^Test[A-M]' -count=1 -timeout=16m
-          else
-            go test -race ./cmd/vivapad -run '^Test[^A-M]' -count=1 -timeout=16m
-          fi
+          pattern=$(go run ./tools/testslice -n 4 -i "${{ matrix.shard }}" ./cmd/vivapad)
+          go test -race ./cmd/vivapad -run "$pattern" -count=1 -timeout=12m
 
   ui-preview:
     name: UI Preview & Layout Verification
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true'
     runs-on: macos-15
     timeout-minutes: 15
     steps:
@@ -411,20 +367,29 @@ jobs:
   gate:
     name: CI
     if: ${{ always() }}
-    needs: [quality, native, race-internal, race-ui, ui-preview]
+    needs: [changes, quality, native, race-internal, race-ui, ui-preview]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require every job to succeed
+      - name: Require all applicable jobs to succeed
         env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
           QUALITY: ${{ needs.quality.result }}
           NATIVE: ${{ needs.native.result }}
           RACE_INTERNAL: ${{ needs.race-internal.result }}
           RACE_UI: ${{ needs.race-ui.result }}
           UI_PREVIEW: ${{ needs.ui-preview.result }}
         run: |
+          test "$CHANGES" = success
           test "$QUALITY" = success
-          test "$NATIVE" = success
-          test "$RACE_INTERNAL" = success
-          test "$RACE_UI" = success
-          test "$UI_PREVIEW" = success
+          if [ "$CODE" = true ]; then
+            test "$NATIVE" = success
+            test "$RACE_INTERNAL" = success
+            test "$RACE_UI" = success
+            test "$UI_PREVIEW" = success
+          else
+            for status in "$NATIVE" "$RACE_INTERNAL" "$RACE_UI" "$UI_PREVIEW"; do
+              test "$status" = success || test "$status" = skipped
+            done
+          fi

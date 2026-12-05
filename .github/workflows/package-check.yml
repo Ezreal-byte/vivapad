@@ -1,0 +1,179 @@
+name: Package Check
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'release-notes/**'
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: Keep beta package artifacts for 7 days (false = 1-day dry run)
+        required: false
+        default: true
+        type: boolean
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-check-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GOWORK: 'off'
+
+jobs:
+  package:
+    name: Package & Beta Delta (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-15, macos-15-intel]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - name: Locate or install NSIS
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (Get-Command makensis -ErrorAction SilentlyContinue) { exit 0 }
+          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS'
+          if (!(Test-Path (Join-Path $nsis 'makensis.exe'))) {
+            choco install nsis --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw 'NSIS installation failed' }
+          }
+          if (!(Test-Path (Join-Path $nsis 'makensis.exe'))) { throw 'makensis.exe not found' }
+          $nsis | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Build and inspect beta desktop packages
+        run: |
+          preview_version=0.1.0-beta.5
+          go test -tags vivapad_preview ./internal/buildinfo ./cmd/vivapad -run '^Test(PreviewIdentity|PreviewDiagnosticsShowBetaVersion)$' -count=1
+          case "$RUNNER_OS" in
+            macOS)
+              target=darwin
+              arch=amd64
+              if [[ "$RUNNER_ARCH" == ARM64 ]]; then arch=arm64; fi
+              bundle=build/VivaPad.app
+              go tool viva package --tags vivapad_preview --target darwin --arch "$arch" --format app --no-sign -o "$bundle"
+              go run ./tools/icon -app "$bundle"
+              go run ./tools/macfiletypes -app "$bundle"
+              plutil -lint "$bundle/Contents/Info.plist"
+              [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleDocumentTypes:3:LSItemContentTypes:0' "$bundle/Contents/Info.plist") == public.data ]]
+              [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleAllowMixedLocalizations' "$bundle/Contents/Info.plist") == true ]]
+              test -f "$bundle/Contents/Resources/zh-Hans.lproj/InfoPlist.strings"
+              [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$bundle/Contents/Info.plist") == 0.1.0 ]]
+              codesign --force --deep --sign - "$bundle"
+              codesign --verify --deep --strict "$bundle"
+              program=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$bundle/Contents/Info.plist")
+              usage=$("$bundle/Contents/MacOS/$program" --help)
+              [[ "$usage" == "Usage: vivapad "* ]]
+              mkdir -p build/packages
+              ditto -c -k --keepParent "$bundle" "build/packages/vivapad-$preview_version-darwin-$arch.zip"
+              ;;
+            Windows)
+              target=windows
+              go tool viva package --tags vivapad_preview --target windows --arch amd64 --format nsis,zip --no-sign -o build/packages
+              mv build/packages/vivapad-0.1.0-windows-amd64-setup.exe "build/packages/vivapad-$preview_version-windows-amd64-setup.exe"
+              mv build/packages/vivapad-0.1.0-windows-amd64.zip "build/packages/vivapad-$preview_version-windows-amd64.zip"
+              test -s "build/packages/vivapad-$preview_version-windows-amd64-setup.exe"
+              unzip -t build/packages/*.zip
+              ;;
+            Linux)
+              target=linux
+              go tool viva package --tags vivapad_preview --target linux --arch amd64 --format deb,tar.gz --no-sign -o build/packages
+              mv build/packages/vivapad-0.1.0-linux-amd64.tar.gz "build/packages/vivapad-$preview_version-linux-amd64.tar.gz"
+              dpkg-deb -R build/packages/vivapad_0.1.0_amd64.deb build/beta-deb-root
+              grep -qx 'Version: 0.1.0' build/beta-deb-root/DEBIAN/control
+              sed -i 's/^Version: 0\.1\.0$/Version: 0.1.0~beta5/' build/beta-deb-root/DEBIAN/control
+              dpkg-deb --build build/beta-deb-root "build/packages/vivapad-$preview_version-linux-amd64.deb"
+              rm build/packages/vivapad_0.1.0_amd64.deb
+              [[ $(dpkg-deb --field build/packages/*.deb Version) == 0.1.0~beta5 ]]
+              dpkg --compare-versions '0.1.0~beta4' lt '0.1.0~beta5'
+              dpkg --compare-versions '0.1.0~beta5' lt '0.1.0'
+              dpkg-deb --info build/packages/*.deb
+              tar -tzf build/packages/*.tar.gz
+              ;;
+            *) exit 1 ;;
+          esac
+          for package in build/packages/*; do
+            [[ "$(basename "$package")" == *"$preview_version"* ]]
+          done
+          mkdir -p build/feed-check
+          go tool viva update-keygen --private build/feed-check/key --public build/feed-check/key.pub
+          go tool viva feed --key build/feed-check/key --dir build/packages --out build/feed-check/latest.json \
+            --app dev.vivapad.app --version "$preview_version" --channel beta \
+            --base-url https://example.invalid/preview
+          node -e 'const feed=require("./build/feed-check/latest.json"); if (feed.channel !== "beta" || feed.latest.version !== process.argv[1] || !feed.latest.assets.some(asset => asset.os === process.argv[2])) process.exit(1)' "$preview_version" "$target"
+      - name: Cache immutable beta-base archive (4038ce95)
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: build/beta-base-cache
+          key: beta-base-4038ce95-${{ runner.os }}-${{ runner.arch }}
+      - name: Exercise native beta package delta and full fallback
+        timeout-minutes: 12
+        run: |
+          mkdir -p build/beta-base-cache
+          base="$RUNNER_TEMP/vivapad-beta-base"
+          case "$RUNNER_OS" in
+            macOS)
+              arch=amd64
+              if [[ "$RUNNER_ARCH" == ARM64 ]]; then arch=arm64; fi
+              old_archive="$PWD/build/beta-base-cache/vivapad-beta-base-darwin-$arch.zip"
+              if [[ ! -s "$old_archive" ]]; then
+                git worktree add --detach "$base" 4038ce9514fdfaf9a86ea9c14a7831e0ae1195fc
+                old_bundle="$base/build/VivaPad.app"
+                go tool viva package -C "$base" --tags vivapad_preview --target darwin --arch "$arch" --format app --no-sign -o "$old_bundle"
+                (cd "$base" && go run ./tools/icon -app "$old_bundle")
+                codesign --force --deep --sign - "$old_bundle"
+                codesign --verify --deep --strict "$old_bundle"
+                ditto -c -k --keepParent "$old_bundle" "$old_archive"
+                git worktree remove --force "$base"
+              fi
+              new_archive="build/packages/vivapad-0.1.0-beta.5-darwin-$arch.zip"
+              ;;
+            Windows)
+              old_archive="$PWD/build/beta-base-cache/vivapad-beta-base-windows-amd64.zip"
+              if [[ ! -s "$old_archive" ]]; then
+                git worktree add --detach "$base" 4038ce9514fdfaf9a86ea9c14a7831e0ae1195fc
+                go tool viva package -C "$base" --tags vivapad_preview --target windows --arch amd64 --format zip --no-sign -o "$base/build/packages"
+                cp "$base/build/packages/vivapad-0.1.0-windows-amd64.zip" "$old_archive"
+                git worktree remove --force "$base"
+              fi
+              new_archive=build/packages/vivapad-0.1.0-beta.5-windows-amd64.zip
+              export VIVAPAD_BETA_INSTALLER_ARCHIVE="$PWD/build/packages/vivapad-0.1.0-beta.5-windows-amd64-setup.exe"
+              ;;
+            Linux)
+              old_archive="$PWD/build/beta-base-cache/vivapad-beta-base-linux-amd64.tar.gz"
+              if [[ ! -s "$old_archive" ]]; then
+                git worktree add --detach "$base" 4038ce9514fdfaf9a86ea9c14a7831e0ae1195fc
+                go tool viva package -C "$base" --tags vivapad_preview --target linux --arch amd64 --format tar.gz --no-sign -o "$base/build/packages"
+                cp "$base/build/packages/vivapad-0.1.0-linux-amd64.tar.gz" "$old_archive"
+                git worktree remove --force "$base"
+              fi
+              new_archive=build/packages/vivapad-0.1.0-beta.5-linux-amd64.tar.gz
+              ;;
+            *) exit 1 ;;
+          esac
+          export VIVAPAD_BETA_OLD_ARCHIVE="$old_archive"
+          export VIVAPAD_BETA_NEW_ARCHIVE="$PWD/$new_archive"
+          go test ./internal/updater -run '^TestNativeBetaPackageDelta$' -count=1 -v -timeout=10m
+      - name: Upload beta desktop packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: vivapad-packages-${{ runner.os }}-${{ runner.arch }}
+          path: build/packages/*
+          if-no-files-found: error
+          retention-days: ${{ github.event_name == 'workflow_dispatch' && inputs.upload == false && 1 || 7 }}
