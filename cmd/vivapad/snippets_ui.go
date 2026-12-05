@@ -35,17 +35,17 @@ var (
 )
 
 type snippetsUIState struct {
-	open        bool
-	items       []snippets.Snippet
-	filtered    []int
-	selected    int
-	offset      int
-	visible     int
-	creating    bool
-	filter      *text.Editor
-	newName     *text.Editor
-	newPrefix   *text.Editor
-	newBody     *text.Editor
+	open           bool
+	items          []snippets.Snippet
+	filtered       []int
+	selected       int
+	offset         int
+	visible        int
+	creating       bool
+	filter         *text.Editor
+	newName        *text.Editor
+	newPrefix      *text.Editor
+	newBody        *text.Editor
 	filterFocus    bool
 	lastFilter     string
 	clipboardCache string
