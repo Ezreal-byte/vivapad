@@ -12,24 +12,36 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"vivapad/internal/shortcuts"
+	"vivapad/internal/syntax"
 )
 
 const shortcutMapperCommand = "Shortcut Mapper..."
 
 var (
-	mapperSearchID  = tree.ID(page, "shortcut-search")
-	mapperCaptureID = tree.ID(page, "shortcut-capture")
-	mapperClearID   = tree.ID(page, "shortcut-clear")
-	mapperResetID   = tree.ID(page, "shortcut-reset")
-	mapperResetAll  = tree.ID(page, "shortcut-reset-all")
-	mapperApplyID   = tree.ID(page, "shortcut-apply")
-	mapperReplaceID = tree.ID(page, "shortcut-replace-conflict")
-	mapperCloseID   = tree.ID(page, "shortcut-close")
-	mapperPrevID    = tree.ID(page, "shortcut-previous")
-	mapperNextID    = tree.ID(page, "shortcut-next")
-	mapperPanelID   = tree.ID(page, "shortcut-list")
-	mapperDialogID  = tree.ID(page, "shortcut-dialog")
-	mapperRows      = tree.Sub(page, tree.Name("shortcut-rows"))
+	mapperSearchID      = tree.ID(page, "shortcut-search")
+	mapperCaptureID     = tree.ID(page, "shortcut-capture")
+	mapperClearID       = tree.ID(page, "shortcut-clear")
+	mapperResetID       = tree.ID(page, "shortcut-reset")
+	mapperResetAll      = tree.ID(page, "shortcut-reset-all")
+	mapperApplyID       = tree.ID(page, "shortcut-apply")
+	mapperReplaceID     = tree.ID(page, "shortcut-replace-conflict")
+	mapperCloseID       = tree.ID(page, "shortcut-close")
+	mapperPrevID        = tree.ID(page, "shortcut-previous")
+	mapperNextID        = tree.ID(page, "shortcut-next")
+	mapperPanelID       = tree.ID(page, "shortcut-list")
+	mapperDialogID      = tree.ID(page, "shortcut-dialog")
+	mapperRows          = tree.Sub(page, tree.Name("shortcut-rows"))
+	prefMapperSearchID  = tree.ID(page, "pref-shortcut-search")
+	prefMapperCaptureID = tree.ID(page, "pref-shortcut-capture")
+	prefMapperClearID   = tree.ID(page, "pref-shortcut-clear")
+	prefMapperResetID   = tree.ID(page, "pref-shortcut-reset")
+	prefMapperResetAll  = tree.ID(page, "pref-shortcut-reset-all")
+	prefMapperApplyID   = tree.ID(page, "pref-shortcut-apply")
+	prefMapperReplaceID = tree.ID(page, "pref-shortcut-replace-conflict")
+	prefMapperPanelID   = tree.ID(page, "pref-shortcut-list")
+	prefMapperPrevID    = tree.ID(page, "pref-shortcut-previous")
+	prefMapperNextID    = tree.ID(page, "pref-shortcut-next")
+	prefMapperRows      = tree.Sub(page, tree.Name("pref-shortcut-rows"))
 )
 
 type shortcutMapper struct {
@@ -93,14 +105,26 @@ func (state *model) shortcutCatalog() []shortcuts.Command {
 }
 
 func (state *model) openShortcutMapper() {
-	catalog := state.shortcutCatalog()
-	err := state.shortcuts.Register(catalog)
-	state.mapper = &shortcutMapper{search: text.NewEditor(""), catalog: catalog, focusSearch: true}
-	if err != nil {
-		state.mapper.message, state.mapper.failed = err.Error(), true
-	}
+	state.mapper = state.newShortcutMapper()
 	state.menuOverflowOpen = false
 	state.wordCompletion, state.calltip = nil, nil
+}
+
+func (state *model) newShortcutMapper() *shortcutMapper {
+	catalog := state.shortcutCatalog()
+	err := state.shortcuts.Register(catalog)
+	m := &shortcutMapper{search: text.NewEditor(""), catalog: catalog, focusSearch: true}
+	if err != nil {
+		m.message, m.failed = err.Error(), true
+	}
+	return m
+}
+
+func (state *model) ensurePrefMapper() *shortcutMapper {
+	if state.prefMapper == nil {
+		state.prefMapper = state.newShortcutMapper()
+	}
+	return state.prefMapper
 }
 
 func formatShortcut(binding shortcuts.Chord) string {
@@ -131,7 +155,13 @@ func (state *model) mapperCommandDisplay(command shortcuts.Command) string {
 }
 
 func (state *model) refreshMapperRows() {
-	mapper := state.mapper
+	state.refreshMapperRowsFor(state.mapper)
+}
+
+func (state *model) refreshMapperRowsFor(mapper *shortcutMapper) {
+	if mapper == nil {
+		return
+	}
 	query := strings.ToLower(strings.TrimSpace(mapper.search.String()))
 	if query != mapper.filter {
 		mapper.filter, mapper.offset = query, 0
@@ -174,7 +204,13 @@ func (state *model) systemConflictWarning(binding shortcuts.Chord) string {
 }
 
 func (state *model) stageShortcut(binding shortcuts.Chord) {
-	mapper := state.mapper
+	state.stageShortcutFor(state.mapper, binding)
+}
+
+func (state *model) stageShortcutFor(mapper *shortcutMapper, binding shortcuts.Chord) {
+	if mapper == nil {
+		return
+	}
 	mapper.draft, mapper.pending, mapper.capturing = binding, true, false
 	mapper.message, mapper.warning, mapper.conflictID, mapper.failed = "", "", "", false
 	if err := state.shortcuts.Conflict(mapper.selected, binding); err != nil {
@@ -213,22 +249,28 @@ func (state *model) stageShortcut(binding shortcuts.Chord) {
 }
 
 func (state *model) updateShortcut(action gfx.ID) {
-	mapper := state.mapper
+	state.updateShortcutFor(state.mapper, action)
+}
+
+func (state *model) updateShortcutFor(mapper *shortcutMapper, action gfx.ID) {
+	if mapper == nil {
+		return
+	}
 	var err error
 	switch action {
-	case mapperApplyID:
+	case mapperApplyID, prefMapperApplyID:
 		if !mapper.pending || mapper.failed {
 			return
 		}
 		err = state.shortcuts.Set(mapper.selected, mapper.draft)
-	case mapperReplaceID:
+	case mapperReplaceID, prefMapperReplaceID:
 		if !mapper.pending || mapper.conflictID == "" {
 			return
 		}
 		err = state.shortcuts.ReplaceConflict(mapper.selected, mapper.draft)
-	case mapperResetID:
+	case mapperResetID, prefMapperResetID:
 		err = state.shortcuts.Reset(mapper.selected)
-	case mapperResetAll:
+	case mapperResetAll, prefMapperResetAll:
 		err = state.shortcuts.ResetAll()
 	}
 	mapper.capturing = false
@@ -242,8 +284,14 @@ func (state *model) updateShortcut(action gfx.ID) {
 }
 
 func (state *model) shortcutMapperKey(event gfx.KeyEvent, printable bool) gfx.EventResult {
-	mapper := state.mapper
+	return state.shortcutMapperKeyFor(state.mapper, event, printable, false)
+}
+
+func (state *model) shortcutMapperKeyFor(mapper *shortcutMapper, event gfx.KeyEvent, printable, embedded bool) gfx.EventResult {
 	result := gfx.EventResult{Handled: true, Repaint: true}
+	if mapper == nil {
+		return result
+	}
 	if event.Release {
 		return result
 	}
@@ -253,7 +301,11 @@ func (state *model) shortcutMapperKey(event gfx.KeyEvent, printable bool) gfx.Ev
 			mapper.message = ""
 			return result
 		}
-		state.closeShortcutMapper()
+		if embedded {
+			state.closePreferences()
+		} else {
+			state.closeShortcutMapper()
+		}
 		result.Focus = state.commandEditorFocusID()
 		return result
 	}
@@ -262,13 +314,17 @@ func (state *model) shortcutMapperKey(event gfx.KeyEvent, printable bool) gfx.Ev
 			return result
 		}
 		if binding, ok := eventShortcut(event); ok {
-			state.stageShortcut(binding)
+			state.stageShortcutFor(mapper, binding)
 		} else {
 			mapper.message, mapper.failed = state.tr("Use a function key or a modified key", "请使用功能键（F1-F12）或修饰键组合"), true
 		}
 		return result
 	}
-	if event.Target == mapperSearchID || !printable {
+	searchID := mapperSearchID
+	if embedded {
+		searchID = prefMapperSearchID
+	}
+	if event.Target == searchID || !printable {
 		return gfx.EventResult{}
 	}
 	return result
@@ -483,4 +539,280 @@ func (state *model) paintShortcutMapper(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.PopLayer()
 	canvas.PopLayer()
 	canvas.PopFocusScope()
+}
+
+// paintShortcutsPreferences renders an embedded Precision Atelier keyboard shortcut
+// customization workbench directly inside the Preferences window.
+func (state *model) paintShortcutsPreferences(canvas *gfx.Canvas, body gfx.Rect) {
+	mapper := state.ensurePrefMapper()
+	state.refreshMapperRowsFor(mapper)
+	palette := state.palette()
+	surface := state.settingsColors()
+
+	// Top Search Bar + Reset All
+	compact := body.Width < 460 || body.Height < 360
+	resetAllLabel := state.tr("Reset All", "全部重置")
+	if compact {
+		resetAllLabel = state.tr("Reset", "重设")
+	}
+	resetAllW := state.settingsButtonWidth(canvas, resetAllLabel)
+	searchH := float32(30)
+	searchRect := gfx.Rect{X: body.X, Y: body.Y, Width: max(80, body.Width-resetAllW-8), Height: searchH}
+	resetAllRect := gfx.Rect{X: searchRect.X + searchRect.Width + 8, Y: body.Y, Width: resetAllW, Height: searchH}
+
+	searchBorder := surface.border
+	if canvas.Focused() == prefMapperSearchID {
+		searchBorder = surface.accent
+	}
+	canvas.RoundedBorder(searchRect, 8, 1, searchBorder, surface.card)
+	canvas.DrawIcon(searchIcon, gfx.Rect{X: searchRect.X + 9, Y: searchRect.Y + 8, Width: 13, Height: 13}, palette.muted)
+	innerSearch := gfx.Rect{X: searchRect.X + 20, Y: searchRect.Y + 1, Width: searchRect.Width - 22, Height: searchRect.Height - 2}
+	inputTheme := state.uiTheme()
+	inputTheme.Metrics.ControlHeight, inputTheme.Metrics.FontSizeM, inputTheme.Metrics.RadiusControl = innerSearch.Height, state.interfaceSize(11), 6
+	inputTheme.Border, inputTheme.Ring = gfx.Color{}, gfx.Color{}
+	inputTheme.Background, inputTheme.Foreground = surface.card, palette.text
+	inputTheme.MutedForeground = palette.muted
+	components.PaintInput(canvas, inputTheme, innerSearch, components.InputSnapshot{
+		ID:              prefMapperSearchID,
+		Label:           state.tr("Search shortcuts", "搜索快捷键"),
+		Placeholder:     state.tr("Filter command or keys", "搜索命令、未绑定或按键组合"),
+		Value:           mapper.search.String(),
+		PlatformEditing: canvas.Focused() == prefMapperSearchID,
+	})
+	if canvas.Clicked(prefMapperSearchID) {
+		mapper.capturing = false
+	}
+	if state.settingsButton(canvas, prefMapperResetAll, resetAllRect, resetAllLabel, false) {
+		state.updateShortcutFor(mapper, prefMapperResetAll)
+	}
+
+	bannerH := float32(30)
+	actionH := float32(32)
+	listTop := body.Y + searchH + 10
+	listH := max(float32(90), body.Height-searchH-10-bannerH-actionH-16)
+	listRect := gfx.Rect{X: body.X, Y: listTop, Width: body.Width, Height: listH}
+	if state.renderTheme == syntax.ClassicLight {
+		canvas.Elevate(listRect, 10, gfx.ShadowXS)
+	}
+	canvas.RoundedBorder(listRect, 10, 1, surface.border, surface.card)
+	canvas.HitWithOptions(prefMapperPanelID, listRect, state.tr("Shortcut list", "快捷键列表"), gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
+
+	headH := float32(28)
+	canvas.Clip(listRect.Inset(gfx.All(1)))
+	canvas.Fill(gfx.Rect{X: listRect.X + 1, Y: listRect.Y + 1, Width: listRect.Width - 2, Height: headH}, surface.tile)
+	canvas.Fill(gfx.Rect{X: listRect.X + 1, Y: listRect.Y + headH, Width: listRect.Width - 2, Height: 1}, surface.divider)
+	canvas.Unclip()
+
+	shortColW := min(float32(210), max(124, listRect.Width*0.36))
+	nameColW := max(60, listRect.Width-shortColW-46)
+	state.settingsLabel(canvas, state.tr("Command", "命令"), gfx.Rect{X: listRect.X + 14, Y: listRect.Y + 1, Width: nameColW, Height: headH}, palette.muted, 11, gfx.WeightSemibold)
+	state.settingsLabel(canvas, state.tr("Shortcut", "快捷键"), gfx.Rect{X: listRect.X + 14 + nameColW, Y: listRect.Y + 1, Width: shortColW, Height: headH}, palette.muted, 11, gfx.WeightSemibold)
+
+	rowH := float32(28)
+	if compact {
+		rowH = 24
+	}
+	mapper.visible = max(1, int((listRect.Height-headH-8)/rowH))
+	maximum := max(0, len(mapper.rows)-mapper.visible)
+	mapper.offset = min(max(0, mapper.offset), maximum)
+
+	rowsClip := gfx.Rect{X: listRect.X + 2, Y: listRect.Y + headH + 2, Width: listRect.Width - 28, Height: max(0, listRect.Height-headH-4)}
+	canvas.Clip(rowsClip)
+	for row, command := range mapper.rows[mapper.offset:min(len(mapper.rows), mapper.offset+mapper.visible)] {
+		rowID := prefMapperRows.At(mapper.offset + row)
+		bounds := gfx.Rect{X: listRect.X + 6, Y: listRect.Y + headH + 4 + float32(row)*rowH, Width: listRect.Width - 36, Height: rowH - 2}
+		binding := state.shortcuts.Binding(command.ID)
+		selected := command.ID == mapper.selected
+		if selected || canvas.FocusVisible() == rowID {
+			canvas.RoundedBorder(bounds, 7, 1, surface.accentBorder, surface.accentSoft)
+			canvas.Rounded(gfx.Rect{X: bounds.X + 2.5, Y: bounds.Y + 5, Width: 3, Height: bounds.Height - 10}, 1.5, surface.navBar)
+		} else if canvas.Hovered() == rowID {
+			canvas.Rounded(bounds, 7, surface.tile)
+		}
+
+		displayName := state.mapperCommandDisplay(command)
+		nameRect := gfx.Rect{X: bounds.X + 10, Y: bounds.Y, Width: max(20, nameColW-14), Height: bounds.Height}
+		canvas.Clip(nameRect)
+		canvas.Label(displayName, gfx.Rect{X: nameRect.X, Y: nameRect.Y, Width: 900, Height: nameRect.Height}, gfx.TextStyle{
+			Color: palette.text, Size: state.interfaceSize(12), Weight: gfx.WeightRegular,
+		})
+		canvas.Unclip()
+
+		label := state.formatShortcutLabel(binding)
+		if command.Fixed {
+			label += " · " + state.tr("Built-in", "内置")
+		}
+		color := palette.text
+		pillBg, pillBorder := surface.tile, surface.border
+		if binding.Empty() {
+			color = palette.muted
+		}
+		if selected && mapper.pending {
+			label = state.formatShortcutLabel(mapper.draft)
+			if mapper.failed {
+				color = palette.danger
+			} else if mapper.warning != "" {
+				color = palette.warning
+			} else {
+				color = surface.accent
+				pillBg, pillBorder = surface.accentSoft, surface.accentBorder
+			}
+		} else if !command.Fixed {
+			if _, ok := shortcuts.SystemConflictFor(runtime.GOOS, binding); ok {
+				label += " · " + state.tr("OS", "系统冲突")
+				color = palette.warning
+			}
+		}
+
+		pillW := min(shortColW-6, canvas.TextWidth(label, state.interfaceSize(11))+14)
+		pillRect := gfx.Rect{X: bounds.X + nameColW, Y: bounds.Y + (bounds.Height-min(21, bounds.Height-2))/2, Width: max(24, pillW), Height: min(21, bounds.Height-2)}
+		if !binding.Empty() || (selected && mapper.pending) {
+			canvas.RoundedBorder(pillRect, 5, 1, pillBorder, pillBg)
+		}
+		canvas.Clip(pillRect)
+		canvas.LabelCenter(label, gfx.Rect{X: pillRect.X, Y: pillRect.Y, Width: pillRect.Width, Height: pillRect.Height}, gfx.TextStyle{
+			Size: state.interfaceSize(11), Color: color, Mono: !binding.Empty(),
+		})
+		canvas.Unclip()
+
+		canvas.HitWithOptions(rowID, bounds, command.Name, gfx.HitOptions{Role: gfx.RoleButton, Hint: label, Selected: selected})
+		if canvas.Clicked(rowID) && !selected {
+			mapper.selected = command.ID
+			mapper.message, mapper.conflictID = "", ""
+			mapper.pending, mapper.capturing, mapper.failed = false, false, false
+			mapper.warning = state.systemConflictWarning(binding)
+		}
+	}
+	if len(mapper.rows) == 0 {
+		state.interfaceLabel(canvas, state.tr("No matching commands", "没有匹配的命令"), gfx.Rect{X: listRect.X + 14, Y: listRect.Y + headH + 8, Width: listRect.Width - 40, Height: rowH}, palette.muted, 11.5)
+	}
+	canvas.Unclip()
+
+	for _, control := range []struct {
+		id    gfx.ID
+		icon  gfx.Icon
+		label string
+		y     float32
+		step  int
+	}{
+		{prefMapperPrevID, upIcon, state.tr("Previous shortcuts", "上一页快捷键"), listRect.Y + headH + 4, -1},
+		{prefMapperNextID, downIcon, state.tr("Next shortcuts", "下一页快捷键"), listRect.Y + listRect.Height - 24, 1},
+	} {
+		bounds := gfx.Rect{X: listRect.X + listRect.Width - 26, Y: control.y, Width: 20, Height: 20}
+		canvas.DrawIcon(control.icon, controlIconBounds(bounds), palette.muted)
+		if hitButton(canvas, control.id, bounds, control.label) {
+			mapper.offset = min(max(0, mapper.offset+control.step), maximum)
+		}
+	}
+
+	// Status / conflict banner + bottom action bar
+	bannerRect := gfx.Rect{X: body.X, Y: listTop + listH + 8, Width: body.Width, Height: bannerH}
+	statusText := mapper.message
+	statusColor := palette.muted
+	if mapper.capturing && statusText == "" {
+		statusText = state.tr("Press target key combo (Esc to cancel)", "请按下目标快捷键组合（按 Esc 取消）")
+		statusColor = surface.accent
+		canvas.RoundedBorder(bannerRect, 7, 1, surface.accentBorder, surface.accentSoft)
+	} else if mapper.failed {
+		statusColor = palette.danger
+		fill := palette.danger
+		fill.Alpha = 0.10
+		border := palette.danger
+		border.Alpha = 0.35
+		canvas.RoundedBorder(bannerRect, 7, 1, border, fill)
+	} else if mapper.warning != "" {
+		statusText = mapper.warning
+		statusColor = palette.warning
+		fill := palette.warning
+		fill.Alpha = 0.12
+		border := palette.warning
+		border.Alpha = 0.35
+		canvas.RoundedBorder(bannerRect, 7, 1, border, fill)
+	} else if statusText != "" && !mapper.pending {
+		statusColor = surface.accent
+	} else if mapper.selected == "" {
+		statusText = state.tr("Select a command, then click Record Keys", "在上方选择命令后点击「录制按键」进行绑定")
+	}
+	textW := bannerRect.Width - 16
+	if mapper.failed && mapper.conflictID != "" && mapper.pending {
+		replaceLabel := state.tr("Override", "覆盖占用")
+		repW := state.settingsButtonWidth(canvas, replaceLabel)
+		textW = max(40, bannerRect.Width-repW-20)
+		replaceRect := gfx.Rect{X: bannerRect.X + bannerRect.Width - repW - 4, Y: bannerRect.Y + 3, Width: repW, Height: 24}
+		replaceBg := palette.danger
+		if canvas.Hovered() == prefMapperReplaceID || canvas.Focused() == prefMapperReplaceID {
+			replaceBg.Alpha = 0.88
+		}
+		canvas.Rounded(replaceRect, 6, replaceBg)
+		canvas.LabelCenter(replaceLabel, replaceRect, gfx.TextStyle{Size: state.interfaceSize(10.5), Color: gfx.RGBA(1, 1, 1, 1), Weight: gfx.WeightMedium})
+		canvas.HitWithOptions(prefMapperReplaceID, replaceRect, replaceLabel, gfx.HitOptions{Role: gfx.RoleButton})
+		if canvas.Clicked(prefMapperReplaceID) {
+			state.updateShortcutFor(mapper, prefMapperReplaceID)
+		}
+	}
+	canvas.Clip(gfx.Rect{X: bannerRect.X + 8, Y: bannerRect.Y, Width: max(40, textW), Height: bannerRect.Height})
+	canvas.Label(statusText, gfx.Rect{X: bannerRect.X + 8, Y: bannerRect.Y, Width: 1000, Height: bannerRect.Height}, gfx.TextStyle{Size: state.interfaceSize(11.5), Color: statusColor})
+	canvas.Unclip()
+
+	locked := mapper.selected == "" || nativeEditShortcut(mapper.selected)
+	applyLabel := state.tr("Apply", "应用")
+	if mapper.pending && !mapper.failed && mapper.warning != "" {
+		applyLabel = state.tr("Apply Anyway", "仍要应用")
+	}
+	captureLabel := state.tr("Record Keys", "录制按键")
+	resetLabel := state.tr("Reset Binding", "重置此项")
+	if compact {
+		captureLabel = state.tr("Record", "录制")
+		resetLabel = state.tr("Reset", "重置")
+		if mapper.pending && !mapper.failed && mapper.warning != "" {
+			applyLabel = state.tr("Force", "强制")
+		}
+	}
+	if mapper.capturing {
+		captureLabel = state.tr("Press Keys", "请按键")
+	}
+	clearLabel := state.tr("Clear", "清空")
+
+	actions := []struct {
+		id       gfx.ID
+		label    string
+		disabled bool
+		accent   bool
+	}{
+		{prefMapperCaptureID, captureLabel, locked, mapper.capturing},
+		{prefMapperClearID, clearLabel, locked, false},
+		{prefMapperResetID, resetLabel, locked, false},
+		{prefMapperApplyID, applyLabel, !mapper.pending || mapper.failed, mapper.pending && !mapper.failed},
+	}
+	btnY := bannerRect.Y + bannerH + 8
+	gap := float32(8)
+	btnW := (body.Width - gap*float32(len(actions)-1)) / float32(len(actions))
+	for i, btn := range actions {
+		rect := gfx.Rect{X: body.X + float32(i)*(btnW+gap), Y: btnY, Width: btnW, Height: actionH}
+		if state.settingsButtonWithDisabled(canvas, btn.id, rect, btn.label, btn.accent, btn.disabled) {
+			switch btn.id {
+			case prefMapperCaptureID:
+				mapper.capturing, mapper.failed, mapper.pending, mapper.conflictID = true, false, false, ""
+				mapper.message, mapper.warning = "", ""
+				canvas.RequestFocusOnce(prefMapperCaptureID)
+			case prefMapperClearID:
+				state.stageShortcutFor(mapper, shortcuts.Chord{})
+			default:
+				state.updateShortcutFor(mapper, btn.id)
+			}
+		}
+	}
+}
+
+func (state *model) settingsButtonWithDisabled(canvas *gfx.Canvas, id gfx.ID, bounds gfx.Rect, label string, emphasis, disabled bool) bool {
+	if !disabled {
+		return state.settingsButton(canvas, id, bounds, label, emphasis)
+	}
+	palette := state.palette()
+	surface := state.settingsColors()
+	canvas.RoundedBorder(bounds, 8, 1, surface.border, surface.tile)
+	size := state.interfaceSize(11)
+	canvas.LabelCenter(canvas.FitLine(label, size, gfx.WeightMedium, bounds.Width-10), bounds, gfx.TextStyle{Size: size, Color: palette.muted, Weight: gfx.WeightMedium})
+	canvas.HitWithOptions(id, bounds, label, gfx.HitOptions{Role: gfx.RoleButton, Disabled: true})
+	return false
 }

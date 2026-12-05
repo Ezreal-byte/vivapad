@@ -403,6 +403,11 @@ func newConfig(state *model) app.Config {
 			}
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
+		if state.preferencesOpen && state.preferencesPage == preferencesShortcutsPage && state.prefMapper != nil &&
+			(event.Target == prefMapperPanelID || event.Target.Scope() == prefMapperRows) {
+			state.prefMapper.offset = max(0, state.prefMapper.offset+scrollListStep(event))
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
 		if !state.statusPopup.kind.IsZero() {
 			if event.Target == statusMenuID || event.Target.Scope() == statusChoiceScope {
 				state.statusPopup.offset = max(0, state.statusPopup.offset+scrollListStep(event))
@@ -793,7 +798,10 @@ func newConfig(state *model) app.Config {
 			return gfx.EventResult{Handled: true}
 		}
 		if state.preferencesOpen {
-			if state.preferencesSearchField(event.Target) || state.adminSaveCacheField(event.Target) || state.printPreferenceField(event.Target) {
+			if state.preferencesPage == preferencesShortcutsPage && state.prefMapper != nil && state.prefMapper.capturing {
+				return state.shortcutMapperKeyFor(state.prefMapper, event, true, true)
+			}
+			if state.preferencesSearchField(event.Target) || state.adminSaveCacheField(event.Target) || state.printPreferenceField(event.Target) || (state.preferencesPage == preferencesShortcutsPage && event.Target == prefMapperSearchID) {
 				return gfx.EventResult{}
 			}
 			return gfx.EventResult{Handled: true}
@@ -985,6 +993,9 @@ func newConfig(state *model) app.Config {
 			return gfx.EventResult{Handled: true}
 		}
 		if state.preferencesOpen {
+			if state.preferencesPage == preferencesShortcutsPage && state.prefMapper != nil && state.prefMapper.capturing {
+				return state.shortcutMapperKeyFor(state.prefMapper, event, false, true)
+			}
 			if event.Key == gfx.KeyEscape {
 				state.escapePreferences()
 				return gfx.EventResult{Handled: true, Repaint: true}
@@ -993,7 +1004,7 @@ func newConfig(state *model) app.Config {
 				state.applyAdminSaveCacheDraft()
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
-			if state.preferencesSearchField(event.Target) || state.adminSaveCacheField(event.Target) || state.printPreferenceField(event.Target) {
+			if state.preferencesSearchField(event.Target) || state.adminSaveCacheField(event.Target) || state.printPreferenceField(event.Target) || (state.preferencesPage == preferencesShortcutsPage && event.Target == prefMapperSearchID) {
 				return gfx.EventResult{}
 			}
 			return gfx.EventResult{Handled: true, Repaint: true}

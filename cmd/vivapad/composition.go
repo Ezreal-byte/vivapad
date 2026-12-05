@@ -193,6 +193,9 @@ func (state *model) resolveTextInput(context app.TextInputContext) *app.TextInpu
 				return app.TextStateOf(editor), nil
 			}}
 		}
+		if state.preferencesPage == preferencesShortcutsPage && context.ID == prefMapperSearchID {
+			return &app.TextInput{Editor: state.ensurePrefMapper().search}
+		}
 		return state.printPreferenceTextInput(context.ID)
 	}
 	if state.runDialogOpen {

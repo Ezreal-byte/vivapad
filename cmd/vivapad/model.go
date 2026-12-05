@@ -434,6 +434,7 @@ type model struct {
 	independentWindow             bool
 	shortcuts                     *shortcuts.Registry
 	mapper                        *shortcutMapper
+	prefMapper                    *shortcutMapper
 	statusPopup                   statusPopup
 	invalidator                   app.Invalidator
 	application                   *app.Application

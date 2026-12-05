@@ -465,16 +465,16 @@ func (state *model) paintUpdatePreferences(canvas *gfx.Canvas, body gfx.Rect) {
 	downloading := panel.operation != nil && panel.operation.download
 	body.Y += heroH + 14
 	availH := body.Height - heroH - 14
-	bentoH := min(float32(190), availH)
+	bentoH := min(float32(236), availH)
 	if downloading || panel.candidate != nil {
-		bentoH = max(float32(216), min(244, availH))
+		bentoH = max(float32(236), min(272, availH))
 	}
 	leftW := float32(int((body.Width - 12) * 0.61))
 	rightW := body.Width - leftW - 12
 
-	rowH := float32(44)
-	if bentoH < 185 {
-		rowH = 40
+	rowH := float32(42)
+	if bentoH < 224 {
+		rowH = 38
 	}
 	updateCard := state.settingsCard(canvas, gfx.Rect{X: body.X, Y: body.Y, Width: leftW, Height: bentoH}, bentoH)
 	state.paintUpdateControlsSpacious(canvas, updateCard, rowH)
@@ -682,8 +682,11 @@ func (state *model) paintUpdateControlsSpacious(canvas *gfx.Canvas, card setting
 		state.selectUpdateChannel([]string{"stable", "beta"}[selected])
 		return
 	}
-	subH := min(float32(54), max(46, rowH+10))
-	if state.paintPreferenceToggleWithSubtitle(canvas, updateAutoID, card.row(canvas, rowH, subH), state.tr("Automatic updates", "自动更新"),
+	if state.generalToggleRow(canvas, autoCheckUpdatesID, card.row(canvas, rowH, rowH), state.tr("Check on startup", "启动时检查更新"), &state.autoCheckUpdates) {
+	}
+
+	subH := min(float32(52), max(42, rowH+8))
+	if state.paintPreferenceToggleWithSubtitle(canvas, updateAutoID, card.row(canvas, rowH*2, subH), state.tr("Automatic updates", "自动更新"),
 		state.tr("Check quietly and ask before install", "后台静默检查；安装前确认"), state.autoUpdate) {
 		state.autoUpdate = !state.autoUpdate
 		state.saveGeneralPreferences()
@@ -694,7 +697,7 @@ func (state *model) paintUpdateControlsSpacious(canvas *gfx.Canvas, card setting
 		}
 	}
 
-	statusArea := card.row(canvas, rowH+subH, max(44, card.bounds.Height-rowH-subH))
+	statusArea := card.row(canvas, rowH*2+subH, max(44, card.bounds.Height-rowH*2-subH))
 	status := state.updateStatus()
 	lineH := max(float32(17), state.interfaceSize(14))
 	job := panel.operation
@@ -802,10 +805,10 @@ func (state *model) paintUpdateControls(canvas *gfx.Canvas, card settingsCard, a
 	row := func(top, height float32) gfx.Rect {
 		return gfx.Rect{X: card.bounds.X + 12, Y: card.bounds.Y + top, Width: card.bounds.Width - 24, Height: height}
 	}
-	compact := card.bounds.Height < 210
-	headingH, segH, autoH := float32(34), float32(36), float32(36)
+	compact := card.bounds.Height < 220
+	headingH, segH, autoH := float32(28), float32(32), float32(30)
 	if compact {
-		headingH, segH, autoH = 26, 32, 30
+		headingH, segH, autoH = 22, 28, 26
 	}
 	state.settingsLabel(canvas, state.tr("Software Update", "软件更新"), row(0, headingH), palette.text, 13, gfx.WeightSemibold)
 	channelLabels := []string{state.tr("Stable", "正式版"), "Beta"}
@@ -817,7 +820,9 @@ func (state *model) paintUpdateControls(canvas *gfx.Canvas, card settingsCard, a
 		state.selectUpdateChannel([]string{"stable", "beta"}[selected])
 		return
 	}
-	autoTop := headingH + segH + 2
+	startupTop := headingH + segH + 1
+	state.generalToggle(canvas, autoCheckUpdatesID, card.row(canvas, startupTop, autoH), state.tr("Check on startup", "启动时检查更新"), &state.autoCheckUpdates)
+	autoTop := startupTop + autoH + 1
 	if state.paintPreferenceToggle(canvas, updateAutoID, card.row(canvas, autoTop, autoH), state.tr("Automatic updates", "自动更新"),
 		state.tr("Check after five seconds and hourly; ask before installation", "启动五秒后及每小时检查；安装前确认"), state.autoUpdate) {
 		state.autoUpdate = !state.autoUpdate

@@ -172,7 +172,7 @@ func TestPreferencesDialogLayoutAcrossThemesAndLanguages(t *testing.T) {
 					if err := driver.Resize(size[0], size[1]); err != nil {
 						t.Fatal(err)
 					}
-					for _, id := range []gfx.ID{preferencesGeneralID, preferencesSessionID, preferencesEditingID, preferencesViewID, preferencesSymbolsID, preferencesPrintID, preferencesPrintBandsID, preferencesPrintFontsID, preferencesAboutID} {
+					for _, id := range []gfx.ID{preferencesGeneralID, preferencesSessionID, preferencesEditingID, preferencesViewID, preferencesSymbolsID, preferencesPrintID, preferencesPrintBandsID, preferencesPrintFontsID, preferencesShortcutsID, preferencesAboutID} {
 						clickID(t, driver, id)
 						checkPreferencesLayout(t, driver, state.preferencesPage)
 						if id == preferencesPrintBandsID {
@@ -274,6 +274,8 @@ func TestCapturePreferencesDialogWhenRequested(t *testing.T) {
 		{"preferences-view-light.png", preferencesViewID, preferences.ClassicLight},
 		{"preferences-view-dark.png", preferencesViewID, preferences.ModernDark},
 		{"preferences-view-monokai.png", preferencesViewID, preferences.Monokai},
+		{"preferences-shortcuts-light.png", preferencesShortcutsID, preferences.ClassicLight},
+		{"preferences-shortcuts-dark.png", preferencesShortcutsID, preferences.ModernDark},
 		{"preferences-about-light.png", preferencesAboutID, preferences.ClassicLight},
 		{"preferences-about-dark.png", preferencesAboutID, preferences.ModernDark},
 	} {
@@ -479,5 +481,61 @@ func TestPreferencesCustomAdminSaveCacheDuration(t *testing.T) {
 	}
 	if problems := headless.CheckLayout(driver.Snapshot()); len(problems) != 0 {
 		t.Fatalf("session layout problems: %+v", problems)
+	}
+}
+
+func TestPreferencesEmbeddedShortcutsAndStartupUpdateLocation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session.json")
+	state := newStartupModel(nil, path)
+	driver, err := app.NewDriver(newConfig(state), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close()
+	state.chineseUI = true
+	state.command("Preferences...")
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+
+	// General page should have Install vp button and NOT Check on startup toggle.
+	for _, hit := range driver.Snapshot().Hits {
+		if hit.ID == autoCheckUpdatesID {
+			t.Fatal("autoCheckUpdatesID should be in About & Updates, not General")
+		}
+	}
+
+	// Switch to About & Updates -> verify autoCheckUpdatesID works here.
+	clickID(t, driver, preferencesAboutID)
+	clickID(t, driver, autoCheckUpdatesID)
+	if !state.autoCheckUpdates {
+		t.Fatal("autoCheckUpdates did not toggle inside About & Updates")
+	}
+
+	// Switch to Shortcuts -> search, capture, and apply a custom shortcut cleanly.
+	clickID(t, driver, preferencesShortcutsID)
+	state.ensurePrefMapper().search.Insert("About VivaPad")
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if len(state.prefMapper.rows) == 0 {
+		t.Fatal("embedded shortcut search returned no rows")
+	}
+	clickID(t, driver, prefMapperRows.At(0))
+	clickID(t, driver, prefMapperCaptureID)
+	if err := driver.Key(gfx.KeyF9, gfx.ModifierShift); err != nil {
+		t.Fatal(err)
+	}
+	if !state.prefMapper.pending || state.prefMapper.failed {
+		t.Fatalf("captured shortcut failed: %+v", state.prefMapper)
+	}
+	clickID(t, driver, prefMapperApplyID)
+	if got := state.shortcuts.Binding(state.prefMapper.selected).Format("darwin"); got == "" {
+		t.Fatal("applied embedded shortcut did not persist")
+	}
+	clickID(t, driver, preferencesCloseID)
+	if state.prefMapper != nil {
+		t.Fatal("closing Preferences did not clear prefMapper")
 	}
 }

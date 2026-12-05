@@ -38,11 +38,13 @@ func TestM6PreferencesDriver(t *testing.T) {
 	}
 	clickID(t, driver, interfaceSizeScope.At(2))
 	clickID(t, driver, tabNumbersID)
+	clickID(t, driver, preferencesAboutID)
 	clickID(t, driver, autoCheckUpdatesID)
 	stored, err := preferences.Load(state.preferencesPath)
 	if err != nil || stored.Language != "zh-CN" || stored.UITextSize != "large" || !stored.ShowTabNumbers || !stored.AutoCheckUpdates || stored.FontSize != 18 {
 		t.Fatalf("settings = %+v, %v", stored, err)
 	}
+	clickID(t, driver, preferencesGeneralID)
 	clickID(t, driver, resetPreferencesID)
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil || !state.preferencesOpen || !state.showTabNumbers {
 		t.Fatalf("reset cancellation failed: %v", err)

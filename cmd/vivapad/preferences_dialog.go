@@ -202,6 +202,7 @@ func (state *model) closePreferences() {
 	state.prefsResizeMode = 0
 	state.preferencesScrollY = 0
 	state.preferencesMaxScroll = 0
+	state.prefMapper = nil
 	if state.preferencesSearch != nil && state.preferencesSearch.String() != "" {
 		state.preferencesSearch = text.NewEditor("")
 	}
@@ -243,6 +244,7 @@ func preferencesCategories() []preferencesCategory {
 		{preferencesPrintID, preferencesPrintPage, printIcon, 1, "Print", "Page layout, colors, and margins", "页面布局、颜色和页边距", "print wysiwyg invert margin mm line numbers form feed 打印 颜色 页边距 行号 换页"},
 		{preferencesPrintBandsID, preferencesPrintBandsPage, bookmarkIcon, 1, "Header/Footer", "Page headers, footers, and variables", "页眉、页脚和变量", "header footer left middle right variable path date time 页眉 页脚 变量 路径 日期 时间"},
 		{preferencesPrintFontsID, preferencesPrintFontPage, paletteBrushIcon, 1, "Print Fonts", "Header and footer typography", "页眉和页脚的字号与样式", "print font size bold italic typography 打印字体 字号 粗体 斜体"},
+		{preferencesShortcutsID, preferencesShortcutsPage, keyboardIcon, 2, "Shortcuts", "Search and customize keybindings", "搜索、录制与自定义全部快捷键", "shortcuts keybindings hotkey keyboard map bind reset 快捷键 按键 绑定 映射 冲突"},
 		{preferencesAboutID, preferencesAboutPage, infoIcon, 2, "About & Updates", "VivaPad build and software updates", "VivaPad 构建信息和软件更新", "about version build commit platform update channel beta auto check download install links github issues 关于 版本 平台 构建 更新 渠道 下载 安装 反馈"},
 	}
 }
@@ -382,9 +384,9 @@ func (state *model) paintPreferencesDialog(canvas *gfx.Canvas, size gfx.Size) {
 	if showGroupDividers {
 		dividerCount = 3
 	}
-	navAvail := max(0, y+height-16-navTop-float32(dividerCount)*groupHeadingH)
+	navAvail := max(0, y+height-14-navTop-float32(dividerCount)*groupHeadingH)
 	count := max(1, len(filtered))
-	navHeight := min(float32(31), max(0, (navAvail-float32(count-1)*3)/float32(count)))
+	navHeight := min(float32(29), max(0, (navAvail-float32(count-1)*2)/float32(count)))
 	compactNav := height < 440 || sidebar < 185
 	iconSize := min(float32(14), max(11, navHeight-10))
 	navTextSize := float32(12.5)
@@ -411,7 +413,7 @@ func (state *model) paintPreferencesDialog(canvas *gfx.Canvas, size gfx.Size) {
 		}
 		prevGroup = category.group
 		bounds := gfx.Rect{X: x + 10, Y: navY, Width: sidebar - 20, Height: navHeight}
-		navY += navHeight + 3
+		navY += navHeight + 2
 		selected := state.preferencesPage == category.page
 		ink, iconInk, weight := palette.text, surface.navIcon, gfx.WeightRegular
 		if selected {
@@ -491,6 +493,10 @@ func (state *model) paintPreferencesDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.HoverHint(page, closeBounds, state.tr("Close (Esc)", "关闭 (Esc)"), preferencesCloseID)
 	if hitButton(canvas, preferencesCloseID, closeBounds, state.tr("Close", "关闭")) {
 		state.closePreferences()
+		state.paintPreferencesResizeHandles(canvas, shell)
+		canvas.PopLayer()
+		canvas.PopLayer()
+		return
 	}
 
 	bottomPad := float32(16)
@@ -522,6 +528,8 @@ func (state *model) paintPreferencesDialog(canvas *gfx.Canvas, size gfx.Size) {
 		state.paintGeneralPreferences(canvas, body, rowHeight)
 	case preferencesSessionPage:
 		state.paintSessionPreferences(canvas, body, rowHeight)
+	case preferencesShortcutsPage:
+		state.paintShortcutsPreferences(canvas, body)
 	case preferencesAboutPage:
 		state.paintUpdatePreferences(canvas, body)
 	}

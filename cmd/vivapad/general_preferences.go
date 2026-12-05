@@ -28,6 +28,7 @@ const (
 	preferencesSymbolsPage
 	preferencesGeneralPage
 	preferencesSessionPage
+	preferencesShortcutsPage
 	preferencesAboutPage
 )
 
@@ -38,6 +39,7 @@ var (
 	preferencesRainbowCSVID   = tree.ID(page, "preferences-rainbow-csv")
 	preferencesGeneralID      = tree.ID(page, "preferences-general")
 	preferencesSessionID      = tree.ID(page, "preferences-session")
+	preferencesShortcutsID    = tree.ID(page, "preferences-shortcuts")
 	preferencesAboutID        = tree.ID(page, "preferences-about-updates")
 	interfaceLanguageScope    = tree.Sub(page, tree.Name("preferences-interface-language"))
 	interfaceSizeScope        = tree.Sub(page, tree.Name("preferences-interface-size"))
@@ -50,6 +52,7 @@ var (
 	adminSaveCacheApplyID     = tree.ID(page, "preferences-admin-save-cache-apply")
 	clearAdminSessionID       = tree.ID(page, "preferences-clear-admin-session")
 	autoCheckUpdatesID        = tree.ID(page, "preferences-auto-check-updates")
+	installCLIPrefID          = tree.ID(page, "preferences-install-cli")
 	openShortcutMapperPrefID  = tree.ID(page, "preferences-open-shortcut-mapper")
 	openConfigFolderID        = tree.ID(page, "preferences-open-config-folder")
 	resetPreferencesID        = tree.ID(page, "preferences-reset")
@@ -202,7 +205,7 @@ var preferenceChinese = map[string]string{
 	"Change History: Both": "修改历史：全部显示", "Change History: Off": "修改历史：关闭",
 	shortcutMapperCommand: "快捷键管理…", styleConfiguratorCommand: "配色与样式配置…",
 	localHistoryCommand: "本地历史记录…", installCLICommand: "安装 vp 命令行工具",
-	snippetsCommand: "代码片段库…",
+	snippetsCommand: "代码片段库…", "Shortcuts": "键盘快捷键",
 
 	// Tools, Macro, Run, Window, Help menus
 	structuredToolsMenu: "JSON / XML 工具", encodingToolsMenu: "编码与时间戳工具",
@@ -795,6 +798,11 @@ func (state *model) escapePreferences() {
 		state.resetPreferencesPending = false
 		return
 	}
+	if state.preferencesPage == preferencesShortcutsPage && state.prefMapper != nil && state.prefMapper.capturing {
+		state.prefMapper.capturing = false
+		state.prefMapper.message = ""
+		return
+	}
 	if state.preferencesSearch != nil && state.preferencesSearch.String() != "" {
 		state.preferencesSearch = text.NewEditor("")
 		state.preferencesScrollY = 0
@@ -836,12 +844,16 @@ func (state *model) paintGeneralPreferences(canvas *gfx.Canvas, body gfx.Rect, h
 		state.interfaceChoices(canvas, card.row(canvas, h1, h1), state.tr("Interface text size", "界面文字大小"), interfaceSizeScope,
 			[]string{state.tr("Small", "小"), state.tr("Medium", "中"), state.tr("Large", "大")}, []string{"small", "medium", "large"}, &state.uiTextSize)
 		state.generalToggle(canvas, tabNumbersID, card.row(canvas, h1*2, h1), state.tr("Show tab numbers", "显示标签序号"), &state.showTabNumbers)
-		if state.paintPreferenceToggleWithSubtitle(canvas, autoCheckUpdatesID, card.row(canvas, h1*3, hSub),
-			state.tr("Check for updates on startup", "启动时检查更新"),
-			state.tr("Check quietly in the background without blocking startup", "启动后在后台静默检查新版本，不影响打开速度"),
-			state.autoCheckUpdates) {
-			state.autoCheckUpdates = !state.autoCheckUpdates
-			state.saveGeneralPreferences()
+		cliRow := card.row(canvas, h1*3, hSub)
+		cliLabel := state.tr("Install vp", "安装 vp")
+		cliBtn := settingsControl(cliRow, state.settingsButtonWidth(canvas, cliLabel), 28)
+		state.settingsRowTitleSubtitle(canvas,
+			state.tr("Terminal CLI companion (vp)", "终端命令行工具 (vp)"),
+			state.tr("Open files, diffs, or piped stdin directly from shell", "在终端用 vp 快速打开文件、对比或读取管道内容"),
+			cliRow, cliBtn)
+		if state.settingsButton(canvas, installCLIPrefID, cliBtn, cliLabel, false) {
+			state.installCLICommandAction()
+			state.preferencesNotice = state.notice
 		}
 		body.Y += h1*3 + hSub + 18
 		headingH2 := state.settingsSectionHeading(canvas, body, state.tr("Shortcuts & Configuration", "快捷入口与配置"))
@@ -901,14 +913,13 @@ func (state *model) paintGeneralPreferences(canvas *gfx.Canvas, body gfx.Rect, h
 		}
 		return
 	}
-	card := state.settingsCard(canvas, body, height*4)
+	card := state.settingsCard(canvas, body, height*3)
 	state.interfaceChoices(canvas, card.row(canvas, 0, height), state.tr("Interface language", "界面语言"), interfaceLanguageScope,
 		[]string{state.tr("Follow System", "跟随系统"), "简体中文", "English"}, []string{"system", "zh-CN", "en"}, &state.language)
 	state.interfaceChoices(canvas, card.row(canvas, height, height), state.tr("Interface text size", "界面文字大小"), interfaceSizeScope,
 		[]string{state.tr("Small", "小"), state.tr("Medium", "中"), state.tr("Large", "大")}, []string{"small", "medium", "large"}, &state.uiTextSize)
 	state.generalToggle(canvas, tabNumbersID, card.row(canvas, height*2, height), state.tr("Show tab numbers", "显示标签序号"), &state.showTabNumbers)
-	state.generalToggle(canvas, autoCheckUpdatesID, card.row(canvas, height*3, height), state.tr("Check for updates on startup", "启动时检查更新"), &state.autoCheckUpdates)
-	body.Y += height*4 + settingsCardGap
+	body.Y += height*3 + settingsCardGap
 	card = state.settingsCard(canvas, body, height*3)
 	if state.settingsAction(canvas, card.row(canvas, 0, height), state.tr("Keyboard shortcuts", "快捷键"), openShortcutMapperPrefID, state.tr("Shortcut Mapper", "快捷键管理")) {
 		state.closePreferences()
@@ -1045,6 +1056,15 @@ func (state *model) generalToggle(canvas *gfx.Canvas, id gfx.ID, row gfx.Rect, l
 		*current = !*current
 		state.saveGeneralPreferences()
 	}
+}
+
+func (state *model) generalToggleRow(canvas *gfx.Canvas, id gfx.ID, row gfx.Rect, label string, current *bool) bool {
+	if state.paintPreferenceToggle(canvas, id, row, label, label, *current) {
+		*current = !*current
+		state.saveGeneralPreferences()
+		return true
+	}
+	return false
 }
 
 func (state *model) saveGeneralPreferences() {
