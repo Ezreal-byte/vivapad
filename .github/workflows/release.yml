@@ -145,6 +145,8 @@ jobs:
           go run ./tools/macfiletypes -app "$bundle"
           plutil -lint "$bundle/Contents/Info.plist"
           [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleDocumentTypes:3:LSItemContentTypes:0' "$bundle/Contents/Info.plist") == public.data ]]
+          [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleAllowMixedLocalizations' "$bundle/Contents/Info.plist") == true ]]
+          test -f "$bundle/Contents/Resources/zh-Hans.lproj/InfoPlist.strings"
           [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$bundle/Contents/Info.plist") == "${RELEASE_TAG#v}" ]]
           codesign --force --deep --sign - "$bundle"
           codesign --verify --deep --strict "$bundle"
