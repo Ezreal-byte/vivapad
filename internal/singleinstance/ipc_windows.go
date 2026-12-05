@@ -1,0 +1,188 @@
+//go:build windows
+
+package singleinstance
+
+import (
+	"bufio"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+func platformEndpointPath(configDir string) string {
+	return filepath.Join(configDir, "vivapad-ipc.lock")
+}
+
+// Server listens for secondary VivaPad CLI launches on loopback TCP authenticated by a private token file.
+type Server struct {
+	endpoint string
+	token    string
+	ln       net.Listener
+	wg       sync.WaitGroup
+	once     sync.Once
+}
+
+func readLockFile(endpoint string) (port string, token string, ok bool) {
+	raw, err := os.ReadFile(endpoint)
+	if err != nil {
+		return "", "", false
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 2 {
+		return "", "", false
+	}
+	p := strings.TrimSpace(lines[0])
+	n, err := strconv.Atoi(p)
+	if err != nil || n <= 0 || n > 65535 {
+		return "", "", false
+	}
+	tok := strings.TrimSpace(lines[1])
+	if len(tok) < 32 {
+		return "", "", false
+	}
+	return p, tok, true
+}
+
+// TrySend attempts to deliver req to a running VivaPad instance described by endpoint.
+func TrySend(endpoint string, req LaunchRequest) (bool, error) {
+	if endpoint == "" {
+		return false, nil
+	}
+	port, token, ok := readLockFile(endpoint)
+	if !ok {
+		return false, nil
+	}
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", port), 300*time.Millisecond)
+	if err != nil {
+		return false, nil
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+
+	payload, err := json.Marshal(req)
+	if err != nil {
+		return false, err
+	}
+	if len(payload)+len(token)+2 > MaxPayloadBytes {
+		return false, fmt.Errorf("singleinstance payload too large (%d bytes)", len(payload))
+	}
+	if _, err := fmt.Fprintf(conn, "%s\n%s\n", token, payload); err != nil {
+		return false, nil
+	}
+	ack, err := bufio.NewReader(conn).ReadString('\n')
+	if err != nil || strings.TrimSpace(ack) != "OK" {
+		return false, nil
+	}
+	return true, nil
+}
+
+// Listen binds an authenticated loopback TCP socket and records it to endpoint.
+func Listen(endpoint string, handle func(LaunchRequest)) (*Server, error) {
+	if endpoint == "" {
+		return nil, errors.New("singleinstance: empty endpoint")
+	}
+	if err := os.MkdirAll(filepath.Dir(endpoint), 0700); err != nil {
+		return nil, err
+	}
+	if port, _, ok := readLockFile(endpoint); ok {
+		probe, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", port), 200*time.Millisecond)
+		if err == nil {
+			_ = probe.Close()
+			return nil, ErrAlreadyRunning
+		}
+		_ = os.Remove(endpoint)
+	}
+
+	var rnd [32]byte
+	if _, err := rand.Read(rnd[:]); err != nil {
+		return nil, err
+	}
+	token := hex.EncodeToString(rnd[:])
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	_, port, splitErr := net.SplitHostPort(ln.Addr().String())
+	if splitErr != nil {
+		_ = ln.Close()
+		return nil, splitErr
+	}
+	tmp := endpoint + ".tmp"
+	if err := os.WriteFile(tmp, []byte(port+"\n"+token+"\n"), 0600); err != nil {
+		_ = ln.Close()
+		return nil, err
+	}
+	if err := os.Rename(tmp, endpoint); err != nil {
+		_ = os.Remove(tmp)
+		_ = ln.Close()
+		return nil, err
+	}
+
+	srv := &Server{endpoint: endpoint, token: token, ln: ln}
+	srv.wg.Add(1)
+	go srv.serve(handle)
+	return srv, nil
+}
+
+func (s *Server) serve(handle func(LaunchRequest)) {
+	defer s.wg.Done()
+	for {
+		conn, err := s.ln.Accept()
+		if err != nil {
+			return
+		}
+		go s.handleConn(conn, handle)
+	}
+}
+
+func (s *Server) handleConn(conn net.Conn, handle func(LaunchRequest)) {
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+	reader := bufio.NewReader(io.LimitReader(conn, MaxPayloadBytes))
+	tokLine, err := reader.ReadString('\n')
+	if err != nil {
+		return
+	}
+	tok := strings.TrimSpace(tokLine)
+	if len(tok) != len(s.token) || subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) != 1 {
+		return
+	}
+	line, err := reader.ReadBytes('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return
+	}
+	var req LaunchRequest
+	if err := json.Unmarshal(line, &req); err != nil {
+		return
+	}
+	_, _ = conn.Write([]byte("OK\n"))
+	if handle != nil {
+		handle(req)
+	}
+}
+
+// Close stops accepting connections and removes the lock file.
+func (s *Server) Close() error {
+	if s == nil {
+		return nil
+	}
+	var closeErr error
+	s.once.Do(func() {
+		closeErr = s.ln.Close()
+		s.wg.Wait()
+		_ = os.Remove(s.endpoint)
+	})
+	return closeErr
+}

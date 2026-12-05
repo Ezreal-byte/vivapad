@@ -12,6 +12,7 @@ import (
 	"vivapad/internal/fileassociation"
 	"vivapad/internal/printing"
 	"vivapad/internal/privilegedsave"
+	"vivapad/internal/singleinstance"
 )
 
 func init() {
@@ -63,6 +64,13 @@ func main() {
 			log.Printf("failed to read piped stdin: %v", stdinErr)
 		}
 	}
+	sessionPath, err := defaultSessionPath()
+	if err != nil {
+		log.Printf("session storage unavailable: %v", err)
+	}
+	if !independent && tryForwardSingleInstance(sessionPath, args, piped, pipedTruncated, plan.readStdin || piped != "") {
+		return
+	}
 	if err := fileassociation.Register(); err != nil {
 		log.Printf("file association registration unavailable: %v", err)
 	}
@@ -70,10 +78,6 @@ func main() {
 		runtime.LockOSThread()
 	}
 	var canvas gfx.Canvas
-	sessionPath, err := defaultSessionPath()
-	if err != nil {
-		log.Printf("session storage unavailable: %v", err)
-	}
 	state := newStartupModelMode(plan.paths(), sessionPath, independent)
 	state.applyLaunchPlan(plan, piped, pipedTruncated)
 	defer privilegedsave.CloseSession()
@@ -102,6 +106,13 @@ func main() {
 		}
 		application.OnOpenFile(state.queueSystemDocument)
 		if !independent {
+			if endpoint := singleInstanceEndpoint(sessionPath); endpoint != "" {
+				if ipcServer, ipcErr := singleinstance.Listen(endpoint, func(req singleinstance.LaunchRequest) {
+					application.Post(func() { state.applyIncomingLaunchRequest(req) })
+				}); ipcErr == nil {
+					defer ipcServer.Close()
+				}
+			}
 			if state.autoUpdate {
 				state.startAutomaticUpdates(5 * time.Second)
 			} else if state.autoCheckUpdates {
@@ -120,11 +131,19 @@ func (state *model) bindWindowModeControls(window *app.Window) {
 	state.requestDecoration = window.SetDecorated
 }
 
-const launchUsage = `Usage: vivapad [--] [file ...]
+const launchUsage = `Usage: vivapad [options] [--] [file[:line[:col]] ...]
+       vivapad --diff <left> <right>
        vivapad -h | --help
 
-Open files in VivaPad. With no files, reopen the previous session if available.
-Use -- before a filename such as --help to open it literally.
+Options:
+  --diff        Open two files side by side in Compare view
+  --json        Pretty-print opened JSON or piped stdin
+  --new-window  Start an independent VivaPad window
+  -             Read piped standard input into a scratch tab
+
+Open files in the active VivaPad window (or start one). With no arguments,
+reopen the previous session if available. Use -- before a filename starting
+with '-' to open it literally.
 `
 
 func parseLaunchArguments(args []string) (paths []string, help bool) {
