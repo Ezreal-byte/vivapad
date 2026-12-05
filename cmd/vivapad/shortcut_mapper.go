@@ -184,6 +184,19 @@ func (state *model) refreshMapperRowsFor(mapper *shortcutMapper) {
 			mapper.rows = append(mapper.rows, command)
 		}
 	}
+	if mapper == state.prefMapper {
+		slices.SortStableFunc(mapper.rows, func(a, b shortcuts.Command) int {
+			aEmpty := state.shortcuts.Binding(a.ID).Empty()
+			bEmpty := state.shortcuts.Binding(b.ID).Empty()
+			if aEmpty != bEmpty {
+				if !aEmpty {
+					return -1
+				}
+				return 1
+			}
+			return 0
+		})
+	}
 }
 
 func (state *model) closeShortcutMapper() {
@@ -560,19 +573,18 @@ func (state *model) paintShortcutsPreferences(canvas *gfx.Canvas, body gfx.Rect)
 	searchRect := gfx.Rect{X: body.X, Y: body.Y, Width: max(80, body.Width-resetAllW-8), Height: searchH}
 	resetAllRect := gfx.Rect{X: searchRect.X + searchRect.Width + 8, Y: body.Y, Width: resetAllW, Height: searchH}
 
-	searchBorder := surface.border
+	searchBorder, searchBorderW := surface.border, float32(1)
 	if canvas.Focused() == prefMapperSearchID {
-		searchBorder = surface.accent
+		searchBorder, searchBorderW = surface.accent, 1.5
 	}
-	canvas.RoundedBorder(searchRect, 8, 1, searchBorder, surface.card)
+	canvas.RoundedBorder(searchRect, 8, searchBorderW, searchBorder, surface.card)
 	canvas.DrawIcon(searchIcon, gfx.Rect{X: searchRect.X + 9, Y: searchRect.Y + 8, Width: 13, Height: 13}, palette.muted)
-	innerSearch := gfx.Rect{X: searchRect.X + 20, Y: searchRect.Y + 1, Width: searchRect.Width - 22, Height: searchRect.Height - 2}
+	textContent := gfx.Rect{X: searchRect.X + 27, Y: searchRect.Y, Width: max(0, searchRect.Width-35), Height: searchRect.Height}
 	inputTheme := state.uiTheme()
-	inputTheme.Metrics.ControlHeight, inputTheme.Metrics.FontSizeM, inputTheme.Metrics.RadiusControl = innerSearch.Height, state.interfaceSize(11), 6
-	inputTheme.Border, inputTheme.Ring = gfx.Color{}, gfx.Color{}
+	inputTheme.Metrics.ControlHeight, inputTheme.Metrics.FontSizeM, inputTheme.Metrics.RadiusControl = searchRect.Height, state.interfaceSize(11), 8
 	inputTheme.Background, inputTheme.Foreground = surface.card, palette.text
 	inputTheme.MutedForeground = palette.muted
-	components.PaintInput(canvas, inputTheme, innerSearch, components.InputSnapshot{
+	components.PaintInputContent(canvas, inputTheme, searchRect, textContent, components.InputSnapshot{
 		ID:              prefMapperSearchID,
 		Label:           state.tr("Search shortcuts", "搜索快捷键"),
 		Placeholder:     state.tr("Filter command or keys", "搜索命令、未绑定或按键组合"),
@@ -604,6 +616,9 @@ func (state *model) paintShortcutsPreferences(canvas *gfx.Canvas, body gfx.Rect)
 	canvas.Unclip()
 
 	shortColW := min(float32(210), max(124, listRect.Width*0.36))
+	if compact {
+		shortColW = min(float32(132), max(98, listRect.Width*0.28))
+	}
 	nameColW := max(60, listRect.Width-shortColW-46)
 	state.settingsLabel(canvas, state.tr("Command", "命令"), gfx.Rect{X: listRect.X + 14, Y: listRect.Y + 1, Width: nameColW, Height: headH}, palette.muted, 11, gfx.WeightSemibold)
 	state.settingsLabel(canvas, state.tr("Shortcut", "快捷键"), gfx.Rect{X: listRect.X + 14 + nameColW, Y: listRect.Y + 1, Width: shortColW, Height: headH}, palette.muted, 11, gfx.WeightSemibold)
@@ -631,10 +646,18 @@ func (state *model) paintShortcutsPreferences(canvas *gfx.Canvas, body gfx.Rect)
 		}
 
 		displayName := state.mapperCommandDisplay(command)
-		nameRect := gfx.Rect{X: bounds.X + 10, Y: bounds.Y, Width: max(20, nameColW-14), Height: bounds.Height}
+		maxNameW := max(20, nameColW-14)
+		nameRect := gfx.Rect{X: bounds.X + 10, Y: bounds.Y, Width: maxNameW, Height: bounds.Height}
+		nameSize := state.interfaceSize(12)
+		if compact {
+			nameSize = state.interfaceSize(10.5)
+		}
+		for nameSize > 8.5 && canvas.TextWidthWeight(displayName, nameSize, gfx.WeightRegular) > maxNameW {
+			nameSize -= 0.5
+		}
 		canvas.Clip(nameRect)
-		canvas.Label(displayName, gfx.Rect{X: nameRect.X, Y: nameRect.Y, Width: 900, Height: nameRect.Height}, gfx.TextStyle{
-			Color: palette.text, Size: state.interfaceSize(12), Weight: gfx.WeightRegular,
+		canvas.Label(displayName, nameRect, gfx.TextStyle{
+			Color: palette.text, Size: nameSize, Weight: gfx.WeightRegular,
 		})
 		canvas.Unclip()
 

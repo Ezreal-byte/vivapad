@@ -320,23 +320,22 @@ func (state *model) paintPreferencesDialog(canvas *gfx.Canvas, size gfx.Size) {
 	if showSearch {
 		state.ensurePreferencesSearch()
 		searchRect := gfx.Rect{X: x + 12, Y: y + 54, Width: sidebar - 24, Height: 30}
-		searchBorder := surface.border
+		searchBorder, searchBorderW := surface.border, float32(1)
 		if canvas.Focused() == preferencesSearchID {
-			searchBorder = surface.accent
+			searchBorder, searchBorderW = surface.accent, 1.5
 		}
-		canvas.RoundedBorder(searchRect, 8, 1, searchBorder, surface.card)
+		canvas.RoundedBorder(searchRect, 8, searchBorderW, searchBorder, surface.card)
 		canvas.DrawIcon(searchIcon, gfx.Rect{X: searchRect.X + 9, Y: searchRect.Y + 8, Width: 13, Height: 13}, palette.muted)
-		innerSearch := gfx.Rect{X: searchRect.X + 20, Y: searchRect.Y + 1, Width: searchRect.Width - 22, Height: searchRect.Height - 2}
+		textContent := gfx.Rect{X: searchRect.X + 27, Y: searchRect.Y, Width: max(0, searchRect.Width-35), Height: searchRect.Height}
 		inputTheme := state.uiTheme()
-		inputTheme.Metrics.ControlHeight, inputTheme.Metrics.FontSizeM, inputTheme.Metrics.RadiusControl = innerSearch.Height, state.interfaceSize(11), 6
-		inputTheme.Border, inputTheme.Ring = gfx.Color{}, gfx.Color{}
+		inputTheme.Metrics.ControlHeight, inputTheme.Metrics.FontSizeM, inputTheme.Metrics.RadiusControl = searchRect.Height, state.interfaceSize(11), 8
 		inputTheme.Background, inputTheme.Foreground = surface.card, palette.text
 		inputTheme.MutedForeground = palette.muted
-		components.PaintInput(canvas, inputTheme, innerSearch, components.InputSnapshot{
+		components.PaintInputContent(canvas, inputTheme, searchRect, textContent, components.InputSnapshot{
 			ID:              preferencesSearchID,
 			Label:           state.tr("Search settings", "搜索设置"),
 			Placeholder:     state.tr("Search settings", "搜索设置"),
-			Value:           canvas.FitLine(state.preferencesSearch.String(), state.interfaceSize(11), gfx.WeightRegular, innerSearch.Width-18),
+			Value:           canvas.FitLine(state.preferencesSearch.String(), state.interfaceSize(11), gfx.WeightRegular, max(0, textContent.Width-4)),
 			PlatformEditing: canvas.Focused() == preferencesSearchID,
 		})
 		query = state.preferencesSearch.String()
