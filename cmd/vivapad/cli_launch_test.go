@@ -14,18 +14,20 @@ func TestParseLaunchPlanFlagsAndLineTargets(t *testing.T) {
 		t.Fatal(err)
 	}
 	colonFile := filepath.Join(dir, "file:with:colon")
-	if err := os.WriteFile(colonFile, []byte("literal"), 0600); err != nil {
-		t.Fatal(err)
-	}
 
 	plan := parseLaunchPlan([]string{"--json", realFile + ":3:12"}, fileExistsOnDisk)
 	if !plan.formatJSON || len(plan.targets) != 1 || plan.targets[0].path != realFile || plan.targets[0].line != 3 || plan.targets[0].col != 12 {
 		t.Fatalf("unexpected plan for file:line:col: %+v", plan)
 	}
 
-	litPlan := parseLaunchPlan([]string{colonFile}, fileExistsOnDisk)
+	litPlan := parseLaunchPlan([]string{colonFile}, func(p string) bool { return p == colonFile })
 	if len(litPlan.targets) != 1 || litPlan.targets[0].path != colonFile || litPlan.targets[0].line != 0 {
 		t.Fatalf("literal file with colon was wrongly split: %+v", litPlan)
+	}
+
+	winPlan := parseLaunchPlan([]string{`C:\work\main.go:12:4`}, func(string) bool { return false })
+	if len(winPlan.targets) != 1 || winPlan.targets[0].path != `C:\work\main.go` || winPlan.targets[0].line != 12 || winPlan.targets[0].col != 4 {
+		t.Fatalf("Windows drive path target was wrongly parsed: %+v", winPlan)
 	}
 
 	diffPlan := parseLaunchPlan([]string{"--diff", "a.txt", "b.txt"}, func(string) bool { return true })
