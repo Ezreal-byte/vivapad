@@ -629,5 +629,8 @@ func (state *model) languageLabel(doc *document.Document) string {
 	if spec, ok := syntax.LanguageByMode(mode); ok {
 		return spec.Label
 	}
+	if modern, ok := syntax.ModernModeDisplayLabel(mode); ok {
+		return modern
+	}
 	return "Normal text file"
 }

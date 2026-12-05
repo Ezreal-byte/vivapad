@@ -156,7 +156,6 @@ func (state *model) tabHitIndex(doc *document.Document) int {
 
 func (state *model) paintSplitTabs(canvas *gfx.Canvas, width, origin float32) {
 	palette := state.palette()
-	position := state.splitPosition(width)
 	y := state.menuBarHeight() + toolbarHeight
 	if state.fullscreen {
 		y = 0
@@ -167,6 +166,15 @@ func (state *model) paintSplitTabs(canvas *gfx.Canvas, width, origin float32) {
 		canvas.Fill(gfx.Rect{X: 0, Y: y + tabHeight - 1, Width: origin, Height: 1}, palette.chromeLine)
 		canvas.Fill(gfx.Rect{X: origin - 1, Y: y, Width: 1, Height: tabHeight}, palette.border)
 	}
+	if state.splitHorizontal {
+		fullW := width
+		if state.fullscreen {
+			fullW -= 30
+		}
+		state.paintPaneTabs(canvas, 0, gfx.Rect{X: origin, Y: y, Width: max(60, fullW), Height: tabHeight})
+		return
+	}
+	position := state.splitPosition(width)
 	state.paintPaneTabs(canvas, 0, gfx.Rect{X: origin, Y: y, Width: position, Height: tabHeight})
 	divider := gfx.Rect{X: origin + position, Y: y, Width: 8, Height: tabHeight}
 	canvas.Fill(divider, palette.tabs)

@@ -8,11 +8,18 @@ import (
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
 	"vivapad/internal/document"
 	"vivapad/internal/syntax"
 )
 
-var filesHeaderCloseID = tree.ID(page, "files-header-close")
+var (
+	filesHeaderCloseID    = tree.ID(page, "files-header-close")
+	findNewlineBtnID      = tree.ID(page, "find-insert-newline")
+	replaceNewlineBtnID   = tree.ID(page, "replace-insert-newline")
+	replaceFileCheckScope = tree.Sub(page, tree.Name("replace-file-checks"))
+	bottomDockTabScope    = tree.Sub(page, tree.Name("bottom-dock-tabs"))
+)
 
 func (state *model) paintModernCheckbox(canvas *gfx.Canvas, palette *themePalette, box gfx.Rect, checked bool) {
 	if checked {
@@ -36,26 +43,51 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 	card := gfx.Rect{X: 8, Y: y + 4, Width: max(40, width-16), Height: max(32, panelH-8)}
 	canvas.Elevate(card, 9, gfx.ShadowXS)
 	canvas.RoundedBorder(card, 9, 1, surface.border, surface.card)
-	fieldWidth := min(330, max(150, width-404))
+	showNLBtn := width >= 780
+	extraBtnsW := float32(0)
+	if showNLBtn {
+		extraBtnsW = 24
+	}
+	fieldWidth := min(330, max(150, width-404-extraBtnsW))
 	fieldTheme := state.uiTheme()
 	fieldTheme.Metrics.ControlHeight, fieldTheme.Metrics.FontSizeM, fieldTheme.Metrics.RadiusControl = 26, 12, 6
 	fieldTheme.Border, fieldTheme.Ring = surface.btnBorder, palette.accent
 	fieldTheme.Background, fieldTheme.Foreground = palette.inputBackground, palette.text
-	paintField := func(id, histID gfx.ID, histKind searchPopoverKind, editorValue string, row float32, label, histHint string) {
+	paintField := func(id, histID, nlID gfx.ID, histKind searchPopoverKind, editor *text.Editor, row float32, label, histHint string) {
 		label = state.preferenceText(label)
 		state.interfaceLabel(canvas, label, gfx.Rect{X: 14, Y: y + row, Width: 56, Height: 26}, palette.text, 12)
 		components.PaintInput(canvas, fieldTheme, gfx.Rect{X: 70, Y: y + row, Width: fieldWidth, Height: 25}, components.InputSnapshot{
-			ID: id, Label: label, Value: editorValue, PlatformEditing: canvas.Focused() == id,
+			ID: id, Label: label, Value: editor.String(), PlatformEditing: canvas.Focused() == id,
 		})
-		state.paintSearchHistoryButton(canvas, histID, histKind, gfx.Rect{X: 72 + fieldWidth, Y: y + row, Width: 22, Height: 25}, histHint)
+		hx := 72 + fieldWidth
+		if showNLBtn {
+			nlRect := gfx.Rect{X: hx, Y: y + row, Width: 22, Height: 25}
+			bg := surface.btnBg
+			if canvas.Hovered() == nlID {
+				bg = surface.btnHoverBg
+			}
+			canvas.RoundedBorder(nlRect, 5, 1, surface.btnBorder, bg)
+			canvas.LabelCenter("↵", nlRect, gfx.TextStyle{Size: 11, Color: palette.muted})
+			nlHint := state.tr("Insert newline (multi-line search)", "插入换行符（多行查找替换）")
+			canvas.HitWithOptions(nlID, nlRect, nlHint, gfx.HitOptions{Role: gfx.RoleButton, Hint: nlHint, SkipFocus: true})
+			if canvas.Clicked(nlID) {
+				editor.Insert("\n")
+				if id == queryID && state.searchOpen {
+					state.livePreviewFindMatch()
+				}
+				canvas.RequestFocus(id)
+			}
+			hx += 24
+		}
+		state.paintSearchHistoryButton(canvas, histID, histKind, gfx.Rect{X: hx, Y: y + row, Width: 22, Height: 25}, histHint)
 	}
-	paintField(queryID, findHistoryBtnID, searchPopoverFindHistory, state.query.String(), 7, "Find:", state.tr("Find History", "查找历史"))
-	paintField(replacementID, replaceHistoryBtnID, searchPopoverReplaceHistory, state.replacement.String(), 35, "Replace:", state.tr("Replace History", "替换历史"))
+	paintField(queryID, findHistoryBtnID, findNewlineBtnID, searchPopoverFindHistory, state.query, 7, "Find:", state.tr("Find History", "查找历史"))
+	paintField(replacementID, replaceHistoryBtnID, replaceNewlineBtnID, searchPopoverReplaceHistory, state.replacement, 35, "Replace:", state.tr("Replace History", "替换历史"))
 	if state.searchFocusPending {
 		canvas.RequestFocus(queryID)
 		state.searchFocusPending = false
 	}
-	x := 100 + fieldWidth
+	x := 100 + fieldWidth + extraBtnsW
 	searchAction := func(id gfx.ID, label string, top float32, buttonWidth float32, primary bool) bool {
 		label = state.preferenceText(label)
 		bounds := gfx.Rect{X: x, Y: y + top, Width: buttonWidth, Height: 25}
@@ -101,7 +133,7 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 			canvas.LabelCenter(canvas.FitLine(countText, 11, gfx.WeightRegular, badgeWidth-8), badgeBounds, gfx.TextStyle{Size: 11, Color: countColor})
 		}
 	}
-	x = 100 + fieldWidth
+	x = 100 + fieldWidth + extraBtnsW
 	if searchAction(replaceID, "Replace", 35, 70, false) {
 		state.recordFindHistory(state.query.String())
 		state.recordReplaceHistory(state.replacement.String())
@@ -215,18 +247,26 @@ func (state *model) paintFilesDialog(canvas *gfx.Canvas, size gfx.Size) {
 	surface := state.settingsColors()
 	canvas.SetEscapeTarget(filesCancelID)
 	canvas.PushLayer(5)
-	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(0, 0, 0, 0.25))
+	// Backdrop-free non-blocking sheet: keep live code editor fully visible without darkening!
 	canvas.HitWithOptions(filesBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, state.preferenceText("Find in Files dialog"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 	canvas.PushLayer(6)
 	width, height, shift := min(560, size.Width-32), float32(346), float32(0)
+	if size.Width >= 920 {
+		width = min(640, size.Width-32)
+	}
 	title := "Find in Files"
 	if state.filesReplaceMode {
 		height, shift, title = 384, 38, "Replace in Files"
 	}
-	x, y := (size.Width-width)/2, (size.Height-height)/2
+	topChrome := state.menuBarHeight() + toolbarHeight + tabHeight + 10
+	x := max(16, size.Width-width-20)
+	y := min(max(16, topChrome), max(16, size.Height-height-36))
+	if size.Width < 760 {
+		x, y = (size.Width-width)/2, (size.Height-height)/2
+	}
 	shell := gfx.Rect{X: x, Y: y, Width: width, Height: height}
 	canvas.Elevate(shell, 12, gfx.ShadowLG)
-	canvas.RoundedBorder(shell, 12, 1, surface.border, surface.canvas)
+	canvas.RoundedBorder(shell, 12, 1, surface.accentBorder, surface.canvas)
 	state.settingsLabel(canvas, state.preferenceText(title), gfx.Rect{X: x + 18, Y: y + 12, Width: width - 68, Height: 26}, palette.text, 15, gfx.WeightSemibold)
 	if state.paintDialogHeaderClose(canvas, filesHeaderCloseID, gfx.Rect{X: x + width - 42, Y: y + 12, Width: 26, Height: 26}, state.tr("Close", "关闭")) {
 		state.cancelFilesDialog()
@@ -347,47 +387,75 @@ func (state *model) paintReplaceConfirm(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(0, 0, 0, 0.25))
 	canvas.HitWithOptions(replaceBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, state.preferenceText("Replace in Files preview"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 	canvas.PushLayer(8)
-	width, height := min(560, size.Width-32), min(320, size.Height-32)
+	shownRows := min(6, len(plan.Changes))
+	extraNoteH := float32(0)
+	if len(plan.Changes) > 6 {
+		extraNoteH = 22
+	}
+	idealH := 138 + float32(shownRows)*26 + extraNoteH
+	width, height := min(540, size.Width-32), min(max(204, idealH), min(340, size.Height-32))
 	x, y := (size.Width-width)/2, (size.Height-height)/2
 	state.paintDialogSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: height})
-	title := fmt.Sprintf("Replace %d matches in %d files?", plan.Replacements, len(plan.Changes))
+	selectedFiles, selectedMatches := 0, 0
+	for _, ch := range plan.Changes {
+		if state.replaceExcluded == nil || !state.replaceExcluded[ch.Path] {
+			selectedFiles++
+			selectedMatches += ch.Count
+		}
+	}
+	title := fmt.Sprintf("Replace %d matches in %d/%d files?", selectedMatches, selectedFiles, len(plan.Changes))
 	if state.chineseUI {
-		title = fmt.Sprintf("替换 %d 个文件中的 %d 处匹配？", len(plan.Changes), plan.Replacements)
+		title = fmt.Sprintf("替换已选 %d/%d 个文件中的 %d 处匹配？", selectedFiles, len(plan.Changes), selectedMatches)
 	}
 	smallLabel(canvas, title, gfx.Rect{X: x + 20, Y: y + 14, Width: width - 40, Height: 30}, palette.text, 15)
-	warning := fmt.Sprintf(state.tr("%d files skipped. Files are saved one by one; batch undo is unavailable.", "跳过 %d 个文件。文件逐个保存，无法整批撤销。"), plan.FilesSkipped)
+	warning := fmt.Sprintf(state.tr("%d files skipped. Uncheck any file below to exclude it before replacing.", "跳过 %d 个文件。可取消勾选下方任意文件以排除替换。"), plan.FilesSkipped)
 	warning = canvas.FitLine(warning, 11, gfx.WeightRegular, width-40)
-	smallLabel(canvas, warning, gfx.Rect{X: x + 20, Y: y + 47, Width: width - 40, Height: 24}, palette.muted, 11)
+	smallLabel(canvas, warning, gfx.Rect{X: x + 20, Y: y + 46, Width: width - 40, Height: 22}, palette.muted, 11)
 	for index, change := range plan.Changes {
 		if index >= 6 {
 			break
 		}
-		row := gfx.Rect{X: x + 20, Y: y + 78 + float32(index)*25, Width: width - 40, Height: 24}
+		checked := state.replaceExcluded == nil || !state.replaceExcluded[change.Path]
+		row := gfx.Rect{X: x + 20, Y: y + 76 + float32(index)*26, Width: width - 40, Height: 24}
+		cbID := replaceFileCheckScope.At(index)
+		box := gfx.Rect{X: row.X, Y: row.Y + 5, Width: 14, Height: 14}
+		state.paintModernCheckbox(canvas, palette, box, checked)
 		label := fmt.Sprintf(state.tr("%s  (%d replacements)", "%s（替换 %d 处）"), filepath.Base(change.Path), change.Count)
-		label = canvas.FitLine(label, 12, gfx.WeightRegular, row.Width)
-		smallLabel(canvas, label, row, palette.text, 12)
+		label = canvas.FitLine(label, 12, gfx.WeightRegular, row.Width-22)
+		rowInk := palette.text
+		if !checked {
+			rowInk = palette.muted
+		}
+		smallLabel(canvas, label, gfx.Rect{X: row.X + 22, Y: row.Y, Width: row.Width - 22, Height: row.Height}, rowInk, 12)
+		if !state.filesApplying {
+			canvas.HitWithOptions(cbID, row, label, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: checked, SkipFocus: true})
+			if canvas.Clicked(cbID) {
+				if state.replaceExcluded == nil {
+					state.replaceExcluded = make(map[string]bool)
+				}
+				state.replaceExcluded[change.Path] = checked
+			}
+		}
 	}
 	if len(plan.Changes) > 6 {
-		smallLabel(canvas, fmt.Sprintf(state.tr("and %d more files", "另有 %d 个文件"), len(plan.Changes)-6), gfx.Rect{X: x + 20, Y: y + 228, Width: width - 40, Height: 22}, palette.muted, 11)
+		smallLabel(canvas, fmt.Sprintf(state.tr("and %d more files", "另有 %d 个文件"), len(plan.Changes)-6), gfx.Rect{X: x + 20, Y: y + 76 + float32(shownRows)*26, Width: width - 40, Height: 22}, palette.muted, 11)
 	}
 	if state.filesApplying {
 		smallLabel(canvas, state.preferenceText("Applying changes..."), gfx.Rect{X: x + 20, Y: y + height - 43, Width: 190, Height: 28}, palette.muted, 12)
 	} else if state.notice == "Save or close modified tabs before replacing files" ||
 		state.notice == "Close tabs opened with another encoding before replacing files" {
 		message := canvas.FitLine(state.statusMessage(state.notice), 11, gfx.WeightRegular, width-40)
-		smallLabel(canvas, message, gfx.Rect{X: x + 20, Y: y + height - 70, Width: width - 40, Height: 24}, palette.danger, 11)
-	}
-	button := func(id gfx.ID, label string, bounds gfx.Rect) bool {
-		label = state.preferenceText(label)
-		canvas.Border(bounds, 1, palette.border, palette.toolbar)
-		canvas.LabelCenter(canvas.FitLine(label, 12, gfx.WeightRegular, bounds.Width-8), bounds, gfx.TextStyle{Size: 12, Color: palette.text})
-		return hitButton(canvas, id, bounds, label)
+		smallLabel(canvas, message, gfx.Rect{X: x + 20, Y: y + height - 68, Width: width - 40, Height: 22}, palette.danger, 11)
 	}
 	if !state.filesApplying {
-		if button(replaceConfirmID, "Replace Files", gfx.Rect{X: x + width - 215, Y: y + height - 43, Width: 105, Height: 29}) {
+		confirmLabel := state.preferenceText("Replace Files")
+		cancelLabel := state.preferenceText("Cancel")
+		confirmBounds := gfx.Rect{X: x + width - 216, Y: y + height - 44, Width: 108, Height: 30}
+		cancelBounds := gfx.Rect{X: x + width - 98, Y: y + height - 44, Width: 80, Height: 30}
+		if state.settingsButton(canvas, replaceConfirmID, confirmBounds, confirmLabel, selectedFiles > 0) && selectedFiles > 0 {
 			state.startReplaceApply()
 		}
-		if button(replaceCancelID, "Cancel", gfx.Rect{X: x + width - 98, Y: y + height - 43, Width: 80, Height: 29}) {
+		if state.settingsButton(canvas, replaceCancelID, cancelBounds, cancelLabel, false) {
 			state.cancelReplacePreview()
 		}
 	}

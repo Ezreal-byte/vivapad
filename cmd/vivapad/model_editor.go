@@ -26,6 +26,9 @@ func (state *model) languageFor(doc *document.Document) string {
 			return definition.Mode()
 		}
 	}
+	if inferred := syntax.InferModeFromFilename(doc.Name); inferred != "" {
+		return inferred
+	}
 	if extension != "" {
 		return extension
 	}
@@ -112,11 +115,11 @@ func codeOptions(language string) (text.CodeOptions, bool) {
 		return options, true
 	}
 	switch strings.ToLower(language) {
-	case ".go", ".c", ".cpp", ".h", ".js", ".ts", ".java", ".rs":
+	case ".go", ".c", ".cpp", ".h", ".js", ".jsx", ".ts", ".tsx", ".java", ".kt", ".kts", ".rs", ".swift", ".scala", ".dart", ".proto", ".scss", ".less":
 		options.IndentAfter, options.LineComment = "{[(", "//"
-	case ".py", ".sh", ".yaml", ".yml", ".toml":
+	case ".py", ".sh", ".yaml", ".yml", ".toml", ".dockerfile", ".tf", ".hcl", ".graphql", ".nginx":
 		options.IndentAfter, options.LineComment = ":", "#"
-	case ".json":
+	case ".json", ".vue":
 		options.IndentAfter = "{[("
 	default:
 		return text.CodeOptions{}, false

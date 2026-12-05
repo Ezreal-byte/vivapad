@@ -1,6 +1,7 @@
 package compressedlog
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"compress/gzip"
 	"errors"
@@ -33,8 +34,8 @@ func TestOpenToTempGzipAndCleanup(t *testing.T) {
 	if !IsCompressedLogPath(gzPath) {
 		t.Fatal("expected .log.gz to be recognized")
 	}
-	if IsCompressedLogPath(filepath.Join(dir, "bundle.tar.gz")) {
-		t.Fatal("expected .tar.gz to be excluded")
+	if !IsCompressedLogPath(filepath.Join(dir, "bundle.tar.gz")) || !IsCompressedLogPath(filepath.Join(dir, "bundle.tgz")) {
+		t.Fatal("expected .tar.gz and .tgz to be recognized")
 	}
 
 	ext, err := OpenToTemp(gzPath, MaxDecompressedBytes)
@@ -44,7 +45,6 @@ func TestOpenToTempGzipAndCleanup(t *testing.T) {
 	if ext.DisplayName != "payment-service.log.gz" || ext.InnerName != "payment-service.log" {
 		t.Fatalf("unexpected names: %+v", ext)
 	}
-	// Source directory must remain untouched (only the original .gz exists).
 	entries, err := os.ReadDir(dir)
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("source dir polluted: %v, err=%v", entries, err)
@@ -62,7 +62,7 @@ func TestOpenToTempGzipAndCleanup(t *testing.T) {
 	}
 }
 
-func TestOpenToTempZipPicksLogAndEnforcesBombCap(t *testing.T) {
+func TestOpenToTempZipAndTarGzMultiEntry(t *testing.T) {
 	dir := t.TempDir()
 	zipPath := filepath.Join(dir, "diag-bundle.zip")
 
@@ -85,12 +85,51 @@ func TestOpenToTempZipPicksLogAndEnforcesBombCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ext.Cleanup()
-	if ext.InnerName != "gateway.jsonl" || !strings.Contains(ext.DisplayName, "gateway.jsonl") {
-		t.Fatalf("expected gateway.jsonl selected, got %+v", ext)
+	if ext.InnerName != "gateway.jsonl" || !strings.Contains(ext.DisplayName, "gateway.jsonl") || len(ext.Entries) != 2 {
+		t.Fatalf("expected gateway.jsonl selected with 2 entries, got %+v", ext)
 	}
 
-	// Verify bomb cap enforcement.
+	extReadme, err := OpenEntryToTemp(zipPath, "readme.txt", 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer extReadme.Cleanup()
+	if extReadme.InnerName != "readme.txt" {
+		t.Fatalf("expected readme.txt, got %+v", extReadme)
+	}
+
 	if _, err := OpenToTemp(zipPath, 10); !errors.Is(err, ErrArchiveTooLarge) {
 		t.Fatalf("expected ErrArchiveTooLarge, got %v", err)
+	}
+
+	// Verify .tar.gz bundle extraction & entry selection.
+	tgzPath := filepath.Join(dir, "k8s-logs.tar.gz")
+	tf, err := os.Create(tgzPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw := gzip.NewWriter(tf)
+	tw := tar.NewWriter(gw)
+	writeTarEntry := func(name, body string) {
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeTarEntry("meta/config.yaml", "replicas: 3\n")
+	writeTarEntry("pods/api-server.log", "2026-12-05 23:00:00 ERROR panic recovered\n")
+	_ = tw.Close()
+	_ = gw.Close()
+	_ = tf.Close()
+
+	tgzExt, err := OpenToTemp(tgzPath, 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tgzExt.Cleanup()
+	if tgzExt.InnerName != "api-server.log" || len(tgzExt.Entries) != 2 {
+		t.Fatalf("unexpected tar.gz result: %+v", tgzExt)
 	}
 }

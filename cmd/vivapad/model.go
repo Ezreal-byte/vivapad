@@ -406,6 +406,9 @@ type model struct {
 	tabDragDoc                    *document.Document
 	tabDragPane                   int
 	tabDragStartX, tabDragX       float32
+	tabDragStartY, tabDragY       float32
+	tabDropSplitZone              int
+	tabCloseLockedWidth           float32
 	tabDragging                   bool
 	tabDragTarget                 int
 	leftDockCustomWidth           float32
@@ -486,6 +489,7 @@ type model struct {
 	paneTabAnchor                 [2]*document.Document
 	paneTabScratch                [2][]*document.Document
 	splitEnabled                  bool
+	splitHorizontal               bool
 	focusViewRequested            bool
 	focusViewArmed                bool
 	activePane                    int
@@ -498,6 +502,12 @@ type model struct {
 	splitRatio                    float32
 	splitDragging                 bool
 	splitWidth                    float32
+	splitHeight                   float32
+	activeBottomDock              string
+	pipelineUI                    *pipelineUIState
+	replaceExcluded               map[string]bool
+	liveSearchDoc                 *document.Document
+	liveSearchMark                text.Span
 	detectedLangs                 map[*document.Document]detectedLangEntry
 	gbkProbeCache                 map[*document.Document]gbkProbeEntry
 	editorConfigs                 map[*document.Document]editorconfig.Properties
@@ -507,8 +517,11 @@ type model struct {
 	markdownPreviewOpen           bool
 	markdownSync                  markdownPreviewSyncState
 	saveHTMLPicker                func(app.SaveFileOptions) (string, error)
+	saveLargeFilePicker           func(app.SaveFileOptions) (string, error)
 	languages                     map[*document.Document]string
+	languageFilter                *text.Editor
 	syntax                        syntax.Highlighter
+	multilineHighlighters         map[*document.Document]*syntax.MultilineHighlighter
 	goHighlighters                map[*document.Document]*syntax.GoHighlighter
 	json5Highlighters             map[*document.Document]*syntax.JSON5Highlighter
 	innoHighlighters              map[*document.Document]*syntax.InnoHighlighter

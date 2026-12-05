@@ -78,10 +78,8 @@ func (state *model) paintSmartOverlays(canvas *gfx.Canvas, bounds gfx.Rect, pane
 	if spec, ok := state.detectSmartPill(doc, value); ok {
 		state.paintContextualPill(canvas, bounds, doc, spec)
 	}
-	if doc.LargeFile() == nil && !doc.Lightweight() && doc.Editor != nil {
-		if spec, ok := state.detectSelectionDecode(doc, value); ok {
-			state.paintDecodePopover(canvas, bounds, doc, spec)
-		}
+	if spec, ok := state.detectSelectionDecode(doc, value); ok {
+		state.paintDecodePopover(canvas, bounds, doc, spec)
 	}
 }
 
@@ -89,6 +87,15 @@ func (state *model) detectSmartPill(doc *document.Document, value string) (smart
 	dismissed := ""
 	if state.dismissedSmartPill != nil {
 		dismissed = state.dismissedSmartPill[doc]
+	}
+	// 0. Multi-entry compressed archive (.zip / .tar.gz) quick entry switcher.
+	if meta := state.compressedArchives[doc]; meta != nil && len(meta.entries) > 1 && dismissed != "archive-entries" {
+		return smartPillSpec{
+			kind:  "archive-entries",
+			badge: fmt.Sprintf(state.tr("Archive (%d files)", "归档含 %d 个文件"), len(meta.entries)),
+			act1:  state.tr("Switch Entry", "切换条目"),
+			cmd1:  func(s *model, d *document.Document) { s.cycleCompressedArchiveEntry(d) },
+		}, true
 	}
 	// 1. Possible GBK encoding on clean disk file containing UTF-8 replacement rune.
 	if !doc.Dirty() && doc.Path != "" && !doc.Lightweight() && doc.LargeFile() == nil &&
@@ -116,6 +123,33 @@ func (state *model) detectSmartPill(doc *document.Document, value string) (smart
 					act2:  state.tr("To YAML", "转 YAML"),
 					cmd2:  func(s *model, _ *document.Document) { s.command("JSON to YAML") },
 				}, true
+			}
+		}
+	}
+	isJSONL := looksLikeJSONLines(value)
+	// 2a-extra. Escaped or Dirty JSON auto-rescue pill (skip valid multi-line JSONL streams).
+	if !isJSONL && !doc.Lightweight() && doc.LargeFile() == nil && len(value) >= 12 && len(value) <= 256<<10 {
+		trimmed := strings.TrimSpace(value)
+		if !json.Valid([]byte(trimmed)) {
+			if (strings.Contains(trimmed, `{\"`) || strings.Contains(trimmed, `\"`)) && dismissed != "escaped-json" {
+				if _, err := texttools.UnescapeAndFormatJSON(trimmed, "  "); err == nil {
+					return smartPillSpec{
+						kind:  "escaped-json",
+						badge: state.tr("Escaped JSON", "检测到转义 JSON"),
+						act1:  state.tr("Unescape & Format", "去转义并格式化"),
+						cmd1:  func(s *model, _ *document.Document) { s.command(unescapeJSONCommand) },
+					}, true
+				}
+			}
+			if (lang == ".json" || lang == ".json5" || strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[")) && dismissed != "dirty-json" {
+				if _, err := texttools.RepairAndFormatJSON(trimmed, "  "); err == nil {
+					return smartPillSpec{
+						kind:  "dirty-json",
+						badge: state.tr("Non-standard JSON", "非标 JSON / 字典"),
+						act1:  state.tr("Repair & Format", "容错修复美化"),
+						cmd1:  func(s *model, _ *document.Document) { s.command(repairDirtyJSONCommand) },
+					}, true
+				}
 			}
 		}
 	}
@@ -154,15 +188,15 @@ func (state *model) detectSmartPill(doc *document.Document, value string) (smart
 		}
 	}
 	// 2d. JSON Lines (multi-line JSON objects).
-	if !state.isLogDocument(doc) && !state.logFilterVisible() && !doc.Lightweight() && doc.LargeFile() == nil && looksLikeJSONLines(value) {
+	if !state.isLogDocument(doc) && !state.logFilterVisible() && !state.pipelineVisible() && !doc.Lightweight() && doc.LargeFile() == nil && isJSONL {
 		if dismissed != "jsonl" {
 			return smartPillSpec{
 				kind:  "jsonl",
 				badge: state.tr("JSON Lines", "检测到 JSON Lines"),
 				act1:  state.tr("Filter Lines", "日志工作台"),
 				cmd1:  func(s *model, _ *document.Document) { s.command(filterLinesCommand) },
-				act2:  state.tr("Line Stats", "频次统计"),
-				cmd2:  func(s *model, _ *document.Document) { s.command("Line Frequency Stats") },
+				act2:  state.tr("Pipeline", "流式管道"),
+				cmd2:  func(s *model, _ *document.Document) { s.command(textPipelineCommand) },
 			}, true
 		}
 	}
@@ -331,20 +365,44 @@ func (state *model) paintContextualPill(canvas *gfx.Canvas, bounds gfx.Rect, doc
 }
 
 func (state *model) detectSelectionDecode(doc *document.Document, value string) (selectionDecodeSpec, bool) {
-	if doc == nil || doc.Editor == nil || doc.Editor.SelectionCount() != 1 {
+	if doc == nil {
 		return selectionDecodeSpec{}, false
 	}
-	sel := doc.Editor.Selection()
-	if sel.Start == sel.End {
-		return selectionDecodeSpec{}, false
+	var raw string
+	if doc.LargeFile() != nil {
+		lv := state.largeView(doc, state.activePane)
+		if lv == nil {
+			return selectionDecodeSpec{}, false
+		}
+		sel := lv.selectedText()
+		if len(sel) == 0 || len(sel) > 512 {
+			return selectionDecodeSpec{}, false
+		}
+		raw = strings.TrimSpace(sel)
+	} else {
+		if doc.Lightweight() || doc.Editor == nil || doc.Editor.SelectionCount() != 1 {
+			return selectionDecodeSpec{}, false
+		}
+		sel := doc.Editor.Selection()
+		if sel.Start == sel.End {
+			return selectionDecodeSpec{}, false
+		}
+		start, end := doc.Editor.ByteOffset(sel.Start), doc.Editor.ByteOffset(sel.End)
+		if start < 0 || end > len(value) || end-start > 512 {
+			return selectionDecodeSpec{}, false
+		}
+		raw = strings.TrimSpace(value[start:end])
 	}
-	start, end := doc.Editor.ByteOffset(sel.Start), doc.Editor.ByteOffset(sel.End)
-	if start < 0 || end > len(value) || end-start > 512 {
-		return selectionDecodeSpec{}, false
-	}
-	raw := strings.TrimSpace(value[start:end])
 	if raw == "" || strings.ContainsAny(raw, "\r\n") || raw == state.dismissedDecodeText {
 		return selectionDecodeSpec{}, false
+	}
+	if unescapedUni, ok := texttools.UnescapeUnicode(raw); ok && isPrintableDecodedText(unescapedUni) {
+		return selectionDecodeSpec{
+			kind:    "unicode",
+			title:   state.tr("Unicode Escape", "Unicode 解码"),
+			preview: strings.ReplaceAll(unescapedUni, "\n", " "),
+			decoded: unescapedUni,
+		}, true
 	}
 	if swatch, hexLabel, rgbLabel, ok := parseHexColorSwatch(raw); ok {
 		return selectionDecodeSpec{
@@ -508,7 +566,8 @@ func (state *model) paintDecodePopover(canvas *gfx.Canvas, bounds gfx.Rect, doc 
 			state.notice = state.tr("Decoded value copied", "已复制解码结果")
 		}
 	}
-	if paintMiniBtn(smartDecodeReplID, replBtn, replLabel, state.isReadOnly(doc)) {
+	canReplace := doc.LargeFile() == nil && !state.isReadOnly(doc)
+	if paintMiniBtn(smartDecodeReplID, replBtn, replLabel, !canReplace) {
 		sel := doc.Editor.Selection()
 		value := doc.Editor.String()
 		start, end := doc.Editor.ByteOffset(sel.Start), doc.Editor.ByteOffset(sel.End)
@@ -526,11 +585,15 @@ func (state *model) paintDecodePopover(canvas *gfx.Canvas, bounds gfx.Rect, doc 
 	}
 	canvas.DrawIcon(closeIcon, closeBtn.Inset(gfx.All(4)), palette.muted)
 	if hitButton(canvas, smartDecodeCloseID, closeBtn, state.tr("Close decode preview", "关闭解码预览")) {
-		sel := doc.Editor.Selection()
-		value := doc.Editor.String()
-		start, end := doc.Editor.ByteOffset(sel.Start), doc.Editor.ByteOffset(sel.End)
-		if start >= 0 && end <= len(value) {
-			state.dismissedDecodeText = strings.TrimSpace(value[start:end])
+		if doc.LargeFile() != nil {
+			state.dismissedDecodeText = strings.TrimSpace(state.largeView(doc, state.activePane).selectedText())
+		} else {
+			sel := doc.Editor.Selection()
+			value := doc.Editor.String()
+			start, end := doc.Editor.ByteOffset(sel.Start), doc.Editor.ByteOffset(sel.End)
+			if start >= 0 && end <= len(value) {
+				state.dismissedDecodeText = strings.TrimSpace(value[start:end])
+			}
 		}
 	}
 

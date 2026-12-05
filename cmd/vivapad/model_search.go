@@ -100,6 +100,37 @@ func (state *model) searchMatchCount() (current, total int, ok bool) {
 	return current, total, true
 }
 
+func (state *model) livePreviewFindMatch() {
+	state.liveSearchDoc = nil
+	state.liveSearchMark = text.Span{}
+	q := state.query.String()
+	if q == "" {
+		return
+	}
+	doc := state.space.Current()
+	if doc == nil || doc.LargeFile() != nil || doc.Lightweight() || doc.Editor == nil {
+		return
+	}
+	if len(doc.Editor.String()) > 4<<20 {
+		return
+	}
+	spans := state.searchMarks()
+	if len(spans) == 0 {
+		return
+	}
+	caretByte := doc.Editor.ByteOffset(doc.Editor.Selection().Start)
+	chosen := spans[0]
+	for _, sp := range spans {
+		if sp.Start >= caretByte {
+			chosen = sp
+			break
+		}
+	}
+	state.liveSearchDoc = doc
+	state.liveSearchMark = chosen
+	state.codeEditor().Reveal(chosen.Start)
+}
+
 func (state *model) markAll() {
 	state.markCurrentDocument()
 }

@@ -303,18 +303,28 @@ func (state *model) paintClipboardRingDialog(canvas *gfx.Canvas, size gfx.Size) 
 	canvas.SetEscapeTarget(clipboardRingCloseID)
 	canvas.PushLayer(3)
 	viewport := gfx.Rect{Width: size.Width, Height: size.Height}
-	canvas.Fill(viewport, gfx.RGBA(0, 0, 0, 0.30))
+	// Backdrop-free quick-paste popover: keep live editor fully legible behind the card.
 	canvas.HitWithOptions(dialogBackdropID, viewport, state.tr("Clipboard History", "剪贴板历史"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 	canvas.PushLayer(4)
 	canvas.PushFocusScope(clipboardRingPanelID)
 	canvas.TrapFocus(clipboardRingPanelID)
 
-	width := min(float32(740), max(290, size.Width-28))
-	height := min(float32(480), max(250, size.Height-34))
+	width := min(float32(620), max(290, size.Width-28))
+	height := min(float32(420), max(250, size.Height-34))
 	x, y := (size.Width-width)/2, (size.Height-height)/2
+	if size.Width >= 760 && size.Height >= 520 {
+		if cb, ok := state.codeEditor().CaretBounds(); ok && cb.Width >= 0 && cb.Height > 0 {
+			x = min(max(16, cb.X), size.Width-width-16)
+			if cb.Y+cb.Height+height+12 <= size.Height-28 {
+				y = cb.Y + cb.Height + 8
+			} else {
+				y = max(44, cb.Y-height-8)
+			}
+		}
+	}
 	shell := gfx.Rect{X: x, Y: y, Width: width, Height: height}
 	canvas.Elevate(shell, 12, gfx.ShadowLG)
-	canvas.RoundedBorder(shell, 12, 1, surface.border, surface.canvas)
+	canvas.RoundedBorder(shell, 12, 1, surface.accentBorder, surface.canvas)
 	canvas.HitWithOptions(clipboardRingPanelID, shell, state.tr("Clipboard History", "剪贴板历史"), gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 
 	title := state.tr("Clipboard History Ring", "内存剪贴板历史环")
@@ -417,13 +427,39 @@ func (state *model) paintClipboardRingDialog(canvas *gfx.Canvas, size gfx.Size) 
 
 			lineH := float32(18)
 			maxLines := max(1, int((previewBox.Height-headH-12)/lineH))
+			maxCols := max(10, int((previewBox.Width-24)/7.3))
 			mono := gfx.TextStyle{Size: 11.5, Color: palette.editorForeground, Mono: true, MonoFace: state.editorMonoFace()}
 			rawLines := strings.SplitN(strings.ReplaceAll(entry.text, "\r\n", "\n"), "\n", maxLines+1)
-			for li := 0; li < min(len(rawLines), maxLines); li++ {
-				textLine := strings.ReplaceAll(rawLines[li], "\t", "    ")
+			wrapped := make([]string, 0, maxLines)
+			for _, raw := range rawLines {
+				if len(wrapped) >= maxLines {
+					break
+				}
+				expanded := strings.ReplaceAll(raw, "\t", "    ")
+				if expanded == "" {
+					wrapped = append(wrapped, "")
+					continue
+				}
+				for expanded != "" && len(wrapped) < maxLines {
+					cols, splitAt := 0, len(expanded)
+					for idx, r := range expanded {
+						w := 1
+						if isWidePreviewRune(r) {
+							w = 2
+						}
+						if cols+w > maxCols && idx > 0 {
+							splitAt = idx
+							break
+						}
+						cols += w
+					}
+					wrapped = append(wrapped, expanded[:splitAt])
+					expanded = expanded[splitAt:]
+				}
+			}
+			for li, seg := range wrapped {
 				ly := previewBox.Y + headH + 6 + float32(li)*lineH
-				canvas.Label(canvas.FitLine(textLine, 11.5, gfx.WeightRegular, previewBox.Width-20),
-					gfx.Rect{X: previewBox.X + 10, Y: ly, Width: previewBox.Width - 20, Height: lineH}, mono)
+				canvas.Label(seg, gfx.Rect{X: previewBox.X + 10, Y: ly, Width: previewBox.Width - 20, Height: lineH}, mono)
 			}
 			canvas.Unclip()
 		}

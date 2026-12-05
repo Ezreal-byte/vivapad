@@ -9,9 +9,12 @@ import (
 	"vivapad/internal/session"
 )
 
+const splitHorizontallyCommand = "Split Horizontally"
+
 func (state *model) toggleSplit() {
 	if state.splitEnabled {
 		state.splitEnabled = false
+		state.splitHorizontal = false
 		state.activePane = 0
 		state.paneDocs[0], state.paneDocs[1] = state.space.Current(), nil
 		state.paneTabScratch = [2][]*document.Document{}
@@ -332,9 +335,52 @@ func (state *model) replacePaneDocument(old, next *document.Document) {
 	}
 }
 
+func (state *model) toggleSplitHorizontal() {
+	if state.splitEnabled && state.splitHorizontal {
+		state.toggleSplit()
+		return
+	}
+	if !state.splitEnabled {
+		state.toggleSplit()
+	}
+	state.splitHorizontal = true
+}
+
+func (state *model) dropDraggedTabToSplit(doc *document.Document, zone int) {
+	if doc == nil || zone <= 0 {
+		return
+	}
+	wantHoriz := zone == 2
+	if !state.splitEnabled {
+		state.toggleSplit()
+	}
+	state.splitHorizontal = wantHoriz
+	state.paneDocs[1] = doc
+	state.paneOwner[doc] = 1
+	if state.paneDocs[0] == doc && len(state.space.Documents) > 1 {
+		for _, cand := range state.space.Documents {
+			if cand != doc {
+				state.paneDocs[0] = cand
+				state.paneOwner[cand] = 0
+				break
+			}
+		}
+	}
+	state.activePane = 1
+	if idx := state.documentIndex(doc); idx >= 0 {
+		state.space.Select(idx)
+	}
+	state.paneTabScratch = [2][]*document.Document{}
+}
+
 func (state *model) splitPosition(width float32) float32 {
 	minimum := min(200, max(70, (width-8)/2))
 	return min(max(state.splitRatio*width, minimum), width-minimum-8)
+}
+
+func (state *model) splitVerticalPosition(height float32) float32 {
+	minimum := min(120, max(56, (height-8)/2))
+	return min(max(state.splitRatio*height, minimum), height-minimum-8)
 }
 
 func paneForTarget(target gfx.ID) int {

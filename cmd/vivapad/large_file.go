@@ -39,6 +39,9 @@ type largeView struct {
 	starts                                        []int
 	anchor, caret                                 int
 	selectAll                                     bool
+	rangeActive                                   bool
+	rangeAnchor, rangeCaret                       int64
+	viewportMultiline                             *syntax.MultilineHighlighter
 	columnBase                                    int
 	clipped                                       bool
 	targetLine                                    int
@@ -173,7 +176,30 @@ func (view *largeView) selection() (int, int) {
 	if view.selectAll {
 		return 0, len(view.value)
 	}
+	if view.rangeActive && view.rangeAnchor != view.rangeCaret {
+		lo, hi := min(view.rangeAnchor, view.rangeCaret), max(view.rangeAnchor, view.rangeCaret)
+		return view.fileOffsetToWindow(lo), view.fileOffsetToWindow(hi)
+	}
 	return min(view.anchor, view.caret), max(view.anchor, view.caret)
+}
+
+func (view *largeView) fileOffsetToWindow(fileOff int64) int {
+	if len(view.lines) == 0 {
+		return 0
+	}
+	if fileOff <= view.lines[0].DisplayOffset {
+		return 0
+	}
+	for i, line := range view.lines {
+		lineEnd := line.DisplayOffset + int64(len(line.Text))
+		if fileOff <= lineEnd {
+			return view.starts[i] + int(max(0, fileOff-line.DisplayOffset))
+		}
+		if i+1 < len(view.lines) && fileOff < view.lines[i+1].DisplayOffset {
+			return view.starts[i] + len(line.Text)
+		}
+	}
+	return len(view.value)
 }
 
 func (view *largeView) position() (int, int, int64) {
@@ -353,12 +379,43 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 	}
 	// This pane owns native placement below. Paint without CodeEditor's own hit
 	// so there is exactly one editor target and a stable, clamped caret rectangle.
-	code.Paint(canvas, theme, body, components.CodeEditorSnapshot{
+	largeLang := state.languageFor(doc)
+	var largeHighlight func(string, string, []components.CodeEditorRun) []components.CodeEditorRun
+	var largeHighlightLine func(string, int, string, []components.CodeEditorRun) []components.CodeEditorRun
+	if largeLang != "" && largeLang != ".nfo" {
+		if state.rainbowCSV && (strings.EqualFold(largeLang, ".csv") || strings.EqualFold(largeLang, ".tsv")) {
+			suffix := ":rainbow-light"
+			if state.renderTheme != syntax.ClassicLight {
+				suffix = ":rainbow-dark"
+			}
+			largeLang = strings.ToLower(largeLang) + suffix
+		}
+		largeHighlight = state.syntax.Highlight
+		if syntax.SupportsMultilineContext(largeLang) {
+			if view.viewportMultiline == nil || view.viewportMultiline.Mode() != strings.ToLower(largeLang) {
+				view.viewportMultiline = syntax.NewMultilineHighlighter(largeLang, &state.syntax)
+			}
+			largeHighlightLine = view.viewportMultiline.ForText(view.value)
+		} else {
+			view.viewportMultiline = nil
+		}
+	} else {
+		view.viewportMultiline = nil
+	}
+	largeSnap := components.CodeEditorSnapshot{
 		Focused: canvas.Focused() == id, Label: state.largeViewLabel(doc), Value: view.value, ReadOnly: state.isReadOnly(doc),
-		ShowCaret: true, Caret: view.caret, SelectionStart: selectionStart, SelectionEnd: selectionEnd,
+		ShowCaret: !view.rangeActive || view.rangeAnchor == view.rangeCaret, Caret: view.caret, SelectionStart: selectionStart, SelectionEnd: selectionEnd,
 		FontSize: font, MonoFace: monoFace, TabWidth: state.tabWidth, HorizontalScrollbarID: horizontalID,
-		MarkLayers: markLayers,
-	})
+		MarkLayers: markLayers, Language: largeLang, Highlight: largeHighlight, HighlightLine: largeHighlightLine,
+	}
+	if largeHighlight != nil {
+		var styleTokens map[gfx.Color]gfx.Color
+		if state.editorStyle != nil {
+			styleTokens = state.editorStyle.tokens
+		}
+		state.renderTheme.ApplyColors(largeLang, &largeSnap, styleTokens)
+	}
+	code.Paint(canvas, theme, body, largeSnap)
 	view.fraction = code.ScrollY()
 	view.cellWidth, view.fontSize, view.scrollX, view.monoFace = cell, font, code.ScrollX(), monoFace
 	view.tabWidth = state.tabWidth
@@ -465,6 +522,13 @@ func (state *model) largePointer(event gfx.PointerEvent) (gfx.EventResult, bool)
 			if offset, ok := code.OffsetAt(gfx.Point{X: event.X, Y: event.Y}); ok {
 				if event.Modifiers&gfx.ModifierShift == 0 {
 					view.anchor = offset
+					view.rangeActive = false
+				} else if len(view.lines) > 0 {
+					if !view.rangeActive {
+						view.rangeAnchor = view.logicalOffset(view.anchor)
+						view.rangeActive = true
+					}
+					view.rangeCaret = view.logicalOffset(offset)
 				}
 				view.caret = offset
 				state.largeDrag = 1
@@ -483,8 +547,37 @@ func (state *model) largePointer(event gfx.PointerEvent) (gfx.EventResult, bool)
 	if state.largeDrag != 0 {
 		switch state.largeDrag {
 		case 1:
-			if offset, ok := code.OffsetAt(gfx.Point{X: event.X, Y: event.Y}); ok {
+			if len(view.lines) > 0 && (event.Y < view.textArea.Y || event.Y > view.textArea.Y+view.textArea.Height) {
+				if !view.rangeActive {
+					view.rangeAnchor = view.logicalOffset(view.anchor)
+					view.rangeActive = true
+				}
+				stepLines := 1
+				if event.Y < view.textArea.Y {
+					stepLines = -max(1, min(6, int((view.textArea.Y-event.Y)/max(1, view.rowHeight))+1))
+				} else {
+					stepLines = max(1, min(6, int((event.Y-(view.textArea.Y+view.textArea.Height))/max(1, view.rowHeight))+1))
+				}
+				nextTop := min(view.bottom(doc.LineCount()), max(1, view.top+stepLines))
+				if nextTop != view.top {
+					view.move(nextTop)
+					state.refreshLargeWindow(doc, pane)
+				}
+				if len(view.lines) > 0 {
+					if stepLines < 0 {
+						view.caret = 0
+						view.rangeCaret = view.lines[0].DisplayOffset
+					} else {
+						last := view.lines[len(view.lines)-1]
+						view.caret = len(view.value)
+						view.rangeCaret = last.DisplayOffset + int64(len(last.Text))
+					}
+				}
+			} else if offset, ok := code.OffsetAt(gfx.Point{X: event.X, Y: event.Y}); ok {
 				view.caret = offset
+				if view.rangeActive && len(view.lines) > 0 {
+					view.rangeCaret = view.logicalOffset(offset)
+				}
 			}
 		case 2:
 			travel := max(1, view.bar.Height-view.thumb.Height)
@@ -592,8 +685,9 @@ func (state *model) largeKey(doc *document.Document, event gfx.KeyEvent) gfx.Eve
 		}
 		return result
 	}
-	if event.Key == gfx.KeyEscape && (view.selectAll || state.largeCopy != nil) {
+	if event.Key == gfx.KeyEscape && (view.selectAll || view.rangeActive || state.largeCopy != nil) {
 		view.selectAll = false
+		view.rangeActive = false
 		view.anchor = view.caret
 		state.clearLargeSelectionNotice()
 		state.cancelLargeCopy()
@@ -629,20 +723,53 @@ func (state *model) largeKey(doc *document.Document, event gfx.KeyEvent) gfx.Eve
 	switch event.Key {
 	case gfx.KeyPageUp, gfx.KeyPageDown:
 		state.cancelLargeEnd()
+		extend := event.Modifiers&gfx.ModifierShift != 0
+		if extend && len(view.lines) > 0 && !view.rangeActive {
+			view.rangeAnchor = view.logicalOffset(view.anchor)
+			view.rangeActive = true
+		} else if !extend {
+			view.rangeActive = false
+		}
 		step := max(1, view.rows-1)
 		if event.Key == gfx.KeyPageUp {
 			step = -step
 		}
 		view.move(min(view.bottom(doc.LineCount()), max(1, view.top+step)))
+		if extend {
+			state.refreshLargeWindow(doc, state.activePane)
+			if len(view.lines) > 0 {
+				if event.Key == gfx.KeyPageUp {
+					view.caret = 0
+					view.rangeCaret = view.lines[0].DisplayOffset
+				} else {
+					last := view.lines[len(view.lines)-1]
+					view.caret = len(view.value)
+					view.rangeCaret = last.DisplayOffset + int64(len(last.Text))
+				}
+			}
+		}
 	case gfx.KeyHome, gfx.KeyEnd:
 		if event.Modifiers&primary() != 0 {
 			state.cancelLargeEnd()
+			extend := event.Modifiers&gfx.ModifierShift != 0
+			if extend && len(view.lines) > 0 && !view.rangeActive {
+				view.rangeAnchor = view.logicalOffset(view.anchor)
+				view.rangeActive = true
+			} else if !extend {
+				view.rangeActive = false
+			}
 			if event.Key == gfx.KeyHome {
 				view.move(1)
 				view.anchor, view.caret = 0, 0
+				if extend {
+					view.rangeCaret = 0
+				}
 			} else {
 				view.move(view.bottom(doc.LineCount()))
 				view.end = true
+				if extend {
+					view.rangeCaret = doc.LargeContentLen()
+				}
 			}
 			return result
 		}
@@ -667,11 +794,40 @@ func (state *model) largeKey(doc *document.Document, event gfx.KeyEvent) gfx.Eve
 			return result
 		}
 		line, column, absolute := view.position()
+		if extend && event.Key == gfx.KeyUp && line == view.top && view.top > 1 && len(view.lines) > 0 {
+			if !view.rangeActive {
+				view.rangeAnchor = view.logicalOffset(view.anchor)
+				view.rangeActive = true
+			}
+			view.move(view.top - 1)
+			state.refreshLargeWindow(doc, state.activePane)
+			if len(view.lines) > 0 {
+				view.caret = 0
+				view.rangeCaret = view.lines[0].DisplayOffset
+			}
+			return result
+		}
+		if extend && event.Key == gfx.KeyDown && line >= view.top+view.rows-1 && line < doc.LineCount() && len(view.lines) > 0 {
+			if !view.rangeActive {
+				view.rangeAnchor = view.logicalOffset(view.anchor)
+				view.rangeActive = true
+			}
+			view.move(min(view.bottom(doc.LineCount()), view.top+1))
+			state.refreshLargeWindow(doc, state.activePane)
+			if len(view.lines) > 0 {
+				last := view.lines[len(view.lines)-1]
+				view.caret = len(view.value)
+				view.rangeCaret = last.DisplayOffset + int64(len(last.Text))
+			}
+			return result
+		}
 		if !extend && event.Key == gfx.KeyUp && line == view.top && view.top > 1 {
+			view.rangeActive = false
 			state.jumpLarge(doc, line-1, largefile.Match{})
 			return result
 		}
 		if !extend && event.Key == gfx.KeyDown && line >= view.top+view.rows-1 && line < doc.LineCount() {
+			view.rangeActive = false
 			state.jumpLarge(doc, line+1, largefile.Match{})
 			return result
 		}
@@ -731,6 +887,9 @@ func (state *model) largeKey(doc *document.Document, event gfx.KeyEvent) gfx.Eve
 		}
 		if !extend {
 			view.anchor = view.caret
+			view.rangeActive = false
+		} else if view.rangeActive && len(view.lines) > 0 {
+			view.rangeCaret = view.logicalOffset(view.caret)
 		}
 	default:
 		if event.Key != gfx.KeyBackspace && event.Key != gfx.KeyDelete && event.Key != gfx.KeyEnter && event.Key != gfx.KeyTab && event.Text == "" {
@@ -746,6 +905,10 @@ func (state *model) copyLarge(doc *document.Document) {
 	view := state.largeView(doc, state.activePane)
 	if view.selectAll {
 		state.startLargeCopy(doc, false)
+		return
+	}
+	if view.rangeActive && view.rangeAnchor != view.rangeCaret {
+		state.copyLargeByteSpan(doc, min(view.rangeAnchor, view.rangeCaret), max(view.rangeAnchor, view.rangeCaret))
 		return
 	}
 	if selected := view.selectedText(); selected != "" {
@@ -783,6 +946,9 @@ func (state *model) largeStatus(doc *document.Document) string {
 		mode, sizeStr, progress.Lines, total, line, column)
 	if state.largeView(doc, state.activePane).selectAll {
 		status += "   " + state.largeSelectionNotice(doc)
+	} else if rv := state.largeView(doc, state.activePane); rv.rangeActive && rv.rangeAnchor != rv.rangeCaret {
+		spanBytes := max(rv.rangeAnchor, rv.rangeCaret) - min(rv.rangeAnchor, rv.rangeCaret)
+		status += fmt.Sprintf(state.tr("   Sel: %s", "   已选：%s"), largeSelectionSize(spanBytes))
 	}
 	return status
 }

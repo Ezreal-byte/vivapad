@@ -120,11 +120,27 @@ func (state *model) openFilesWithEncoding(encoding document.Encoding) {
 func (state *model) save(index int, saveAs bool) bool {
 	doc := state.space.Documents[index]
 	if doc.LargeFile() != nil {
-		if saveAs || !doc.OverlayEditing() {
+		if !doc.OverlayEditing() {
 			state.notice = document.ErrLargeFileReadOnly.Error()
-		} else {
-			state.startOverlaySave(doc)
+			return false
 		}
+		if saveAs {
+			picker := state.saveLargeFilePicker
+			if picker == nil {
+				picker = app.SaveFile
+			}
+			defer state.requestNativeChooserFocus()
+			chosen, err := picker(app.SaveFileOptions{Title: state.tr("Save As", "另存为"), SuggestedName: doc.Name, DefaultExtension: "txt"})
+			if err != nil {
+				if !errors.Is(err, app.ErrCanceled) {
+					state.notice = err.Error()
+				}
+				return false
+			}
+			state.startOverlaySaveAs(doc, chosen)
+			return false
+		}
+		state.startOverlaySave(doc)
 		return false
 	}
 	state.cancelFileCommandComposition(doc)

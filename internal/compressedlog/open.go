@@ -1,6 +1,7 @@
 package compressedlog
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
@@ -12,12 +13,12 @@ import (
 	"strings"
 )
 
-const MaxDecompressedBytes int64 = 512 << 20
+const MaxDecompressedBytes int64 = 2 << 30
 
 var (
-	ErrArchiveTooLarge      = errors.New("compressed stream exceeds 512 MiB safety limit")
+	ErrArchiveTooLarge      = errors.New("compressed stream exceeds 2 GiB safety limit")
 	ErrBinaryArchivePayload = errors.New("compressed archive contains binary payload")
-	ErrEmptyZipArchive      = errors.New("zip archive contains no readable text or log files")
+	ErrEmptyZipArchive      = errors.New("archive contains no readable text or log files")
 )
 
 // Extracted holds metadata and a cleanup callback for a session-scoped decompressed file.
@@ -26,22 +27,29 @@ type Extracted struct {
 	TempPath    string
 	DisplayName string
 	InnerName   string
+	EntryPath   string
+	Entries     []string
 	Bytes       int64
 	Cleanup     func() error
 }
 
-// IsCompressedLogPath reports whether path is a supported single-stream .gz or .zip archive.
+// IsCompressedLogPath reports whether path is a supported .gz, .tar.gz, .tgz, or .zip archive.
 func IsCompressedLogPath(path string) bool {
 	base := strings.ToLower(filepath.Base(path))
-	if strings.HasSuffix(base, ".gz") && !strings.HasSuffix(base, ".tar.gz") && !strings.HasSuffix(base, ".tgz") {
-		return true
-	}
-	return strings.HasSuffix(base, ".zip")
+	return strings.HasSuffix(base, ".gz") ||
+		strings.HasSuffix(base, ".tgz") ||
+		strings.HasSuffix(base, ".zip")
 }
 
-// OpenToTemp stream-decompresses a .gz or .zip file into a private 0700 temp directory
-// without writing anything into the user's source directory.
+// OpenToTemp stream-decompresses the primary text/log entry of a .gz, .tar.gz, .tgz, or .zip
+// archive into a private 0700 temp directory without writing anything into the source directory.
 func OpenToTemp(archivePath string, maxBytes int64) (*Extracted, error) {
+	return OpenEntryToTemp(archivePath, "", maxBytes)
+}
+
+// OpenEntryToTemp stream-decompresses a specific entry (or best log entry when entryName is empty)
+// from a supported compressed archive into a private 0700 temp directory.
+func OpenEntryToTemp(archivePath, entryName string, maxBytes int64) (*Extracted, error) {
 	if maxBytes <= 0 {
 		maxBytes = MaxDecompressedBytes
 	}
@@ -54,10 +62,12 @@ func OpenToTemp(archivePath string, maxBytes int64) (*Extracted, error) {
 	}
 	lower := strings.ToLower(filepath.Base(abs))
 	switch {
-	case strings.HasSuffix(lower, ".gz") && !strings.HasSuffix(lower, ".tar.gz"):
+	case strings.HasSuffix(lower, ".tar.gz") || strings.HasSuffix(lower, ".tgz"):
+		return extractTarGzip(abs, entryName, maxBytes)
+	case strings.HasSuffix(lower, ".gz"):
 		return extractGzip(abs, maxBytes)
 	case strings.HasSuffix(lower, ".zip"):
-		return extractZip(abs, maxBytes)
+		return extractZip(abs, entryName, maxBytes)
 	default:
 		return nil, fmt.Errorf("unsupported compressed format: %s", filepath.Base(abs))
 	}
@@ -86,10 +96,10 @@ func extractGzip(absPath string, maxBytes int64) (*Extracted, error) {
 	} else {
 		inner = sanitizeFileName(inner)
 	}
-	return streamIntoTempFile(absPath, archiveBase, inner, gz, maxBytes)
+	return streamIntoTempFile(absPath, archiveBase, inner, inner, []string{inner}, gz, maxBytes)
 }
 
-func extractZip(absPath string, maxBytes int64) (*Extracted, error) {
+func extractZip(absPath, targetEntry string, maxBytes int64) (*Extracted, error) {
 	zr, err := zip.OpenReader(absPath)
 	if err != nil {
 		return nil, fmt.Errorf("invalid zip archive: %w", err)
@@ -99,7 +109,7 @@ func extractZip(absPath string, maxBytes int64) (*Extracted, error) {
 	var (
 		chosen    *zip.File
 		chosenPri int
-		fileCount int
+		entries   []string
 	)
 	for _, entry := range zr.File {
 		if entry.FileInfo().IsDir() {
@@ -110,9 +120,15 @@ func extractZip(absPath string, maxBytes int64) (*Extracted, error) {
 		if strings.HasPrefix(clean, "__MACOSX/") || strings.HasPrefix(base, "._") || base == ".DS_Store" {
 			continue
 		}
-		fileCount++
 		pri := entryTextPriority(base)
 		if pri < 0 {
+			continue
+		}
+		entries = append(entries, clean)
+		if targetEntry != "" {
+			if clean == targetEntry {
+				chosen = entry
+			}
 			continue
 		}
 		if chosen == nil || pri > chosenPri || (pri == chosenPri && entry.UncompressedSize64 > chosen.UncompressedSize64) {
@@ -134,15 +150,117 @@ func extractZip(absPath string, maxBytes int64) (*Extracted, error) {
 	defer rc.Close()
 
 	archiveBase := filepath.Base(absPath)
-	inner := sanitizeFileName(filepath.Base(filepath.ToSlash(chosen.Name)))
+	cleanChosen := filepath.ToSlash(chosen.Name)
+	inner := sanitizeFileName(filepath.Base(cleanChosen))
 	display := archiveBase
-	if fileCount > 1 {
+	if len(entries) > 1 {
 		display = fmt.Sprintf("%s · %s", archiveBase, inner)
 	}
-	return streamIntoTempFile(absPath, display, inner, rc, maxBytes)
+	return streamIntoTempFile(absPath, display, inner, cleanChosen, entries, rc, maxBytes)
 }
 
-func streamIntoTempFile(absArchive, display, inner string, r io.Reader, maxBytes int64) (*Extracted, error) {
+func extractTarGzip(absPath, targetEntry string, maxBytes int64) (*Extracted, error) {
+	// First pass: enumerate text/log entries and select best candidate.
+	f1, err := os.Open(absPath)
+	if err != nil {
+		return nil, err
+	}
+	gz1, err := gzip.NewReader(f1)
+	if err != nil {
+		_ = f1.Close()
+		return nil, fmt.Errorf("invalid tar.gz stream: %w", err)
+	}
+	tr1 := tar.NewReader(gz1)
+	var (
+		chosenName string
+		chosenSize int64
+		chosenPri  int
+		entries    []string
+	)
+	for {
+		hdr, herr := tr1.Next()
+		if errors.Is(herr, io.EOF) {
+			break
+		}
+		if herr != nil {
+			_ = gz1.Close()
+			_ = f1.Close()
+			return nil, fmt.Errorf("invalid tar header: %w", herr)
+		}
+		if hdr.Typeflag != tar.TypeReg {
+			continue
+		}
+		clean := strings.TrimPrefix(filepath.ToSlash(hdr.Name), "./")
+		base := filepath.Base(clean)
+		if strings.HasPrefix(clean, "__MACOSX/") || strings.HasPrefix(base, "._") || base == ".DS_Store" {
+			continue
+		}
+		pri := entryTextPriority(base)
+		if pri < 0 {
+			continue
+		}
+		entries = append(entries, clean)
+		if targetEntry != "" {
+			if clean == targetEntry {
+				chosenName = clean
+				chosenSize = hdr.Size
+			}
+			continue
+		}
+		if chosenName == "" || pri > chosenPri || (pri == chosenPri && hdr.Size > chosenSize) {
+			chosenName = clean
+			chosenSize = hdr.Size
+			chosenPri = pri
+		}
+	}
+	_ = gz1.Close()
+	_ = f1.Close()
+
+	if chosenName == "" {
+		return nil, ErrEmptyZipArchive
+	}
+	if maxBytes > 0 && chosenSize > maxBytes {
+		return nil, ErrArchiveTooLarge
+	}
+
+	// Second pass: stream the selected entry into a private 0700 temp file.
+	f2, err := os.Open(absPath)
+	if err != nil {
+		return nil, err
+	}
+	defer f2.Close()
+	gz2, err := gzip.NewReader(f2)
+	if err != nil {
+		return nil, err
+	}
+	defer gz2.Close()
+	tr2 := tar.NewReader(gz2)
+	for {
+		hdr, herr := tr2.Next()
+		if errors.Is(herr, io.EOF) {
+			break
+		}
+		if herr != nil {
+			return nil, herr
+		}
+		if hdr.Typeflag != tar.TypeReg {
+			continue
+		}
+		clean := strings.TrimPrefix(filepath.ToSlash(hdr.Name), "./")
+		if clean == chosenName {
+			archiveBase := filepath.Base(absPath)
+			inner := sanitizeFileName(filepath.Base(clean))
+			display := archiveBase
+			if len(entries) > 1 {
+				display = fmt.Sprintf("%s · %s", archiveBase, inner)
+			}
+			return streamIntoTempFile(absPath, display, inner, clean, entries, tr2, maxBytes)
+		}
+	}
+	return nil, ErrEmptyZipArchive
+}
+
+func streamIntoTempFile(absArchive, display, inner, entryPath string, entries []string, r io.Reader, maxBytes int64) (*Extracted, error) {
 	tmpDir, err := os.MkdirTemp("", "vivapad-compressed-*")
 	if err != nil {
 		return nil, err
@@ -207,6 +325,8 @@ func streamIntoTempFile(absArchive, display, inner string, r io.Reader, maxBytes
 		TempPath:    tempPath,
 		DisplayName: display,
 		InnerName:   inner,
+		EntryPath:   entryPath,
+		Entries:     entries,
 		Bytes:       written,
 		Cleanup:     cleanup,
 	}, nil
@@ -216,7 +336,6 @@ func looksBinarySample(sample []byte) bool {
 	if len(sample) == 0 {
 		return false
 	}
-	// Allow UTF-16 LE / BE BOM files.
 	if len(sample) >= 2 && ((sample[0] == 0xFF && sample[1] == 0xFE) || (sample[0] == 0xFE && sample[1] == 0xFF)) {
 		return false
 	}

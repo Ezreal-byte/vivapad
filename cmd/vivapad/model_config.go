@@ -211,19 +211,23 @@ func newConfig(state *model) app.Config {
 		}
 		if state.tabDragDoc != nil {
 			if event.Kind == gfx.PointerMove {
-				if !state.tabDragging && math.Abs(float64(event.X-state.tabDragStartX)) >= 8 {
+				if !state.tabDragging && (math.Abs(float64(event.X-state.tabDragStartX)) >= 8 || math.Abs(float64(event.Y-state.tabDragStartY)) >= 12) {
 					state.tabDragging = true
 				}
 				if state.tabDragging {
-					state.tabDragX = event.X
+					state.tabDragX, state.tabDragY = event.X, event.Y
 					return gfx.EventResult{Handled: true, Repaint: true}
 				}
 			} else if event.Kind == gfx.PointerUp {
 				wasDragging := state.tabDragging
-				doc, pane, target := state.tabDragDoc, state.tabDragPane, state.tabDragTarget
-				state.tabDragDoc, state.tabDragging = nil, false
+				doc, pane, target, splitZone := state.tabDragDoc, state.tabDragPane, state.tabDragTarget, state.tabDropSplitZone
+				state.tabDragDoc, state.tabDragging, state.tabDropSplitZone = nil, false, 0
 				if wasDragging {
-					state.reorderDraggedTab(doc, pane, target)
+					if splitZone > 0 {
+						state.dropDraggedTabToSplit(doc, splitZone)
+					} else {
+						state.reorderDraggedTab(doc, pane, target)
+					}
 					return gfx.EventResult{Handled: true, Repaint: true}
 				}
 			}
@@ -233,7 +237,10 @@ func newConfig(state *model) app.Config {
 			scope := event.Target.Scope()
 			if scope == tabScope || scope == leftTabScope || scope == rightTabScope {
 				if doc, pane, ok := state.tabByHitTarget(event.Target); ok {
-					state.tabDragDoc, state.tabDragPane, state.tabDragStartX, state.tabDragX, state.tabDragging = doc, pane, event.X, event.X, false
+					state.tabDragDoc, state.tabDragPane = doc, pane
+					state.tabDragStartX, state.tabDragX = event.X, event.X
+					state.tabDragStartY, state.tabDragY = event.Y, event.Y
+					state.tabDragging, state.tabDropSplitZone = false, 0
 				}
 			}
 		}
@@ -349,10 +356,18 @@ func newConfig(state *model) app.Config {
 			}
 			if state.splitDragging {
 				if event.Kind == gfx.PointerMove {
-					width := state.splitWidth
-					minimum := min(200, max(70, (width-8)/2))
-					position := event.X - state.folderPanelWidth(event.Viewport.Width)
-					state.splitRatio = min(max(position, minimum), width-minimum-8) / width
+					if state.splitHorizontal {
+						h := max(140, state.splitHeight)
+						minimum := min(120, max(56, (h-8)/2))
+						topChrome := state.menuBarHeight() + toolbarHeight + tabHeight
+						position := event.Y - topChrome
+						state.splitRatio = min(max(position, minimum), h-minimum-8) / h
+					} else {
+						width := max(160, state.splitWidth)
+						minimum := min(200, max(70, (width-8)/2))
+						position := event.X - state.folderPanelWidth(event.Viewport.Width)
+						state.splitRatio = min(max(position, minimum), width-minimum-8) / width
+					}
 					return gfx.EventResult{Handled: true, Repaint: true}
 				}
 				state.splitDragging = false
@@ -598,6 +613,9 @@ func newConfig(state *model) app.Config {
 			}
 			state.draftTrashUI.offset = min(max(0, state.draftTrashUI.offset+step), max(0, len(state.draftTrashUI.entries)-max(1, state.draftTrashUI.visible)))
 			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		if state.pipelineVisible() && (event.Target == pipelinePaneID || event.Target == pipelineQueryID) {
+			return state.scrollPipelinePanel(event)
 		}
 		if state.documentMapVisible && event.Target == documentMapID {
 			result := state.codeEditor().Scroll(event)
@@ -872,6 +890,12 @@ func newConfig(state *model) app.Config {
 			return gfx.EventResult{Handled: true}
 		}
 		if state.functionListVisible && state.activeDock() == "functions" && event.Target == functionFilterID {
+			return gfx.EventResult{}
+		}
+		if state.menuOpen == 5 && event.Target == languageFilterID {
+			return gfx.EventResult{}
+		}
+		if state.pipelineVisible() && event.Target == pipelineQueryID {
 			return gfx.EventResult{}
 		}
 		if state.outlineVisible && state.activeDock() == "outline" && event.Target == outlineFilterID {
@@ -1166,6 +1190,12 @@ func newConfig(state *model) app.Config {
 			if result, handled := state.functionListKey(event); handled {
 				return result
 			}
+		}
+		if state.menuOpen == 5 && event.Target == languageFilterID {
+			return gfx.EventResult{}
+		}
+		if result, handled := state.handlePipelineKey(event); handled {
+			return result
 		}
 		if state.outlineVisible && state.activeDock() == "outline" && event.Target == outlineFilterID {
 			if result, handled := state.outlineFilterKey(event); handled {

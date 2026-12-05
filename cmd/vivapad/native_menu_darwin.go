@@ -268,6 +268,7 @@ func (state *model) syncNativeMenuBar() {
 			Title: state.preferenceText("View"),
 			Items: []app.MenuBarItem{
 				prefItem("Split View"),
+				prefItem(splitHorizontallyCommand),
 				prefItem("Move to Other View"),
 				prefItem("Clone to Other View"),
 				prefItem("Focus on Another View"),
@@ -341,6 +342,7 @@ func (state *model) syncNativeMenuBar() {
 			Title: state.preferenceText("Tools"),
 			Items: []app.MenuBarItem{
 				prefItem(formatDocumentCommand),
+				prefItem(textPipelineCommand),
 				prefItem(csvTableCommand),
 				prefItem(snippetsCommand),
 				listSub(structuredToolsMenu, productivityCommands(structuredToolsMenu)),

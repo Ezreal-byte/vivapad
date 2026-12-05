@@ -833,6 +833,8 @@ func (state *model) command(command string) {
 		state.openDraftTrashDialog()
 	case clipboardRingCommand:
 		state.openClipboardRingDialog()
+	case textPipelineCommand:
+		state.toggleTextPipeline()
 	case undoLargeBurstCommand:
 		if doc.LargeFile() == nil && doc.CanUndo() {
 			doc.Undo()
@@ -882,7 +884,10 @@ func (state *model) command(command string) {
 	case "Column Editor...":
 		state.openColumnDialog()
 	case "Split View":
+		state.splitHorizontal = false
 		state.toggleSplit()
+	case splitHorizontallyCommand:
+		state.toggleSplitHorizontal()
 	case "Focus on Another View":
 		if state.splitEnabled {
 			state.activatePane(1 - state.activePane)

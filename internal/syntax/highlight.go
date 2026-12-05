@@ -47,6 +47,8 @@ func (highlighter *Highlighter) highlightContext(language, line, prefix, suffix 
 	if !known {
 		if spec, ok := LanguageByMode(language); ok {
 			lexer = lexers.Get(spec.Lexer)
+		} else if modernLexer := resolveModernLexer(language); modernLexer != nil {
+			lexer = modernLexer
 		} else {
 			lexer = lexers.Match("file" + language)
 		}

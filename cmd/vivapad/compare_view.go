@@ -12,6 +12,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"vivapad/internal/compare"
 	"vivapad/internal/document"
+	"vivapad/internal/syntax"
 	"vivapad/internal/texttools"
 )
 
@@ -31,10 +32,11 @@ var compareCommands = []string{compareSplitCommand, compareSavedCommand, compare
 var readCompareClipboard = app.ClipboardText
 
 var (
-	comparePreviewID  = tree.ID(page, "compare-saved-preview")
-	compareScrollID   = tree.ID(page, "compare-saved-scrollbar")
-	compareHorizID    = tree.ID(page, "compare-saved-horizontal")
-	compareSemanticID = tree.ID(page, "compare-semantic")
+	comparePreviewID        = tree.ID(page, "compare-saved-preview")
+	compareScrollID         = tree.ID(page, "compare-saved-scrollbar")
+	compareHorizID          = tree.ID(page, "compare-saved-horizontal")
+	compareSemanticID       = tree.ID(page, "compare-semantic")
+	compareBridgeApplyScope = tree.Sub(page, tree.Name("compare-bridge-apply"))
 )
 
 type compareView struct {
@@ -55,6 +57,7 @@ type compareView struct {
 	savedPane          int
 	wasSplit           bool
 	preview            components.CodeEditor
+	previewMultiline   *syntax.MultilineHighlighter
 	palette            *themePalette
 	marks              [2][]components.CodeEditorMarkLayer
 	bars               [2][]components.CodeEditorGutterBar
@@ -490,13 +493,13 @@ func (state *model) paintComparison(canvas *gfx.Canvas, bounds gfx.Rect, view *c
 		canvas.RoundedBorder(badgeRect, 4, 1, palette.chromeLine, palette.popup)
 		canvas.LabelCenter(badgeText, badgeRect, gfx.TextStyle{Size: 11, Color: palette.accent})
 	}
-	canApplyRight := view.current >= 0 && count > 0 && view.docs[1] != nil && !state.isReadOnly(view.docs[1])
-	canApplyLeft := view.current >= 0 && count > 0 && view.docs[0] != nil && !state.isReadOnly(view.docs[0])
+	canApplyRight := count > 0 && view.docs[1] != nil && !state.isReadOnly(view.docs[1])
+	canApplyLeft := count > 0 && view.docs[0] != nil && !state.isReadOnly(view.docs[0])
 	if diffAction(compareApplyLeftID, applyLeftBtn, "←", false, !canApplyLeft) {
-		state.applyCurrentCompareHunk(view, 1, 0)
+		state.applyCompareHunkAt(view, max(0, view.current), 1, 0)
 	}
 	if diffAction(compareApplyRightID, applyRightBtn, "→", false, !canApplyRight) {
-		state.applyCurrentCompareHunk(view, 0, 1)
+		state.applyCompareHunkAt(view, max(0, view.current), 0, 1)
 	}
 	if diffAction(comparePrevID, prevBtn, state.tr("↑ Prev", "↑ 上一处"), false, count == 0) {
 		state.command(previousDiffCommand)
@@ -535,15 +538,20 @@ func (state *model) paintComparison(canvas *gfx.Canvas, bounds gfx.Rect, view *c
 	title := canvas.FitLine(leftLabel+"  ⇄  "+rightLabel, 11, gfx.WeightSemibold, max(40, badgeRect.X-bar.X-18))
 	canvas.Label(title, gfx.Rect{X: bar.X + 10, Y: bar.Y, Width: max(40, badgeRect.X-bar.X-18), Height: bar.Height}, gfx.TextStyle{Size: 11, Weight: gfx.WeightSemibold, Color: palette.text})
 	bounds.Y, bounds.Height = bounds.Y+barHeight, max(40, bounds.Height-barHeight)
-	position := state.splitPosition(bounds.Width)
-	divider := gfx.Rect{X: bounds.X + position, Y: bounds.Y, Width: 8, Height: bounds.Height}
+	bridgeW := float32(8)
+	if bounds.Width >= 680 && count > 0 {
+		bridgeW = 26
+	}
+	position := max(120, min(bounds.Width-120-bridgeW, state.splitPosition(bounds.Width)-(bridgeW-8)/2))
+	divider := gfx.Rect{X: bounds.X + position, Y: bounds.Y, Width: bridgeW, Height: bounds.Height}
 	canvas.Fill(divider, palette.tabs)
-	canvas.Fill(gfx.Rect{X: divider.X + 3, Y: divider.Y, Width: 1, Height: divider.Height}, palette.chromeLine)
-	if state.splitEnabled && !view.isPreview() {
+	canvas.Fill(gfx.Rect{X: divider.X, Y: divider.Y, Width: 1, Height: divider.Height}, palette.chromeLine)
+	canvas.Fill(gfx.Rect{X: divider.X + divider.Width - 1, Y: divider.Y, Width: 1, Height: divider.Height}, palette.chromeLine)
+	if bridgeW == 8 && state.splitEnabled && !view.isPreview() {
 		canvas.HitWithOptions(splitterID, divider, state.tr("Resize editor views", "调整左右分栏宽度"), gfx.HitOptions{Role: gfx.RoleSlider, Cursor: gfx.PointerCursorResizeHorizontal})
 	}
 	left := gfx.Rect{X: bounds.X, Y: bounds.Y, Width: position, Height: bounds.Height}
-	right := gfx.Rect{X: divider.X + divider.Width, Y: bounds.Y, Width: bounds.Width - position - 8, Height: bounds.Height}
+	right := gfx.Rect{X: divider.X + divider.Width, Y: bounds.Y, Width: max(60, bounds.Width-position-bridgeW), Height: bounds.Height}
 	for side, pane := range [2]gfx.Rect{left, right} {
 		var label string
 		if doc := view.docs[side]; doc != nil {
@@ -562,12 +570,39 @@ func (state *model) paintComparison(canvas *gfx.Canvas, bounds gfx.Rect, view *c
 			state.paintPane(canvas, pane, side, doc)
 		} else {
 			theme := state.editorTheme()
+			peerDoc := view.docs[1-side]
+			previewLang := ""
+			if peerDoc != nil {
+				previewLang = state.languageFor(peerDoc)
+			}
+			var previewHighlight func(string, string, []components.CodeEditorRun) []components.CodeEditorRun
+			var previewHighlightLine func(string, int, string, []components.CodeEditorRun) []components.CodeEditorRun
+			if previewLang != "" && previewLang != ".nfo" {
+				previewHighlight = state.syntax.Highlight
+				if syntax.SupportsMultilineContext(previewLang) {
+					if view.previewMultiline == nil || view.previewMultiline.Mode() != strings.ToLower(previewLang) {
+						view.previewMultiline = syntax.NewMultilineHighlighter(previewLang, &state.syntax)
+					}
+					previewHighlightLine = view.previewMultiline.ForText(view.values[side])
+				}
+			}
 			snapshot := components.CodeEditorSnapshot{ID: comparePreviewID, Label: previewLabel, ReadOnly: true,
-				Value: view.values[side], FontSize: float32(state.paneFontSize(1 - side)), TabWidth: state.tabWidth,
-				LineNumbers: state.showLineNumbers, Wrap: state.wrap, ScrollbarID: compareScrollID, HorizontalScrollbarID: compareHorizID}
+				Value: view.values[side], FontSize: float32(state.paneFontSize(1 - side)), MonoFace: state.editorMonoFace(), TabWidth: state.tabWidth,
+				LineNumbers: state.showLineNumbers, Wrap: state.wrap, ScrollbarID: compareScrollID, HorizontalScrollbarID: compareHorizID,
+				Language: previewLang, Highlight: previewHighlight, HighlightLine: previewHighlightLine}
+			if previewHighlight != nil {
+				var styleTokens map[gfx.Color]gfx.Color
+				if state.editorStyle != nil {
+					styleTokens = state.editorStyle.tokens
+				}
+				state.renderTheme.ApplyColors(previewLang, &snapshot, styleTokens)
+			}
 			view.decorate(&snapshot, side, palette)
 			view.preview.Paint(canvas, theme, pane, snapshot)
 		}
+	}
+	if bridgeW >= 24 && count > 0 {
+		state.paintCompareBridgeConnectors(canvas, divider, bounds.Y+23, max(0, bounds.Height-23), view, canApplyLeft, canApplyRight)
 	}
 	state.syncCompareAfterPaint(view)
 	if !view.isPreview() {
@@ -582,15 +617,104 @@ func (state *model) compareEditor(view *compareView, side int) *components.CodeE
 	return state.codeEditorForPane(side)
 }
 
+func (state *model) paintCompareBridgeConnectors(canvas *gfx.Canvas, divider gfx.Rect, contentTop, contentH float32, view *compareView, canApplyLeft, canApplyRight bool) {
+	if contentH < 32 {
+		return
+	}
+	palette := state.palette()
+	surface := state.settingsColors()
+	leftEd := state.compareEditor(view, 0)
+	rightEd := state.compareEditor(view, 1)
+	canvas.Clip(gfx.Rect{X: divider.X, Y: contentTop, Width: divider.Width, Height: contentH})
+	lastPillEnd := contentTop + 2
+	appliedIdx := -1
+	for idx, h := range view.result.Hunks {
+		ly0, lok := leftEd.YAtOffset(view.offset(0, h.LeftStart))
+		ry0, rok := rightEd.YAtOffset(view.offset(1, h.RightStart))
+		if !lok && !rok {
+			continue
+		}
+		ly := contentTop + (ly0 - leftEd.ScrollY()) + 8
+		ry := contentTop + (ry0 - rightEd.ScrollY()) + 8
+		if !lok {
+			ly = ry
+		} else if !rok {
+			ry = ly
+		}
+		minY, maxY := min(ly, ry), max(ly, ry)+18
+		if maxY < contentTop || minY > contentTop+contentH {
+			continue
+		}
+		bandTint := palette.diff[2]
+		bandTint.Alpha = 0.22
+		if idx == view.current {
+			bandTint = palette.accent
+			bandTint.Alpha = 0.34
+		}
+		canvas.Fill(gfx.Rect{X: divider.X + 1, Y: max(contentTop, minY), Width: divider.Width - 2, Height: max(3, min(contentTop+contentH, maxY)-max(contentTop, minY))}, bandTint)
+		// Alignment ticks at left and right edges of bridge
+		tickColor := palette.diff[2]
+		if idx == view.current {
+			tickColor = palette.accent
+		}
+		canvas.Fill(gfx.Rect{X: divider.X + 1, Y: ly, Width: 5, Height: 2}, tickColor)
+		canvas.Fill(gfx.Rect{X: divider.X + divider.Width - 6, Y: ry, Width: 5, Height: 2}, tickColor)
+
+		if !canApplyRight && !canApplyLeft {
+			continue
+		}
+		pillY := (ly + ry) / 2
+		if pillY < lastPillEnd || pillY+18 > contentTop+contentH-2 {
+			continue
+		}
+		pill := gfx.Rect{X: divider.X + 3, Y: pillY, Width: divider.Width - 6, Height: 18}
+		btnID := compareBridgeApplyScope.At(idx)
+		arrow, hint := "→", state.tr("Apply hunk to right", "应用此差异块到右侧")
+		if !canApplyRight {
+			arrow, hint = "←", state.tr("Apply hunk to left", "应用此差异块到左侧")
+		}
+		bg, fg, border := surface.card, palette.text, palette.border
+		if idx == view.current {
+			bg, fg, border = surface.accentSoft, surface.accent, surface.accentBorder
+		}
+		if canvas.Hovered() == btnID {
+			bg, fg, border = palette.accent, surface.primaryText, palette.accent
+		}
+		canvas.RoundedBorder(pill, 4, 1, border, bg)
+		canvas.LabelCenter(arrow, pill, gfx.TextStyle{Size: 10.5, Weight: gfx.WeightSemibold, Color: fg})
+		canvas.HitWithOptions(btnID, pill, hint, gfx.HitOptions{Role: gfx.RoleButton, Hint: hint, SkipFocus: true})
+		if canvas.Clicked(btnID) {
+			appliedIdx = idx
+		}
+		lastPillEnd = pillY + 21
+	}
+	canvas.Unclip()
+	if appliedIdx >= 0 {
+		view.current = appliedIdx
+		if canApplyRight {
+			state.applyCompareHunkAt(view, appliedIdx, 0, 1)
+		} else if canApplyLeft {
+			state.applyCompareHunkAt(view, appliedIdx, 1, 0)
+		}
+	}
+}
+
 func (state *model) applyCurrentCompareHunk(view *compareView, fromSide, toSide int) {
-	if view == nil || view.current < 0 || view.current >= len(view.result.Hunks) {
+	if view == nil {
+		return
+	}
+	state.applyCompareHunkAt(view, view.current, fromSide, toSide)
+}
+
+func (state *model) applyCompareHunkAt(view *compareView, hunkIndex, fromSide, toSide int) {
+	if view == nil || hunkIndex < 0 || hunkIndex >= len(view.result.Hunks) {
 		return
 	}
 	target := view.docs[toSide]
 	if target == nil || state.isReadOnly(target) {
 		return
 	}
-	hunk := view.result.Hunks[view.current]
+	hunk := view.result.Hunks[hunkIndex]
 	fromStart, fromEnd := hunk.Range(fromSide)
 	toStart, toEnd := hunk.Range(toSide)
 	s0, s1 := view.offset(fromSide, fromStart), view.offset(fromSide, fromEnd)

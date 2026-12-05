@@ -2,13 +2,20 @@ package main
 
 import (
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"vivapad/internal/document"
 	"vivapad/internal/markdown"
+	"vivapad/internal/syntax"
 )
 
 const markdownPreviewCommand = "Markdown Preview"
+
+var markdownLinkScope = tree.Sub(page, tree.Name("markdown-preview-links"))
 
 func (state *model) shouldShowMarkdownPreview(doc *document.Document) bool {
 	if !state.markdownPreviewOpen || doc == nil || doc.Lightweight() || doc.LargeFile() != nil {
@@ -37,8 +44,20 @@ func (state *model) scrollMarkdownPreview(event gfx.ScrollEvent) gfx.EventResult
 	return gfx.EventResult{Handled: true, Repaint: true}
 }
 
+type mdStyledFragment struct {
+	kind  markdown.SpanKind
+	text  string
+	url   string
+	width float32
+}
+
+type mdWrappedLine struct {
+	frags []mdStyledFragment
+}
+
 func (state *model) paintMarkdownPreview(canvas *gfx.Canvas, bounds gfx.Rect, doc *document.Document) {
 	palette := state.palette()
+	surface := state.settingsColors()
 	header := gfx.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: 26}
 	canvas.Fill(header, palette.tabs)
 	canvas.Fill(gfx.Rect{X: header.X, Y: header.Y + header.Height - 1, Width: header.Width, Height: 1}, palette.border)
@@ -63,124 +82,209 @@ func (state *model) paintMarkdownPreview(canvas *gfx.Canvas, bounds gfx.Rect, do
 		return
 	}
 
-	const padX = float32(18)
-	const padY = float32(14)
+	const padX = float32(20)
+	const padY = float32(16)
 	contentW := max(80, body.Width-2*padX)
 	curY := padY - state.markdownScrollY
+	monoFace := state.editorMonoFace()
+	monoCellW, _ := canvas.MonoCellSize(12, monoFace)
+	if monoCellW <= 0 {
+		monoCellW = 7.2
+	}
+	linkSeq := 0
+
 	canvas.Clip(body)
 	defer canvas.Unclip()
+
+	paintRichLines := func(spans []markdown.InlineSpan, fallback string, baseSize, baseWeight, lineH, startX, availW float32, baseColor gfx.Color) {
+		if len(spans) == 0 && fallback != "" {
+			spans = []markdown.InlineSpan{{Kind: markdown.SpanPlain, Text: fallback}}
+		}
+		lines := wrapRichMarkdownSpans(canvas, spans, baseSize, baseWeight, monoCellW, availW)
+		for _, ln := range lines {
+			if curY+lineH >= 0 && curY <= body.Height {
+				x := startX
+				for _, f := range ln.frags {
+					if f.text == "" {
+						continue
+					}
+					w := min(f.width, max(8, startX+availW-x))
+					rect := gfx.Rect{X: x, Y: body.Y + curY, Width: w, Height: lineH}
+					switch f.kind {
+					case markdown.SpanCode:
+						pill := gfx.Rect{X: x + 1, Y: body.Y + curY + (lineH-18)/2, Width: max(10, w-2), Height: 18}
+						canvas.RoundedBorder(pill, 4, 1, surface.border, surface.sidebar)
+						codeTxt := canvas.FitLine(f.text, baseSize-1, gfx.WeightRegular, max(4, pill.Width-8))
+						canvas.Label(codeTxt, gfx.Rect{X: pill.X + 4, Y: rect.Y, Width: max(4, pill.Width-8), Height: lineH}, gfx.TextStyle{
+							Size: baseSize - 1, Color: palette.accent, Mono: true, MonoFace: monoFace,
+						})
+					case markdown.SpanBold:
+						canvas.Label(f.text, rect, gfx.TextStyle{Size: baseSize, Weight: gfx.WeightSemibold, Color: palette.editorForeground})
+					case markdown.SpanItalic:
+						canvas.Label(f.text, rect, gfx.TextStyle{Size: baseSize, Weight: baseWeight, Color: palette.pin})
+					case markdown.SpanStrike:
+						canvas.Label(f.text, rect, gfx.TextStyle{Size: baseSize, Weight: baseWeight, Color: palette.muted})
+						midY := rect.Y + lineH*0.53
+						canvas.Fill(gfx.Rect{X: rect.X, Y: midY, Width: rect.Width, Height: 1}, palette.muted)
+					case markdown.SpanLink:
+						linkID := markdownLinkScope.At(linkSeq)
+						linkSeq++
+						ink := palette.accent
+						if canvas.Hovered() == linkID {
+							ink = palette.pin
+						}
+						canvas.Label(f.text, rect, gfx.TextStyle{Size: baseSize, Weight: gfx.WeightMedium, Color: ink})
+						canvas.Fill(gfx.Rect{X: rect.X, Y: rect.Y + lineH - 3, Width: rect.Width, Height: 1}, ink)
+						if rect.Y >= body.Y+2 && rect.Y+rect.Height <= body.Y+body.Height-2 && rect.Width >= 6 {
+							canvas.HitWithOptions(linkID, rect, f.text, gfx.HitOptions{Role: gfx.RoleButton, Hint: f.url, SkipFocus: true})
+							if canvas.Clicked(linkID) && f.url != "" {
+								_ = app.SetClipboardText(f.url)
+								msg := state.tr("Copied link URL: ", "已复制链接地址：") + f.url
+								state.notice = msg
+								state.showToast(msg)
+							}
+						}
+					default:
+						canvas.Label(f.text, rect, gfx.TextStyle{Size: baseSize, Weight: baseWeight, Color: baseColor})
+					}
+					x += f.width
+				}
+			}
+			curY += lineH
+		}
+	}
 
 	totalH := padY
 	for _, b := range blocks {
 		blockTop := totalH - padY
+		startCurY := curY
 		switch b.Kind {
 		case markdown.HeadingBlock:
 			sz := float32(22 - min(b.Level-1, 5)*2)
-			lines := wrapCanvasLines(canvas, b.Text, sz, gfx.WeightSemibold, contentW)
 			lineH := sz * 1.45
-			for _, ln := range lines {
-				if curY+lineH >= 0 && curY <= body.Height {
-					canvas.Label(ln, gfx.Rect{X: body.X + padX, Y: body.Y + curY, Width: contentW, Height: lineH}, gfx.TextStyle{Size: sz, Weight: gfx.WeightSemibold, Color: palette.text})
-				}
-				curY += lineH
-				totalH += lineH
-			}
+			paintRichLines(b.Spans, b.Text, sz, gfx.WeightSemibold, lineH, body.X+padX, contentW, palette.text)
 			if b.Level <= 2 {
 				if curY >= 0 && curY <= body.Height {
 					canvas.Fill(gfx.Rect{X: body.X + padX, Y: body.Y + curY + 2, Width: contentW, Height: 1}, palette.border)
 				}
 				curY += 8
-				totalH += 8
 			}
 			curY += 6
-			totalH += 6
 		case markdown.CodeBlock:
 			codeLines := strings.Split(b.Text, "\n")
-			lineH := float32(18)
-			boxH := float32(len(codeLines))*lineH + 14
+			lineH := float32(19)
+			headH := float32(0)
+			if strings.TrimSpace(b.Language) != "" {
+				headH = 22
+			}
+			boxH := headH + float32(len(codeLines))*lineH + 14
 			if curY+boxH >= 0 && curY <= body.Height {
 				box := gfx.Rect{X: body.X + padX, Y: body.Y + curY, Width: contentW, Height: boxH}
-				canvas.RoundedBorder(box, 6, 1, palette.border, palette.dock)
-				y := box.Y + 7
+				canvas.RoundedBorder(box, 8, 1, palette.border, palette.dock)
+				if headH > 0 {
+					hdr := gfx.Rect{X: box.X + 1, Y: box.Y + 1, Width: box.Width - 2, Height: headH}
+					canvas.Fill(gfx.Rect{X: hdr.X, Y: hdr.Y + hdr.Height - 1, Width: hdr.Width, Height: 1}, palette.border)
+					smallLabel(canvas, strings.ToUpper(strings.TrimSpace(b.Language)), gfx.Rect{X: hdr.X + 10, Y: hdr.Y, Width: hdr.Width - 20, Height: hdr.Height}, palette.muted, 10)
+				}
+				fenceMode := syntax.NormalizeFenceLanguage(b.Language)
+				y := box.Y + headH + 7
 				for _, cl := range codeLines {
-					canvas.Label(canvas.FitLine(cl, 12, gfx.WeightRegular, contentW-16), gfx.Rect{X: box.X + 8, Y: y, Width: contentW - 16, Height: lineH}, gfx.TextStyle{Size: 12, Color: palette.text, Mono: true, MonoFace: state.editorMonoFace()})
+					lineRect := gfx.Rect{X: box.X + 10, Y: y, Width: max(16, contentW-20), Height: lineH}
+					if fenceMode != "" && len(cl) <= 512 {
+						runs := state.syntax.Highlight(fenceMode, cl, nil)
+						if len(runs) > 0 {
+							paintHighlightedPreviewCodeLine(canvas, cl, runs, lineRect, monoFace, monoCellW, palette.text)
+							y += lineH
+							continue
+						}
+					}
+					canvas.Label(canvas.FitLine(cl, 12, gfx.WeightRegular, lineRect.Width), lineRect, gfx.TextStyle{
+						Size: 12, Color: palette.text, Mono: true, MonoFace: monoFace,
+					})
 					y += lineH
 				}
 			}
 			curY += boxH + 10
-			totalH += boxH + 10
 		case markdown.QuoteBlock:
-			lines := wrapCanvasLines(canvas, b.Text, 12.5, gfx.WeightRegular, max(40, contentW-16))
-			lineH := float32(20)
-			boxH := float32(len(lines))*lineH + 8
-			if curY+boxH >= 0 && curY <= body.Height {
-				canvas.Rounded(gfx.Rect{X: body.X + padX, Y: body.Y + curY, Width: 3, Height: boxH}, 1.5, palette.accent)
-				y := body.Y + curY + 4
-				for _, ln := range lines {
-					canvas.Label(ln, gfx.Rect{X: body.X + padX + 12, Y: y, Width: contentW - 14, Height: lineH}, gfx.TextStyle{Size: 12.5, Color: palette.muted})
-					y += lineH
-				}
-			}
-			curY += boxH + 8
-			totalH += boxH + 8
-		case markdown.ListItemBlock:
-			lines := wrapCanvasLines(canvas, b.Text, 13, gfx.WeightRegular, max(40, contentW-22))
 			lineH := float32(21)
-			for i, ln := range lines {
-				if curY+lineH >= 0 && curY <= body.Height {
-					if i == 0 {
-						canvas.Label(b.Language, gfx.Rect{X: body.X + padX + 2, Y: body.Y + curY, Width: 18, Height: lineH}, gfx.TextStyle{Size: 13, Weight: gfx.WeightSemibold, Color: palette.accent})
-					}
-					canvas.Label(ln, gfx.Rect{X: body.X + padX + 20, Y: body.Y + curY, Width: max(40, contentW-20), Height: lineH}, gfx.TextStyle{Size: 13, Color: palette.text})
-				}
-				curY += lineH
-				totalH += lineH
+			quoteSpans := b.Spans
+			if len(quoteSpans) == 0 {
+				quoteSpans = []markdown.InlineSpan{{Kind: markdown.SpanPlain, Text: b.Text}}
 			}
+			wrapped := wrapRichMarkdownSpans(canvas, quoteSpans, 12.5, gfx.WeightRegular, monoCellW, max(40, contentW-18))
+			boxH := float32(len(wrapped))*lineH + 8
+			if curY+boxH >= 0 && curY <= body.Height {
+				quoteBg := surface.sidebar
+				quoteBg.Alpha = 0.55
+				canvas.Rounded(gfx.Rect{X: body.X + padX, Y: body.Y + curY, Width: contentW, Height: boxH}, 6, quoteBg)
+				canvas.Rounded(gfx.Rect{X: body.X + padX, Y: body.Y + curY, Width: 3.5, Height: boxH}, 1.75, palette.accent)
+			}
+			curY += 4
+			paintRichLines(quoteSpans, b.Text, 12.5, gfx.WeightRegular, lineH, body.X+padX+14, max(40, contentW-18), palette.muted)
+			curY += 12
+		case markdown.ListItemBlock:
+			lineH := float32(22)
+			indentX := float32(22)
+			if b.TaskState > 0 {
+				indentX = 24
+				if curY+lineH >= 0 && curY <= body.Height {
+					cb := gfx.Rect{X: body.X + padX + 2, Y: body.Y + curY + 4, Width: 14, Height: 14}
+					state.paintModernCheckbox(canvas, palette, cb, b.TaskState == 2)
+				}
+			} else if curY+lineH >= 0 && curY <= body.Height {
+				canvas.Label(b.Language, gfx.Rect{X: body.X + padX + 2, Y: body.Y + curY, Width: 20, Height: lineH}, gfx.TextStyle{
+					Size: 13, Weight: gfx.WeightSemibold, Color: palette.accent,
+				})
+			}
+			itemColor := palette.text
+			if b.TaskState == 2 {
+				itemColor = palette.muted
+			}
+			paintRichLines(b.Spans, b.Text, 13, gfx.WeightRegular, lineH, body.X+padX+indentX, max(40, contentW-indentX), itemColor)
 			curY += 3
-			totalH += 3
 		case markdown.RuleBlock:
 			if curY+8 >= 0 && curY <= body.Height {
 				canvas.Fill(gfx.Rect{X: body.X + padX, Y: body.Y + curY + 5, Width: contentW, Height: 1}, palette.border)
 			}
 			curY += 14
-			totalH += 14
 		case markdown.TableBlock:
-			rowH := float32(24)
+			rowH := float32(26)
 			boxH := float32(len(b.Rows)) * rowH
 			if len(b.Rows) > 0 && curY+boxH >= 0 && curY <= body.Height {
 				cols := max(1, len(b.Rows[0]))
 				colW := contentW / float32(cols)
+				tableOuter := gfx.Rect{X: body.X + padX, Y: body.Y + curY, Width: contentW, Height: boxH}
+				canvas.RoundedBorder(tableOuter, 6, 1, palette.border, palette.editorBackground)
 				for rIdx, row := range b.Rows {
 					ry := body.Y + curY + float32(rIdx)*rowH
-					bg := palette.editorBackground
 					w := gfx.WeightRegular
 					if rIdx == 0 {
-						bg = palette.tabs
+						canvas.Fill(gfx.Rect{X: body.X + padX + 1, Y: ry + 1, Width: contentW - 2, Height: rowH - 1}, palette.tabs)
 						w = gfx.WeightSemibold
+					} else if rIdx%2 == 1 {
+						alt := surface.sidebar
+						alt.Alpha = 0.35
+						canvas.Fill(gfx.Rect{X: body.X + padX + 1, Y: ry, Width: contentW - 2, Height: rowH}, alt)
 					}
-					canvas.Fill(gfx.Rect{X: body.X + padX, Y: ry, Width: contentW, Height: rowH}, bg)
-					canvas.Fill(gfx.Rect{X: body.X + padX, Y: ry + rowH - 1, Width: contentW, Height: 1}, palette.border)
+					if rIdx > 0 {
+						canvas.Fill(gfx.Rect{X: body.X + padX, Y: ry, Width: contentW, Height: 1}, palette.border)
+					}
 					for cIdx := 0; cIdx < cols && cIdx < len(row); cIdx++ {
-						cellRect := gfx.Rect{X: body.X + padX + float32(cIdx)*colW + 6, Y: ry, Width: max(12, colW-10), Height: rowH}
+						if cIdx > 0 {
+							canvas.Fill(gfx.Rect{X: body.X + padX + float32(cIdx)*colW, Y: ry, Width: 1, Height: rowH}, palette.border)
+						}
+						cellRect := gfx.Rect{X: body.X + padX + float32(cIdx)*colW + 8, Y: ry, Width: max(12, colW-14), Height: rowH}
 						canvas.Label(canvas.FitLine(row[cIdx], 12, w, cellRect.Width), cellRect, gfx.TextStyle{Size: 12, Weight: w, Color: palette.text})
 					}
 				}
 			}
 			curY += boxH + 10
-			totalH += boxH + 10
 		default:
-			lines := wrapCanvasLines(canvas, b.Text, 13, gfx.WeightRegular, contentW)
-			lineH := float32(21)
-			for _, ln := range lines {
-				if curY+lineH >= 0 && curY <= body.Height {
-					canvas.Label(ln, gfx.Rect{X: body.X + padX, Y: body.Y + curY, Width: contentW, Height: lineH}, gfx.TextStyle{Size: 13, Color: palette.text})
-				}
-				curY += lineH
-				totalH += lineH
-			}
+			lineH := float32(22)
+			paintRichLines(b.Spans, b.Text, 13, gfx.WeightRegular, lineH, body.X+padX, contentW, palette.text)
 			curY += 8
-			totalH += 8
 		}
+		totalH += curY - startCurY
 		state.appendMarkdownSyncAnchor(b, blockTop, totalH-padY)
 	}
 	totalH += padY
@@ -188,6 +292,157 @@ func (state *model) paintMarkdownPreview(canvas *gfx.Canvas, bounds gfx.Rect, do
 	state.markdownScrollY = min(state.markdownScrollY, state.markdownMaxScroll)
 }
 
+func paintHighlightedPreviewCodeLine(canvas *gfx.Canvas, line string, runs []components.CodeEditorRun, bounds gfx.Rect, monoFace gfx.MonoFace, cellW float32, defaultInk gfx.Color) {
+	maxCols := max(4, int(bounds.Width/max(4, cellW)))
+	cursor := 0
+	x := bounds.X
+	colCount := 0
+	emitSeg := func(seg string, ink gfx.Color) bool {
+		if seg == "" {
+			return true
+		}
+		runes := utf8.RuneCountInString(seg)
+		if colCount+runes > maxCols {
+			keep := max(0, maxCols-colCount)
+			seg = truncateRunes(seg, keep)
+			runes = keep
+		}
+		if seg != "" {
+			segW := float32(visualMonoColumns(seg)) * cellW
+			canvas.Label(seg, gfx.Rect{X: x, Y: bounds.Y, Width: max(8, bounds.X+bounds.Width-x), Height: bounds.Height}, gfx.TextStyle{
+				Size: 12, Color: ink, Mono: true, MonoFace: monoFace,
+			})
+			x += segW
+			colCount += runes
+		}
+		return colCount < maxCols
+	}
+	for _, r := range runs {
+		s := max(cursor, r.Start)
+		e := min(len(line), r.End)
+		if s > cursor {
+			if !emitSeg(line[cursor:s], defaultInk) {
+				return
+			}
+		}
+		if e > s {
+			if !emitSeg(line[s:e], r.Color) {
+				return
+			}
+			cursor = e
+		}
+	}
+	if cursor < len(line) {
+		emitSeg(line[cursor:], defaultInk)
+	}
+}
+
+func truncateRunes(s string, maxRunes int) string {
+	if maxRunes <= 0 {
+		return ""
+	}
+	n := 0
+	for idx := range s {
+		if n == maxRunes {
+			return s[:idx]
+		}
+		n++
+	}
+	return s
+}
+
+func visualMonoColumns(s string) int {
+	cols := 0
+	for _, r := range s {
+		if r == '\t' {
+			cols += 4
+		} else if isWidePreviewRune(r) {
+			cols += 2
+		} else {
+			cols++
+		}
+	}
+	return cols
+}
+
+func isWidePreviewRune(r rune) bool {
+	return unicode.Is(unicode.Han, r) ||
+		unicode.Is(unicode.Hiragana, r) ||
+		unicode.Is(unicode.Katakana, r) ||
+		unicode.Is(unicode.Hangul, r) ||
+		(r >= 0x3000 && r <= 0x303F) ||
+		(r >= 0xFF00 && r <= 0xFFEF)
+}
+
+func wrapRichMarkdownSpans(canvas *gfx.Canvas, spans []markdown.InlineSpan, baseSize, baseWeight, monoCellW, maxW float32) []mdWrappedLine {
+	if len(spans) == 0 || maxW < 24 {
+		return []mdWrappedLine{{}}
+	}
+	measure := func(kind markdown.SpanKind, txt string) float32 {
+		switch kind {
+		case markdown.SpanCode:
+			return float32(visualMonoColumns(txt))*monoCellW + 10
+		case markdown.SpanBold:
+			return canvas.TextWidthWeight(txt, baseSize, gfx.WeightSemibold)
+		case markdown.SpanLink:
+			return canvas.TextWidthWeight(txt, baseSize, gfx.WeightMedium)
+		default:
+			return canvas.TextWidthWeight(txt, baseSize, baseWeight)
+		}
+	}
+
+	var lines []mdWrappedLine
+	var cur mdWrappedLine
+	curW := float32(0)
+
+	pushToken := func(kind markdown.SpanKind, tok, url string) {
+		if tok == "" {
+			return
+		}
+		if curW == 0 && tok == " " && kind == markdown.SpanPlain {
+			return
+		}
+		w := measure(kind, tok)
+		if curW > 0 && curW+w > maxW {
+			lines = append(lines, cur)
+			cur = mdWrappedLine{}
+			curW = 0
+			if tok == " " && kind == markdown.SpanPlain {
+				return
+			}
+		}
+		// Merge adjacent plain/bold/italic/strike fragments on the same line (except code pills & links).
+		if kind != markdown.SpanCode && kind != markdown.SpanLink && len(cur.frags) > 0 {
+			last := &cur.frags[len(cur.frags)-1]
+			if last.kind == kind && last.url == url {
+				combined := last.text + tok
+				cw := measure(kind, combined)
+				curW = curW - last.width + cw
+				last.text = combined
+				last.width = cw
+				return
+			}
+		}
+		cur.frags = append(cur.frags, mdStyledFragment{kind: kind, text: tok, url: url, width: w})
+		curW += w
+	}
+
+	for _, sp := range spans {
+		if sp.Kind == markdown.SpanCode || sp.Kind == markdown.SpanLink {
+			pushToken(sp.Kind, sp.Text, sp.URL)
+			continue
+		}
+		for _, tok := range splitCJKAndWordUnits(sp.Text) {
+			pushToken(sp.Kind, tok, sp.URL)
+		}
+	}
+	if len(cur.frags) > 0 || len(lines) == 0 {
+		lines = append(lines, cur)
+	}
+	return lines
+}
+
+// wrapCanvasLines wraps plain text with CJK rune-level and Latin word-level line breaking.
 func wrapCanvasLines(canvas *gfx.Canvas, text string, size float32, weight float32, maxW float32) []string {
 	if text == "" {
 		return []string{""}
@@ -195,21 +450,58 @@ func wrapCanvasLines(canvas *gfx.Canvas, text string, size float32, weight float
 	if canvas.TextWidthWeight(text, size, weight) <= maxW || maxW < 24 {
 		return []string{text}
 	}
-	words := strings.Fields(text)
-	if len(words) <= 1 {
+	tokens := splitCJKAndWordUnits(text)
+	var out []string
+	var cur strings.Builder
+	for _, tok := range tokens {
+		if cur.Len() == 0 && tok == " " {
+			continue
+		}
+		cand := cur.String() + tok
+		if cur.Len() > 0 && canvas.TextWidthWeight(cand, size, weight) > maxW {
+			out = append(out, strings.TrimRight(cur.String(), " "))
+			cur.Reset()
+			if tok == " " {
+				continue
+			}
+		}
+		cur.WriteString(tok)
+	}
+	if cur.Len() > 0 {
+		out = append(out, strings.TrimRight(cur.String(), " "))
+	}
+	if len(out) == 0 {
 		return []string{canvas.FitLine(text, size, weight, maxW)}
 	}
-	var out []string
-	cur := words[0]
-	for _, w := range words[1:] {
-		cand := cur + " " + w
-		if canvas.TextWidthWeight(cand, size, weight) <= maxW {
-			cur = cand
-		} else {
-			out = append(out, cur)
-			cur = w
+	return out
+}
+
+func splitCJKAndWordUnits(s string) []string {
+	var units []string
+	var asciiWord strings.Builder
+	flushWord := func() {
+		if asciiWord.Len() > 0 {
+			units = append(units, asciiWord.String())
+			asciiWord.Reset()
 		}
 	}
-	out = append(out, cur)
-	return out
+	for _, r := range s {
+		switch {
+		case r == ' ' || r == '\t':
+			flushWord()
+			if len(units) == 0 || units[len(units)-1] != " " {
+				units = append(units, " ")
+			}
+		case isWidePreviewRune(r):
+			flushWord()
+			units = append(units, string(r))
+		default:
+			asciiWord.WriteRune(r)
+			if r == '-' || r == '/' {
+				flushWord()
+			}
+		}
+	}
+	flushWord()
+	return units
 }

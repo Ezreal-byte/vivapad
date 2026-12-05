@@ -17,6 +17,8 @@ const (
 	timestampCommand           = "Convert Timestamp"
 	formatDocumentCommand      = "Format Document"
 	extractRegexMatchesCommand = "Extract Regex Matches"
+	unescapeJSONCommand        = "Unescape & Format JSON"
+	repairDirtyJSONCommand     = "Repair & Format Dirty JSON"
 )
 
 type textTransform func(string) (string, error)
@@ -29,6 +31,8 @@ type textTool struct {
 var structuredTools = []textTool{
 	{"Format JSON (2 Spaces)", func(src string) (string, error) { return texttools.FormatJSON(src, "  ") }},
 	{"Format JSON (4 Spaces)", func(src string) (string, error) { return texttools.FormatJSON(src, "    ") }},
+	{unescapeJSONCommand, func(src string) (string, error) { return texttools.UnescapeAndFormatJSON(src, "  ") }},
+	{repairDirtyJSONCommand, func(src string) (string, error) { return texttools.RepairAndFormatJSON(src, "  ") }},
 	{"Minify JSON", texttools.MinifyJSON},
 	{"Sort JSON Keys", func(src string) (string, error) { return texttools.SortJSONKeys(src, "  ") }},
 	{"JSON to YAML", texttools.JSONToYAML},

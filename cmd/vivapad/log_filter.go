@@ -120,7 +120,7 @@ func (state *model) openLogFilter() {
 	lf.open = true
 	lf.doc = state.space.Current()
 	lf.focusPend = true
-	state.resultsOpen = false
+	state.activeBottomDock = "logfilter"
 	state.closeIncrementalSearch()
 	state.invalidator.Invalidate()
 }

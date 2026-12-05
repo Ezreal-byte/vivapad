@@ -62,12 +62,48 @@ func (state *model) selectAllLarge(doc *document.Document) {
 
 func (state *model) clearLargeSelection(doc *document.Document) {
 	for _, view := range state.largeViews[doc] {
-		if view != nil && view.selectAll {
-			view.selectAll = false
-			view.anchor = view.caret
-			state.clearLargeSelectionNotice()
+		if view != nil {
+			if view.selectAll {
+				view.selectAll = false
+				view.anchor = view.caret
+				state.clearLargeSelectionNotice()
+			}
+			view.rangeActive = false
 		}
 	}
+}
+
+func (state *model) copyLargeByteSpan(doc *document.Document, startOff, endOff int64) {
+	if endOff <= startOff {
+		return
+	}
+	spanLen := endOff - startOff
+	if spanLen > largeCopyLimit {
+		state.notice = state.tr("Selection too large to copy (limit 128 MiB)", "选中范围过大，无法复制（上限 128 MiB）")
+		return
+	}
+	if doc.OverlaySaving() || state.largeSave != nil {
+		state.notice = state.tr("Saving large file; copy is unavailable", "正在保存大文件，暂时无法复制")
+		return
+	}
+	var source io.ReaderAt = doc.LargeFile()
+	if doc.Overlay() != nil {
+		source = doc.Overlay()
+	}
+	buf := make([]byte, spanLen)
+	n, err := source.ReadAt(buf, startOff)
+	if err != nil && !errors.Is(err, io.EOF) {
+		state.notice = err.Error()
+		return
+	}
+	sanitized := strings.ToValidUTF8(string(buf[:n]), "\uFFFD")
+	if err := largeClipboardWrite(sanitized); err != nil {
+		state.notice = err.Error()
+		return
+	}
+	state.recordClipboardHistory(sanitized)
+	lines := strings.Count(sanitized, "\n") + 1
+	state.notice = fmt.Sprintf(state.tr("Copied %d lines (%s)", "已跨屏复制 %d 行（%s）"), lines, largeSelectionSize(int64(n)))
 }
 
 func (state *model) clearLargeSelectionNotice() {

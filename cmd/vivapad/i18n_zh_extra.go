@@ -12,6 +12,10 @@ var preferenceChineseExtra = map[string]string{
 	udlManagerCommand:         "自定义语言 (UDL)...",
 	tabOverflowPickerCommand:  "切换已打开标签...",
 	exportMarkdownHTMLCommand: "导出 Markdown 为 HTML...",
+	unescapeJSONCommand:       "去转义并格式化 JSON",
+	repairDirtyJSONCommand:    "修复并格式化非标 JSON",
+	splitHorizontallyCommand:  "上下分屏视图",
+	textPipelineCommand:       "流式文本管道…",
 
 	// Status bar, popup chrome, and view tooltips.
 	"INS":                      "插入",

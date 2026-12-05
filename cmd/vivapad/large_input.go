@@ -51,8 +51,24 @@ func (view *largeView) logicalOffset(index int) int64 {
 }
 
 func (state *model) largeEditRange(doc *document.Document) (int64, int64, bool) {
-	if state.largeView(doc, state.activePane).selectAll {
+	v := state.largeView(doc, state.activePane)
+	if v.selectAll {
 		return 0, doc.Overlay().Len(), true
+	}
+	if v.rangeActive && v.rangeAnchor != v.rangeCaret {
+		lo, hi := min(v.rangeAnchor, v.rangeCaret), max(v.rangeAnchor, v.rangeCaret)
+		start, err := doc.Overlay().AlignToRune(lo)
+		if err != nil {
+			state.notice = err.Error()
+			return 0, 0, false
+		}
+		end, err := doc.Overlay().AlignToRune(hi)
+		if err != nil {
+			state.notice = err.Error()
+			return 0, 0, false
+		}
+		v.rangeActive = false
+		return start, end, true
 	}
 	state.refreshLargeWindow(doc, state.activePane)
 	view := state.largeView(doc, state.activePane)

@@ -279,6 +279,12 @@ func (state *model) resolveTextInput(context app.TextInputContext) *app.TextInpu
 	if state.functionListVisible && state.activeDock() == "functions" && context.ID == functionFilterID {
 		return &app.TextInput{Editor: state.functionFilter}
 	}
+	if state.menuOpen == 5 && context.ID == languageFilterID {
+		return &app.TextInput{Editor: state.ensureLanguageFilter()}
+	}
+	if state.pipelineVisible() && context.ID == pipelineQueryID {
+		return &app.TextInput{Editor: state.ensurePipelineUI().query}
+	}
 	if state.outlineVisible && state.activeDock() == "outline" && context.ID == outlineFilterID {
 		return &app.TextInput{Editor: state.ensureOutlineFilter()}
 	}
@@ -311,6 +317,9 @@ func (state *model) resolveTextInput(context app.TextInputContext) *app.TextInpu
 						state.notice = ""
 					}
 					state.clearLargeSearchNotice()
+				}
+				if state.searchOpen && !state.filesDialogOpen {
+					state.livePreviewFindMatch()
 				}
 			}
 			return app.TextStateOf(state.query), nil

@@ -13,6 +13,8 @@ import (
 type compressedDocMeta struct {
 	archivePath string
 	innerName   string
+	entryPath   string
+	entries     []string
 	displayName string
 	cleanup     func() error
 }
@@ -98,6 +100,8 @@ func (state *model) openPathOrCompressed(path string, openPlain func(string) err
 	state.compressedArchives[doc] = &compressedDocMeta{
 		archivePath: extracted.ArchivePath,
 		innerName:   extracted.InnerName,
+		entryPath:   extracted.EntryPath,
+		entries:     extracted.Entries,
 		displayName: extracted.DisplayName,
 		cleanup:     extracted.Cleanup,
 	}
@@ -106,11 +110,65 @@ func (state *model) openPathOrCompressed(path string, openPlain func(string) err
 		state.readOnly = make(map[*document.Document]bool)
 	}
 	state.readOnly[doc] = true
-	state.assignKnownSyntaxLanguage(doc, filepath.Ext(extracted.InnerName))
+	state.assignKnownSyntaxLanguage(doc, syntax.InferModeFromFilename(extracted.InnerName))
 	msg := fmt.Sprintf(state.tr("Stream-opened %s (Read-Only)", "已零解压流式直开 %s（只读）"), extracted.DisplayName)
 	state.notice = msg
 	state.showToast(msg)
 	return nil
+}
+
+func (state *model) cycleCompressedArchiveEntry(doc *document.Document) {
+	if doc == nil || state.compressedArchives == nil {
+		return
+	}
+	meta := state.compressedArchives[doc]
+	if meta == nil || len(meta.entries) <= 1 {
+		return
+	}
+	curIdx := 0
+	for i, e := range meta.entries {
+		if e == meta.entryPath {
+			curIdx = i
+			break
+		}
+	}
+	nextEntry := meta.entries[(curIdx+1)%len(meta.entries)]
+	extracted, err := compressedlog.OpenEntryToTemp(meta.archivePath, nextEntry, compressedlog.MaxDecompressedBytes)
+	if err != nil {
+		state.notice = err.Error()
+		return
+	}
+	idx := state.documentIndex(doc)
+	if idx >= 0 {
+		_ = state.space.Close(idx, true)
+		state.releaseDocument(doc)
+	}
+	if err := state.space.OpenInteractive(extracted.TempPath); err != nil {
+		if extracted.Cleanup != nil {
+			_ = extracted.Cleanup()
+		}
+		state.notice = err.Error()
+		return
+	}
+	opened := state.space.Current()
+	state.compressedArchives[opened] = &compressedDocMeta{
+		archivePath: extracted.ArchivePath,
+		innerName:   extracted.InnerName,
+		entryPath:   extracted.EntryPath,
+		entries:     extracted.Entries,
+		displayName: extracted.DisplayName,
+		cleanup:     extracted.Cleanup,
+	}
+	opened.Name = extracted.DisplayName
+	if state.readOnly == nil {
+		state.readOnly = make(map[*document.Document]bool)
+	}
+	state.readOnly[opened] = true
+	state.assignKnownSyntaxLanguage(opened, syntax.InferModeFromFilename(extracted.InnerName))
+	state.activateOpenedDocument(opened)
+	msg := fmt.Sprintf(state.tr("Switched archive entry: %s", "已切换归档条目：%s"), extracted.InnerName)
+	state.notice = msg
+	state.showToast(msg)
 }
 
 func (state *model) assignKnownSyntaxLanguage(doc *document.Document, modeOrExt string) {
@@ -129,7 +187,8 @@ func (state *model) assignKnownSyntaxLanguage(doc *document.Document, modeOrExt 
 		candidate = ".ts"
 	}
 	_, known := syntax.LanguageByMode(candidate)
-	if !known && !(strings.HasPrefix(candidate, "udl:") && state.udlForMode(candidate) != nil) {
+	_, modern := syntax.ModernModeDisplayLabel(candidate)
+	if !known && !modern && !(strings.HasPrefix(candidate, "udl:") && state.udlForMode(candidate) != nil) {
 		return
 	}
 	if state.languages == nil {

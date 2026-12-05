@@ -119,6 +119,37 @@ func (state *model) startOverlaySave(doc *document.Document) {
 	state.invalidator.Invalidate()
 }
 
+func (state *model) startOverlaySaveAs(doc *document.Document, targetPath string) {
+	state.cancelLargeComposition(doc)
+	if state.largeSave != nil {
+		state.notice = document.ErrOverlaySaveInProgress.Error()
+		return
+	}
+	if state.monitors[doc] != nil || state.readOnly[doc] || state.largeReplace != nil {
+		state.notice = document.ErrLargeFileReadOnly.Error()
+		return
+	}
+	work, err := doc.BeginOverlaySaveAs(targetPath)
+	if err != nil {
+		state.notice = err.Error()
+		return
+	}
+	state.cancelLargeSearch()
+	state.cancelLargeEnd()
+	state.cancelLargeCopy()
+	ctx, cancel := context.WithCancel(context.Background())
+	job := &overlaySaveJob{doc: doc, work: work, cancel: cancel, done: make(chan struct{})}
+	state.largeSave = job
+	state.notice = state.tr("Saving large file as...", "正在另存为大文件…")
+	wake := state.invalidator.Invalidate
+	go func() {
+		work.Run(ctx)
+		close(job.done)
+		wake()
+	}()
+	state.invalidator.Invalidate()
+}
+
 func (state *model) cancelOverlayDialog() {
 	if len(state.largeRecovery) > 0 {
 		state.keepLargeRecovery()

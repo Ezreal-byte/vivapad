@@ -125,6 +125,7 @@ func (state *model) startFileSearch() {
 func (state *model) startReplacePreview() {
 	generation := state.cancelFileSearch()
 	state.filesMessage = ""
+	state.replaceExcluded = nil
 	root, pattern, query, replacement, options := state.filesRoot.String(), state.filesPattern.String(), state.query.String(), state.replacement.String(), state.searchOptions
 	recursive, encoding := state.filesRecursive, state.filesEncoding
 	ctx, cancel := context.WithCancel(context.Background())
@@ -160,7 +161,20 @@ func (state *model) startReplaceApply() {
 	if state.replacePlan == nil || state.filesApplying {
 		return
 	}
-	for _, change := range state.replacePlan.Changes {
+	filteredChanges := make([]searchfiles.FileChange, 0, len(state.replacePlan.Changes))
+	totalRepl := 0
+	for _, ch := range state.replacePlan.Changes {
+		if state.replaceExcluded != nil && state.replaceExcluded[ch.Path] {
+			continue
+		}
+		filteredChanges = append(filteredChanges, ch)
+		totalRepl += ch.Count
+	}
+	if len(filteredChanges) == 0 {
+		state.notice = state.tr("Select at least one file to replace", "请至少勾选一个要替换的文件")
+		return
+	}
+	for _, change := range filteredChanges {
 		for _, doc := range state.space.Documents {
 			if !matchesReplacePath(doc.Path, change.Path) {
 				continue
@@ -179,7 +193,10 @@ func (state *model) startReplaceApply() {
 			}
 		}
 	}
-	generation, plan := state.searchReplies.advance(), state.replacePlan
+	selectedPlan := *state.replacePlan
+	selectedPlan.Changes = filteredChanges
+	selectedPlan.Replacements = totalRepl
+	generation, plan := state.searchReplies.advance(), &selectedPlan
 	state.filesApplying = true
 	state.notice = "Replacing files..."
 	go func() {
@@ -289,6 +306,7 @@ func (state *model) consumeFileSearch() {
 	state.resultDocuments, state.resultOpenDocuments = nil, false
 	state.resultQuery = reply.query
 	state.resultsOpen, state.filesDialogOpen = true, false
+	state.activeBottomDock = "results"
 	state.notice = fmt.Sprintf("%d matches in %d files (%d skipped)", len(reply.result.Matches), reply.result.FilesSearched, reply.result.FilesSkipped)
 }
 
@@ -544,6 +562,7 @@ func (state *model) findAllCurrent() {
 	state.resultOffset, state.resultSelected, state.resultDocument, state.resultQuery = 0, -1, doc, query
 	state.resultDocuments, state.resultOpenDocuments = nil, false
 	state.resultsOpen, state.searchOpen, state.goToOpen = true, false, false
+	state.activeBottomDock = "results"
 	state.notice = fmt.Sprintf("%d matches in current document", len(result.Matches))
 	if result.Truncated {
 		state.notice = "Showing first 2000 matches in current document"
@@ -599,6 +618,7 @@ func (state *model) findAllOpenDocuments() {
 	state.resultOffset, state.resultSelected, state.resultQuery = 0, -1, query
 	state.resultDocument, state.resultDocuments, state.resultOpenDocuments = nil, sources, true
 	state.resultsOpen, state.searchOpen, state.goToOpen = true, false, false
+	state.activeBottomDock = "results"
 	state.notice = fmt.Sprintf("%d matches in open documents", len(result.Matches))
 	if result.Truncated {
 		state.notice = "Showing first 2000 matches in open documents"

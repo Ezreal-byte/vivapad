@@ -589,6 +589,10 @@ var preferenceChinese = map[string]string{
 	"No word completion":                                      "没有匹配的单词补全项",
 	"Place the caret within a path to complete it":            "请将光标放在文件路径中再触发补全",
 	"No path completion":                                      "没有匹配的路径补全项",
+	splitHorizontallyCommand:                                  "上下分屏视图",
+	textPipelineCommand:                                       "流式文本管道…",
+	unescapeJSONCommand:                                       "去转义并格式化 JSON",
+	repairDirtyJSONCommand:                                    "容错修复非标 JSON",
 }
 
 func (state *model) preferenceText(label string) string {

@@ -31,11 +31,11 @@ var menuCommands = [...][]string{
 		"Replace in Files...", "Find All in Current Document", "Find All in Open Documents", "Replace All in Open Documents",
 		"Clear Marks", "Next Change", "Previous Change", "Clear Change History",
 	},
-	{"Show Line Numbers", "Word Wrap", "Zoom In", "Zoom Out", "Restore Default Zoom", "Split View", "Move to Other View", "Clone to Other View", "Folder as Workspace", "Show Symbol", "Tab", "Fold All", "Unfold All", "Fold Current Level", "Unfold Current Level", "Fold Level", "Unfold Level", "Document Map", "Function List", "Document List", "Synchronize Vertical Scrolling", "Synchronize Horizontal Scrolling", compareMenu, outlinePanelCommand, markdownPreviewCommand, hexViewCommand, stickyScrollCommand, projectPanelCommand, "Monitoring (tail -f)", "Synchronize Zoom Across Views", "Focus on Another View", "Hide Lines", textDirectionRTL, textDirectionLTR, "Summary...", "Always on Top", "Toggle Full Screen Mode", distractionFreeCommand, namedBrowserMenuCommand, postItCommand, themeMenuCommand},
+	{"Show Line Numbers", "Word Wrap", "Zoom In", "Zoom Out", "Restore Default Zoom", "Split View", "Move to Other View", "Clone to Other View", "Folder as Workspace", "Show Symbol", "Tab", "Fold All", "Unfold All", "Fold Current Level", "Unfold Current Level", "Fold Level", "Unfold Level", "Document Map", "Function List", "Document List", "Synchronize Vertical Scrolling", "Synchronize Horizontal Scrolling", compareMenu, outlinePanelCommand, markdownPreviewCommand, hexViewCommand, stickyScrollCommand, projectPanelCommand, "Monitoring (tail -f)", "Synchronize Zoom Across Views", "Focus on Another View", "Hide Lines", textDirectionRTL, textDirectionLTR, "Summary...", "Always on Top", "Toggle Full Screen Mode", distractionFreeCommand, namedBrowserMenuCommand, postItCommand, splitHorizontallyCommand, themeMenuCommand},
 	{"Unix (LF)", "Windows (CR LF)", "UTF-8", "UTF-8 BOM", "UTF-16 LE", "UTF-16 BE", "GB18030", "Windows-1252", "Character sets", batchConvertCommand},
 	{"Normal Text", "Go", "JavaScript", "TypeScript", "Python", "JSON", "HTML", "CSS", "Markdown", "SQL"},
 	{"Preferences...", "Tab Width: 2", "Tab Width: 4", "Tab Width: 8", "Indent: Language Default", "Indent: Tabs", "Indent: Spaces", "Auto Indent", "Pair Brackets", "Date Time Format...", "Change History: Margin", "Change History: Indicator", "Change History: Both", "Change History: Off", shortcutMapperCommand, styleConfiguratorCommand, nppImportCommand, installCLICommand},
-	{"MD5", "SHA-1", "SHA-256", "SHA-512", structuredToolsMenu, encodingToolsMenu, compareMenu, formatDocumentCommand, filterLinesCommand, extractRegexMatchesCommand, extensionsCommand, enableLargeEditCommand, csvTableCommand, snippetsCommand, closedDraftsCommand, timeSliceCommand, clipboardRingCommand},
+	{"MD5", "SHA-1", "SHA-256", "SHA-512", structuredToolsMenu, encodingToolsMenu, compareMenu, formatDocumentCommand, filterLinesCommand, extractRegexMatchesCommand, extensionsCommand, enableLargeEditCommand, csvTableCommand, snippetsCommand, closedDraftsCommand, timeSliceCommand, clipboardRingCommand, textPipelineCommand},
 	{"Record Macro", "Stop Recording", "Playback Macro", "Save Current Recorded Macro...", "Run a Macro Multiple Times...", "Playback 5 Times", "Clear Macro", "Saved Macros"},
 	{"Run..."},
 	{},
@@ -147,16 +147,22 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 		status = 0
 	}
 	bottom := size.Height - status
-	showResults := state.fileResultsVisible()
-	showLogFilter := state.logFilterVisible() && !showResults
-	resultsH, filterH := float32(0), float32(0)
-	if showResults {
-		resultsH = state.activeResultPaneHeight(size.Height)
-		bottom -= resultsH
-	} else if showLogFilter {
-		filterH = state.logFilterPanelHeight(size.Height)
-		bottom -= filterH
+	bottomDocks := state.activeBottomDocks()
+	activeDock := state.resolvedBottomDock()
+	dockSwitcherH := float32(0)
+	if len(bottomDocks) > 1 {
+		dockSwitcherH = 26
 	}
+	dockBodyH := float32(0)
+	switch activeDock {
+	case "results":
+		dockBodyH = state.activeResultPaneHeight(size.Height)
+	case "logfilter":
+		dockBodyH = state.logFilterPanelHeight(size.Height)
+	case "pipeline":
+		dockBodyH = state.pipelinePanelHeight(size.Height)
+	}
+	bottom -= dockSwitcherH + dockBodyH
 	if state.searchOpen {
 		bottom -= state.searchPanelHeight()
 	} else if state.goToOpen {
@@ -234,10 +240,20 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 	} else if state.incrementOpen {
 		state.paintIncrementalSearch(canvas, size.Width, bottom)
 	}
-	if showResults {
-		state.paintFileResults(canvas, size.Width, size.Height-status-resultsH, resultsH)
-	} else if showLogFilter {
-		state.paintLogFilterPanel(canvas, size.Width, size.Height-status-filterH, filterH)
+	if dockBodyH > 0 {
+		dockTop := size.Height - status - dockBodyH - dockSwitcherH
+		if dockSwitcherH > 0 {
+			state.paintBottomDockSwitcher(canvas, size.Width, dockTop, bottomDocks, activeDock)
+			dockTop += dockSwitcherH
+		}
+		switch activeDock {
+		case "results":
+			state.paintFileResults(canvas, size.Width, dockTop, dockBodyH)
+		case "logfilter":
+			state.paintLogFilterPanel(canvas, size.Width, dockTop, dockBodyH)
+		case "pipeline":
+			state.paintPipelinePanel(canvas, size.Width, dockTop, dockBodyH)
+		}
 	}
 	if !state.distractionFree && !postIt {
 		state.paintStatus(canvas, size.Width, size.Height-statusHeight)
@@ -646,7 +662,16 @@ func (state *model) paintTabs(canvas *gfx.Canvas, width float32) {
 	}
 	canvas.HitWithOptions(tabBarID, gfx.Rect{Y: y, Width: contentWidth, Height: tabHeight}, state.tr("Double-click to create new tab", "双击空白处新建标签页"), gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	const tabGap = float32(4)
+	if state.tabCloseLockedWidth > 0 {
+		h := canvas.Hovered()
+		if h != tabBarID && h.Scope() != tabScope && h.Scope() != tabCloseScope && h.Scope() != tabPinScope {
+			state.tabCloseLockedWidth = 0
+		}
+	}
 	tabWidthFor := func(index int) float32 {
+		if state.tabCloseLockedWidth > 0 {
+			return state.tabCloseLockedWidth
+		}
 		doc := state.space.Documents[index]
 		if doc.Path == "" && isDefaultUntitledName(doc.Name) {
 			return 154
@@ -787,6 +812,7 @@ func (state *model) paintTabs(canvas *gfx.Canvas, width float32) {
 		state.focusEditorOnTabClick(canvas)
 	}
 	if closed >= 0 {
+		state.tabCloseLockedWidth = tabWidthFor(closed)
 		state.closeTab(closed)
 	}
 	if pinning >= 0 {
@@ -865,9 +891,29 @@ func (state *model) paintEditor(canvas *gfx.Canvas, bounds gfx.Rect) {
 	if !state.splitEnabled {
 		if state.shouldShowMarkdownPreview(state.space.Current()) {
 			state.paintMarkdownSplit(canvas, bounds, state.space.Current())
+			state.paintTabDragSplitOverlay(canvas, bounds)
 			return
 		}
 		state.paintPane(canvas, bounds, 0, state.space.Current())
+		state.paintTabDragSplitOverlay(canvas, bounds)
+		return
+	}
+	state.splitWidth = bounds.Width
+	state.splitHeight = bounds.Height
+	if state.splitHorizontal {
+		posY := state.splitVerticalPosition(bounds.Height)
+		topPane := gfx.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: posY}
+		divider := gfx.Rect{X: bounds.X, Y: bounds.Y + posY, Width: bounds.Width, Height: 8}
+		bottomTabs := gfx.Rect{X: bounds.X, Y: divider.Y + 8, Width: bounds.Width, Height: tabHeight}
+		bottomPane := gfx.Rect{X: bounds.X, Y: bottomTabs.Y + tabHeight, Width: bounds.Width, Height: max(40, bounds.Height-posY-8-tabHeight)}
+		state.paintPane(canvas, topPane, 0, state.paneDocument(0))
+		canvas.Fill(divider, palette.tabs)
+		canvas.Fill(gfx.Rect{X: divider.X, Y: divider.Y + 3, Width: divider.Width, Height: 1}, palette.border)
+		canvas.HitWithOptions(splitterID, divider, "Resize editor views", gfx.HitOptions{Role: gfx.RoleSlider, Cursor: gfx.PointerCursorResizeVertical})
+		state.paintPaneTabs(canvas, 1, bottomTabs)
+		state.paintPane(canvas, bottomPane, 1, state.paneDocument(1))
+		state.syncScrollAfterPaint()
+		state.paintTabDragSplitOverlay(canvas, bounds)
 		return
 	}
 	position := state.splitPosition(bounds.Width)
@@ -880,6 +926,45 @@ func (state *model) paintEditor(canvas *gfx.Canvas, bounds gfx.Rect) {
 	canvas.HitWithOptions(splitterID, divider, "Resize editor views", gfx.HitOptions{Role: gfx.RoleSlider, Cursor: gfx.PointerCursorResizeHorizontal})
 	state.paintPane(canvas, right, 1, state.paneDocument(1))
 	state.syncScrollAfterPaint()
+	state.paintTabDragSplitOverlay(canvas, bounds)
+}
+
+func (state *model) paintTabDragSplitOverlay(canvas *gfx.Canvas, bounds gfx.Rect) {
+	state.tabDropSplitZone = 0
+	if !state.tabDragging || state.tabDragDoc == nil || bounds.Width < 320 || bounds.Height < 180 {
+		return
+	}
+	px, py := state.tabDragX, state.tabDragY
+	if px < bounds.X || px > bounds.X+bounds.Width || py < bounds.Y+28 || py > bounds.Y+bounds.Height {
+		return
+	}
+	var dropRect gfx.Rect
+	var label string
+	if px >= bounds.X+bounds.Width*0.74 {
+		state.tabDropSplitZone = 1
+		dropRect = gfx.Rect{X: bounds.X + bounds.Width/2, Y: bounds.Y + 4, Width: bounds.Width/2 - 4, Height: bounds.Height - 8}
+		label = state.tr("Release to Split Right", "松开以在右侧分屏打开")
+	} else if py >= bounds.Y+bounds.Height*0.74 {
+		state.tabDropSplitZone = 2
+		dropRect = gfx.Rect{X: bounds.X + 4, Y: bounds.Y + bounds.Height/2, Width: bounds.Width - 8, Height: bounds.Height/2 - 4}
+		label = state.tr("Release to Split Down", "松开以在下方上下分屏打开")
+	} else {
+		return
+	}
+	palette := state.palette()
+	canvas.Rounded(dropRect, 10, gfx.RGBA(99, 102, 241, 0.14))
+	canvas.RoundedBorder(dropRect, 10, 2, palette.accent, gfx.Color{})
+	pillW := min(dropRect.Width-24, max(160, canvas.TextWidthWeight(label, 12.5, gfx.WeightSemibold)+34))
+	pillH := float32(34)
+	pill := gfx.Rect{
+		X:      dropRect.X + (dropRect.Width-pillW)/2,
+		Y:      dropRect.Y + (dropRect.Height-pillH)/2,
+		Width:  pillW,
+		Height: pillH,
+	}
+	canvas.Elevate(pill, 17, gfx.ShadowMD)
+	canvas.RoundedBorder(pill, 17, 1, palette.accent, palette.popup)
+	canvas.LabelCenter(label, pill, gfx.TextStyle{Size: 12.5, Weight: gfx.WeightSemibold, Color: palette.text})
 }
 
 func singleEditPlainASCII(editor *text.Editor, cursor, revision uint64, value string) (bool, bool) {
@@ -1241,6 +1326,19 @@ func (state *model) paintPane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc
 	} else {
 		delete(state.resourceHighlighters, doc)
 	}
+	if snapshot.HighlightLine == nil && syntax.SupportsMultilineContext(snapshot.Language) {
+		highlighter := state.multilineHighlighters[doc]
+		if highlighter == nil || highlighter.Mode() != strings.ToLower(snapshot.Language) {
+			if state.multilineHighlighters == nil {
+				state.multilineHighlighters = make(map[*document.Document]*syntax.MultilineHighlighter)
+			}
+			highlighter = syntax.NewMultilineHighlighter(snapshot.Language, &state.syntax)
+			state.multilineHighlighters[doc] = highlighter
+		}
+		snapshot.HighlightLine = highlighter.ForText(value)
+	} else {
+		delete(state.multilineHighlighters, doc)
+	}
 	state.applyUDLHighlight(doc, &snapshot)
 	var styleTokens map[gfx.Color]gfx.Color
 	if state.editorStyle != nil {
@@ -1338,6 +1436,14 @@ func (state *model) paintPane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc
 	} else if state.searchOpen && doc == state.space.Current() {
 		snapshot.Marks = state.searchMarks()
 		snapshot.CurrentMark = text.Span{Start: snapshot.SelectionStart, End: snapshot.SelectionEnd}
+		if snapshot.CurrentMark.Start == snapshot.CurrentMark.End && state.liveSearchDoc == doc && state.liveSearchMark.End > state.liveSearchMark.Start {
+			snapshot.CurrentMark = state.liveSearchMark
+			if state.renderTheme != syntax.ClassicLight {
+				liveCol := palette.accent
+				liveCol.Alpha = 0.35
+				snapshot.MarkLayers = append(snapshot.MarkLayers, components.CodeEditorMarkLayer{Spans: []text.Span{state.liveSearchMark}, Color: liveCol})
+			}
+		}
 	} else if state.markedDocument == doc {
 		snapshot.MarkLayers = append(snapshot.MarkLayers, components.CodeEditorMarkLayer{Spans: state.markedSpans, Color: palette.findMark})
 	}
