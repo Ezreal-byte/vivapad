@@ -23,18 +23,18 @@ type themePalette struct {
 }
 
 var classicPalette = themePalette{
-	menuBar: gfx.RGB24(0xf3f5f8), toolbarBar: gfx.RGB24(0xf3f5f8), toolbar: gfx.RGB24(0xffffff),
-	tabs: gfx.RGB24(0xeceff4), tab: gfx.RGB24(0xe2e6ee), activeTab: gfx.RGB24(0xffffff),
-	dock: gfx.RGB24(0xf8f9fb), mapBackground: gfx.RGB24(0xf7f8fa), statusBar: gfx.RGB24(0xf3f5f8), popup: gfx.RGB24(0xffffff),
-	chromeLine: gfx.RGB24(0xe2e6ed),
-	border:     gfx.RGB24(0xd0d5df), hover: gfx.RGB24(0xeef2f7), text: gfx.RGB24(0x272a2f), muted: gfx.RGB24(0x6b7280),
-	gutter: gfx.RGB24(0xe0e0e0), accent: gfx.RGB24(0x2563eb), danger: gfx.RGB24(0xd7263d), warning: gfx.RGB24(0xb45309),
-	selectedRow: gfx.RGB24(0xe6eefa), inputBackground: gfx.RGB24(0xffffff), invalidInput: gfx.RGB24(0xffeaed),
-	editorBackground: gfx.RGB24(0xffffff), editorForeground: gfx.RGB24(0x272a2f), gutterForeground: gfx.RGB24(0x737373),
-	selection: gfx.RGB24(0xb5d3ff), selectionText: gfx.RGB24(0x111827),
-	toolbarInk: gfx.RGB24(0x374151), toolbarDisabled: gfx.RGB24(0x9ca3af), toolbarSelected: gfx.RGB24(0xdbeafe),
-	toolbarHover: gfx.RGB24(0xe6eaf1), toolbarPressed: gfx.RGB24(0xdbe1eb), toolbarFocus: gfx.RGB24(0x2563eb), toolbarSeparator: gfx.RGB24(0xd5dbe5),
-	pin: gfx.RGB24(0x2563eb), bookmark: gfx.RGB24(0x2b68bb), mapViewport: gfx.RGB24(0xebf2ff), mapLine: gfx.RGB24(0x9ea5ac), invisible: gfx.RGB24(0x92969d),
+	menuBar: gfx.RGB24(0xf4f5f8), toolbarBar: gfx.RGB24(0xf4f5f8), toolbar: gfx.RGB24(0xffffff),
+	tabs: gfx.RGB24(0xeef0f5), tab: gfx.RGB24(0xe4e7ef), activeTab: gfx.RGB24(0xffffff),
+	dock: gfx.RGB24(0xf7f8fb), mapBackground: gfx.RGB24(0xf7f8fb), statusBar: gfx.RGB24(0xf4f5f8), popup: gfx.RGB24(0xffffff),
+	chromeLine: gfx.RGB24(0xe2e5ee),
+	border:     gfx.RGB24(0xd5dae4), hover: gfx.RGB24(0xeef1f8), text: gfx.RGB24(0x1f2430), muted: gfx.RGB24(0x64748b),
+	gutter: gfx.RGB24(0xe0e0e0), accent: gfx.RGB24(0x4f46e5), danger: gfx.RGB24(0xd7263d), warning: gfx.RGB24(0xb45309),
+	selectedRow: gfx.RGB24(0xeef2ff), inputBackground: gfx.RGB24(0xffffff), invalidInput: gfx.RGB24(0xffeaed),
+	editorBackground: gfx.RGB24(0xffffff), editorForeground: gfx.RGB24(0x1f2430), gutterForeground: gfx.RGB24(0x6e7787),
+	selection: gfx.RGB24(0xc7d7fe), selectionText: gfx.RGB24(0x111827),
+	toolbarInk: gfx.RGB24(0x374151), toolbarDisabled: gfx.RGB24(0x9ca3af), toolbarSelected: gfx.RGB24(0xe0e7ff),
+	toolbarHover: gfx.RGB24(0xe8ecf4), toolbarPressed: gfx.RGB24(0xdde3ef), toolbarFocus: gfx.RGB24(0x4f46e5), toolbarSeparator: gfx.RGB24(0xd8dde8),
+	pin: gfx.RGB24(0x4f46e5), bookmark: gfx.RGB24(0x2b68bb), mapViewport: gfx.RGB24(0xeef2ff), mapLine: gfx.RGB24(0x9ea5ac), invisible: gfx.RGB24(0x9296a1),
 	findMark:       gfx.RGBA(255, 0, 0, 100.0/255),
 	tokenMarks:     [5]gfx.Color{gfx.RGB24(0x00ffff), gfx.RGB24(0xff8000), gfx.RGB24(0xffff00), gfx.RGB24(0x8000ff), gfx.RGB24(0x008000)},
 	changeReverted: gfx.RGB24(0x40a0bf), changeSaved: gfx.RGB24(0x00a000), changeModified: gfx.RGB24(0xff8000), changeRevertedModified: gfx.RGB24(0xa0c000),
@@ -42,18 +42,18 @@ var classicPalette = themePalette{
 }
 
 var modernPalette = themePalette{
-	menuBar: gfx.RGB24(0x181a1f), toolbarBar: gfx.RGB24(0x181a1f), toolbar: gfx.RGB24(0x272a33),
-	tabs: gfx.RGB24(0x14161a), tab: gfx.RGB24(0x21242b), activeTab: gfx.RGB24(0x1e1f22),
-	dock: gfx.RGB24(0x1a1c22), mapBackground: gfx.RGB24(0x1b1d23), statusBar: gfx.RGB24(0x181a1f), popup: gfx.RGB24(0x23262e),
-	chromeLine: gfx.RGB24(0x2a2d36),
-	border:     gfx.RGB24(0x383c47), hover: gfx.RGB24(0x2f333e), text: gfx.RGB24(0xe4e6eb), muted: gfx.RGB24(0x9aa3b2),
-	gutter: gfx.RGB24(0x22242a), accent: gfx.RGB24(0x9abfff), danger: gfx.RGB24(0xf87171), warning: gfx.RGB24(0xfbbf24),
-	selectedRow: gfx.RGB24(0x2e394d), inputBackground: gfx.RGB24(0x191b20), invalidInput: gfx.RGB24(0x502e39),
-	editorBackground: gfx.RGB24(0x1e1f22), editorForeground: gfx.RGB24(0xe5e7eb), gutterForeground: gfx.RGB24(0x9aa3b2),
-	selection: gfx.RGB24(0x345785), selectionText: gfx.RGB24(0xffffff),
-	toolbarInk: gfx.RGB24(0xc8d0dc), toolbarDisabled: gfx.RGB24(0x6b7280), toolbarSelected: gfx.RGB24(0x28453d),
-	toolbarHover: gfx.RGB24(0x2f333e), toolbarPressed: gfx.RGB24(0x3a3f4c), toolbarFocus: gfx.RGB24(0x7eddbd), toolbarSeparator: gfx.RGB24(0x30343e),
-	pin: gfx.RGB24(0x7eddbd), bookmark: gfx.RGB24(0x87baff), mapViewport: gfx.RGB24(0x303b53), mapLine: gfx.RGB24(0x788394), invisible: gfx.RGB24(0x8890a0),
+	menuBar: gfx.RGB24(0x151821), toolbarBar: gfx.RGB24(0x151821), toolbar: gfx.RGB24(0x232836),
+	tabs: gfx.RGB24(0x12151d), tab: gfx.RGB24(0x1d2230), activeTab: gfx.RGB24(0x1e1f22),
+	dock: gfx.RGB24(0x171b24), mapBackground: gfx.RGB24(0x181c26), statusBar: gfx.RGB24(0x151821), popup: gfx.RGB24(0x1f2432),
+	chromeLine: gfx.RGB24(0x282e3d),
+	border:     gfx.RGB24(0x343b4f), hover: gfx.RGB24(0x2a3142), text: gfx.RGB24(0xe5e9f0), muted: gfx.RGB24(0x94a3b8),
+	gutter: gfx.RGB24(0x202430), accent: gfx.RGB24(0x818cf8), danger: gfx.RGB24(0xf87171), warning: gfx.RGB24(0xfbbf24),
+	selectedRow: gfx.RGB24(0x262d45), inputBackground: gfx.RGB24(0x161922), invalidInput: gfx.RGB24(0x502e39),
+	editorBackground: gfx.RGB24(0x1e1f22), editorForeground: gfx.RGB24(0xe5e7eb), gutterForeground: gfx.RGB24(0x8b95a7),
+	selection: gfx.RGB24(0x314570), selectionText: gfx.RGB24(0xffffff),
+	toolbarInk: gfx.RGB24(0xcbd5e1), toolbarDisabled: gfx.RGB24(0x64748b), toolbarSelected: gfx.RGB24(0x282f4d),
+	toolbarHover: gfx.RGB24(0x2a3142), toolbarPressed: gfx.RGB24(0x343d52), toolbarFocus: gfx.RGB24(0x818cf8), toolbarSeparator: gfx.RGB24(0x2c3344),
+	pin: gfx.RGB24(0x818cf8), bookmark: gfx.RGB24(0x818cf8), mapViewport: gfx.RGB24(0x2b344d), mapLine: gfx.RGB24(0x788394), invisible: gfx.RGB24(0x8890a0),
 	findMark: gfx.RGB24(0x512731), findMatch: gfx.RGB24(0x4b371d),
 	tokenMarks:     [5]gfx.Color{gfx.RGB24(0x23444a), gfx.RGB24(0x54321c), gfx.RGB24(0x45401d), gfx.RGB24(0x423055), gfx.RGB24(0x274330)},
 	changeReverted: gfx.RGB24(0x66c5e2), changeSaved: gfx.RGB24(0x63c77b), changeModified: gfx.RGB24(0xffa662), changeRevertedModified: gfx.RGB24(0xb8cd58),
@@ -71,6 +71,8 @@ var monokaiPalette = func() themePalette {
 	palette.text, palette.muted, palette.border, palette.hover = gfx.RGB24(0xf8f8f2), gfx.RGB24(0xb6b5a7), gfx.RGB24(0x53554a), gfx.RGB24(0x424438)
 	palette.gutter, palette.gutterForeground, palette.invisible = gfx.RGB24(0x34352d), gfx.RGB24(0xb0ae9b), gfx.RGB24(0x9b9989)
 	palette.accent, palette.selectedRow, palette.mapViewport = gfx.RGB24(0xc1e872), gfx.RGB24(0x3e4531), gfx.RGB24(0x3c442e)
+	palette.toolbarSelected, palette.toolbarHover, palette.toolbarPressed = gfx.RGB24(0x3a4228), gfx.RGB24(0x3a3c31), gfx.RGB24(0x45483b)
+	palette.toolbarFocus, palette.pin, palette.bookmark = gfx.RGB24(0xa6e22e), gfx.RGB24(0xa6e22e), gfx.RGB24(0x66d9ef)
 	palette.danger, palette.warning = gfx.RGB24(0xf92672), gfx.RGB24(0xe6db74)
 	palette.editorBackground, palette.editorForeground = gfx.RGB24(0x272822), gfx.RGB24(0xf8f8f2)
 	palette.selection = gfx.RGB24(0x515642)

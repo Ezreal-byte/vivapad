@@ -93,8 +93,11 @@ func (state *model) paintInsertDateMenu(canvas *gfx.Canvas, size gfx.Size, paren
 	}
 }
 
+var dateTimeHeaderCloseID = tree.ID(page, "date-time-header-close")
+
 func (state *model) paintDateTimeDialog(canvas *gfx.Canvas, size gfx.Size) {
 	palette := state.palette()
+	surface := state.settingsColors()
 	canvas.SetEscapeTarget(dateTimeCancelID)
 	canvas.PushLayer(3)
 	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(0, 0, 0, 0.25))
@@ -103,10 +106,14 @@ func (state *model) paintDateTimeDialog(canvas *gfx.Canvas, size gfx.Size) {
 	width := min(float32(420), size.Width-32)
 	x, y := (size.Width-width)/2, (size.Height-208)/2
 	state.paintDialogSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: 208})
-	smallLabel(canvas, state.tr("Date Time Format", "日期时间格式"), gfx.Rect{X: x + 20, Y: y + 15, Width: width - 40, Height: 26}, palette.text, 15)
+	state.settingsLabel(canvas, state.tr("Date Time Format", "日期时间格式"), gfx.Rect{X: x + 20, Y: y + 13, Width: width - 72, Height: 26}, palette.text, 15, gfx.WeightSemibold)
+	if state.paintDialogHeaderClose(canvas, dateTimeHeaderCloseID, gfx.Rect{X: x + width - 42, Y: y + 12, Width: 26, Height: 26}, state.tr("Close", "关闭")) {
+		state.closeDateTimeDialog()
+	}
 	theme := state.uiTheme()
-	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 30, 12, 2
-	theme.Border, theme.Ring = palette.border, palette.accent
+	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 30, 12, 6
+	theme.Border, theme.Ring = surface.btnBorder, palette.accent
+	theme.Background = surface.card
 	components.PaintInput(canvas, theme, gfx.Rect{X: x + 20, Y: y + 48, Width: width - 40, Height: 30}, components.InputSnapshot{
 		ID: dateTimeFieldID, Label: state.tr("Customized format", "自定义格式"), Value: state.dateTimeDraft.String(), PlatformEditing: canvas.Focused() == dateTimeFieldID,
 	})
@@ -115,12 +122,9 @@ func (state *model) paintDateTimeDialog(canvas *gfx.Canvas, size gfx.Size) {
 		state.dateTimeFocus = false
 	}
 	toggle := gfx.Rect{X: x + 20, Y: y + 88, Width: width - 40, Height: 24}
-	box := gfx.Rect{X: toggle.X, Y: toggle.Y + 3, Width: 17, Height: 17}
-	canvas.Border(box, 1, palette.border, palette.popup)
-	if state.dateTimeDraftReverse {
-		canvas.DrawIcon(checkIcon, box.Inset(gfx.All(2)), palette.accent)
-	}
-	smallLabel(canvas, state.tr("Date before time (short and long)", "日期在前，时间在后（短/长格式）"), gfx.Rect{X: x + 46, Y: toggle.Y, Width: width - 68, Height: 24}, palette.text, 11)
+	box := gfx.Rect{X: toggle.X, Y: toggle.Y + 4, Width: 15, Height: 15}
+	state.paintModernCheckbox(canvas, palette, box, state.dateTimeDraftReverse)
+	smallLabel(canvas, state.tr("Date before time (short and long)", "日期在前，时间在后（短/长格式）"), gfx.Rect{X: x + 42, Y: toggle.Y, Width: width - 64, Height: 24}, palette.text, 11)
 	canvas.HitWithOptions(dateTimeReverseID, toggle, state.tr("Date before time", "日期在前，时间在后"), gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: state.dateTimeDraftReverse})
 	if canvas.Clicked(dateTimeReverseID) {
 		state.dateTimeDraftReverse = !state.dateTimeDraftReverse
@@ -130,17 +134,16 @@ func (state *model) paintDateTimeDialog(canvas *gfx.Canvas, size gfx.Size) {
 		smallLabel(canvas, message, gfx.Rect{X: x + 20, Y: y + 120, Width: width - 40, Height: 21}, palette.accent, 11)
 	}
 	for _, button := range []struct {
-		id    gfx.ID
-		label string
-		x     float32
+		id      gfx.ID
+		label   string
+		x       float32
+		primary bool
 	}{
-		{dateTimeCancelID, state.tr("Cancel", "取消"), x + width - 190},
-		{dateTimeApplyID, state.tr("Save", "保存"), x + width - 100},
+		{dateTimeCancelID, state.tr("Cancel", "取消"), x + width - 190, false},
+		{dateTimeApplyID, state.tr("Save", "保存"), x + width - 100, true},
 	} {
 		bounds := gfx.Rect{X: button.x, Y: y + 158, Width: 80, Height: 30}
-		canvas.Border(bounds, 1, palette.border, palette.toolbar)
-		canvas.LabelCenter(button.label, bounds, gfx.TextStyle{Size: 12, Color: palette.text})
-		if hitButton(canvas, button.id, bounds, button.label) {
+		if state.paintDialogButton(canvas, button.id, bounds, button.label, button.primary, false) {
 			if button.id == dateTimeCancelID {
 				state.closeDateTimeDialog()
 			} else {

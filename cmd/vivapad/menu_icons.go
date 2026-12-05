@@ -146,17 +146,19 @@ func menuCommandIcon(command string) (gfx.Icon, bool) {
 	switch command {
 	case "New":
 		return newIcon, true
-	case "Open...", "Recent Files", "Sessions", "Open as GB18030...", "Open as Windows-1252...", "Open as Encoding...":
+	case "Open...", "Recent Files", "Sessions":
 		return openIcon, true
 	case "Save", "Save As...", "Save a Copy As...", "Save All", "Save Current Recorded Macro...":
 		return saveIcon, true
-	case "Close", "Close All", "Close Other Tabs", "Close Multiple Documents":
+	case "Close":
 		return closeIcon, true
 	case "Reload from Disk", checkUpdatesCommand:
 		return refreshIcon, true
+	case localHistoryCommand:
+		return historyIcon, true
 	case "Rename...":
 		return fileIcon, true
-	case "Open Folder as Workspace...", "Open Containing Folder", "Folder as Workspace":
+	case "Open Folder as Workspace...", "Open Containing Folder", "Folder as Workspace", projectPanelCommand:
 		return folderIcon, true
 	case "Open in Default Viewer", namedBrowserMenuCommand:
 		return externalIcon, true
@@ -179,18 +181,18 @@ func menuCommandIcon(command string) (gfx.Icon, bool) {
 		return copyIcon, true
 	case "Paste":
 		return pasteIcon, true
-	case "Select All", "Select All In-between {} [] or ()", "Begin/End Select", "Begin/End Select in Column Mode", "Multi-select All", "Multi-select Next", "On Selection", "Column Editor...":
+	case "Select All", "Column Editor...":
 		return selectAllIcon, true
 	case "Duplicate Line":
 		return duplicateIcon, true
 	case "Read-Only in Notepad++":
 		return lockIcon, true
-	case "Indent Lines", "Unindent Lines", "Line Operations", "Convert Case", "Blank Operations", "Comment/Uncomment", "EOL Conversion", "Insert", "Auto-Completion", "Character sets", enableLargeEditCommand, formatDocumentCommand, structuredToolsMenu, encodingToolsMenu:
+	case "Comment/Uncomment", formatDocumentCommand, structuredToolsMenu, encodingToolsMenu, csvTableCommand, snippetsCommand:
 		return codeIcon, true
 
-	case "Find...", "Find in Files...", filterLinesCommand, extractRegexMatchesCommand, "Selected Text Search", "Incremental Search", "Search Results Window", "Find All in Current Document", "Find All in Open Documents", "Find characters in range...":
+	case "Find...", "Find in Files...", filterLinesCommand, extractRegexMatchesCommand, "Incremental Search":
 		return searchIcon, true
-	case "Replace...", "Replace in Files...", "Replace All in Open Documents":
+	case "Replace...", "Replace in Files...":
 		return replaceIcon, true
 	case "Find Next", "Next Search Result", "Jump Down", "Next Change":
 		return downIcon, true
@@ -198,26 +200,28 @@ func menuCommandIcon(command string) (gfx.Icon, bool) {
 		return upIcon, true
 	case "Go to Line...", "Go to Matching Brace":
 		return gotoIcon, true
-	case "Mark...", "Bookmark", "Style All Occurrences of Token", "Style One Token":
+	case "Mark...", "Bookmark":
 		return bookmarkIcon, true
 	case "Change History":
 		return historyIcon, true
 
-	case "Show Line Numbers", "Document List", "Function List", outlinePanelCommand, "Document Map", projectPanelCommand, "Show Symbol", "Tab", "Fold All", "Unfold All", "Fold Current Level", "Unfold Current Level", "Fold Level", "Unfold Level":
+	case "Document List", "Document Map":
 		return sidebarIcon, true
+	case "Function List", outlinePanelCommand:
+		return codeIcon, true
+	case stickyScrollCommand:
+		return pinIcon, true
 	case "Word Wrap":
 		return wrapIcon, true
 	case "Zoom In":
 		return zoomInIcon, true
 	case "Zoom Out":
 		return zoomOutIcon, true
-	case "Restore Default Zoom", "Synchronize Zoom Across Views":
-		return searchIcon, true
-	case "Split View", "Move to Other View", "Clone to Other View", "Focus on Another View":
+	case "Split View":
 		return splitIcon, true
 	case compareMenu:
 		return diffIcon, true
-	case "Monitoring (tail -f)", "Hide Lines", markdownPreviewCommand:
+	case "Monitoring (tail -f)", markdownPreviewCommand:
 		return eyeIcon, true
 	case "Always on Top":
 		return pinIcon, true
@@ -225,7 +229,7 @@ func menuCommandIcon(command string) (gfx.Icon, bool) {
 		return fullscreenIcon, true
 	case themeMenuCommand:
 		return moonIcon, true
-	case hexViewCommand, "Summary...":
+	case hexViewCommand:
 		return hashIcon, true
 
 	case batchConvertCommand:

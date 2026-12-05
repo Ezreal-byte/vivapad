@@ -24,6 +24,7 @@ var (
 	snippetsListID      = tree.ID(page, "snippets-list")
 	snippetsInsertID    = tree.ID(page, "snippets-insert")
 	snippetsNewBtnID    = tree.ID(page, "snippets-new")
+	snippetsEditID      = tree.ID(page, "snippets-edit")
 	snippetsDeleteID    = tree.ID(page, "snippets-delete")
 	snippetsCloseID     = tree.ID(page, "snippets-close")
 	snippetsNameID      = tree.ID(page, "snippets-name")
@@ -36,18 +37,21 @@ var (
 
 type snippetsUIState struct {
 	open           bool
+	loaded         bool
 	items          []snippets.Snippet
 	filtered       []int
 	selected       int
 	offset         int
 	visible        int
 	creating       bool
+	editingIdx     int
 	filter         *text.Editor
 	newName        *text.Editor
 	newPrefix      *text.Editor
 	newBody        *text.Editor
 	filterFocus    bool
 	lastFilter     string
+	lastChinese    bool
 	clipboardCache string
 }
 
@@ -61,24 +65,63 @@ func (state *model) snippetsStorePath() string {
 	return ""
 }
 
-func (state *model) openSnippetsDialog() {
+func (state *model) ensureSnippetsUI() *snippetsUIState {
 	ui := state.snippetsUI
 	if ui == nil {
 		ui = &snippetsUIState{
-			filter:    text.NewEditor(""),
-			newName:   text.NewEditor(""),
-			newPrefix: text.NewEditor(""),
-			newBody:   text.NewEditor(""),
+			editingIdx: -1,
+			filter:     text.NewEditor(""),
+			newName:    text.NewEditor(""),
+			newPrefix:  text.NewEditor(""),
+			newBody:    text.NewEditor(""),
 		}
 		state.snippetsUI = ui
 	}
+	if !ui.loaded {
+		items, _ := snippets.Load(state.snippetsStorePath())
+		ui.items = items
+		ui.loaded = true
+	}
+	return ui
+}
+
+func (state *model) snippetDisplayName(s snippets.Snippet) string {
+	if !state.chineseUI || !s.Builtin {
+		return s.Name
+	}
+	switch s.ID {
+	case "builtin-go-err":
+		return "Go 错误检查 (if err != nil)"
+	case "builtin-json-api":
+		return "JSON 接口标准响应体"
+	case "builtin-sql-group":
+		return "SQL 分组聚合查询"
+	case "builtin-md-note":
+		return "Markdown 日记头模板"
+	case "builtin-bash-strict":
+		return "Bash 严格模式脚本头"
+	case "builtin-curl-json":
+		return "cURL JSON POST 请求"
+	case "builtin-docker-go":
+		return "Dockerfile Go 多阶段构建"
+	case "builtin-log-entry":
+		return "带时间戳调试日志行"
+	default:
+		return s.Name
+	}
+}
+
+func (state *model) openSnippetsDialog() {
+	ui := state.ensureSnippetsUI()
 	items, _ := snippets.Load(state.snippetsStorePath())
 	ui.items = items
+	ui.loaded = true
 	ui.open = true
 	ui.creating = false
+	ui.editingIdx = -1
 	ui.filterFocus = true
 	ui.lastFilter = "\x00"
-	ui.syncFilter()
+	state.syncSnippetsFilter(ui)
 	state.invalidator.Invalidate()
 }
 
@@ -86,23 +129,27 @@ func (state *model) closeSnippetsDialog() {
 	if state.snippetsUI != nil {
 		state.snippetsUI.open = false
 		state.snippetsUI.creating = false
+		state.snippetsUI.editingIdx = -1
 	}
 	state.requestEditorCommandFocus()
 	state.invalidator.Invalidate()
 }
 
-func (ui *snippetsUIState) syncFilter() {
+func (state *model) syncSnippetsFilter(ui *snippetsUIState) {
 	q := ""
 	if ui.filter != nil {
 		q = strings.ToLower(strings.TrimSpace(ui.filter.String()))
 	}
-	if q == ui.lastFilter && len(ui.filtered) > 0 {
+	if q == ui.lastFilter && ui.lastChinese == state.chineseUI && len(ui.filtered) > 0 {
 		return
 	}
 	ui.lastFilter = q
+	ui.lastChinese = state.chineseUI
 	ui.filtered = ui.filtered[:0]
 	for i, s := range ui.items {
+		disp := state.snippetDisplayName(s)
 		if q == "" || strings.Contains(strings.ToLower(s.Name), q) ||
+			strings.Contains(strings.ToLower(disp), q) ||
 			strings.Contains(strings.ToLower(s.Prefix), q) ||
 			strings.Contains(strings.ToLower(s.Language), q) {
 			ui.filtered = append(ui.filtered, i)
@@ -149,7 +196,11 @@ func (state *model) snippetVarsForDoc(doc *document.Document, preview, needClipb
 
 func (state *model) insertSelectedSnippet() {
 	ui := state.snippetsUI
-	if ui == nil || ui.selected < 0 || ui.selected >= len(ui.filtered) {
+	if ui == nil {
+		return
+	}
+	state.syncSnippetsFilter(ui)
+	if ui.selected < 0 || ui.selected >= len(ui.filtered) {
 		return
 	}
 	doc := state.activeSnippetDoc()
@@ -174,9 +225,108 @@ func (state *model) insertSelectedSnippet() {
 	targetByte := min(start+relCaret, len(doc.Editor.String()))
 	doc.Editor.MoveTo(doc.Editor.RuneIndex(targetByte), false)
 	state.codeEditor().Reveal(targetByte)
-	state.notice = fmt.Sprintf(state.tr("Inserted snippet: %s", "已插入代码片段：%s"), s.Name)
+	state.notice = fmt.Sprintf(state.tr("Inserted snippet: %s", "已插入代码片段：%s"), state.snippetDisplayName(s))
 	state.showToast(state.notice)
 	state.closeSnippetsDialog()
+}
+
+func isSnippetTriggerByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '-'
+}
+
+func (state *model) tryExpandSnippetAtCaret(doc *document.Document, pane int) bool {
+	if doc == nil || doc.Editor == nil || doc.LargeFile() != nil || doc.Lightweight() || state.isReadOnly(doc) || state.macroRecording || doc.Editor.CompositionActive() {
+		return false
+	}
+	if pane >= 0 && pane < len(state.multiSelections) && (state.multiSelections[pane].active || state.rectangles[pane].active || state.rectangles[pane].pending) {
+		return false
+	}
+	sel := doc.Editor.Selection()
+	if sel.Start != sel.End {
+		return false
+	}
+	src := doc.Editor.String()
+	caretByte := doc.Editor.ByteOffset(sel.End)
+	if caretByte <= 0 || caretByte > len(src) {
+		return false
+	}
+	tokStart := caretByte
+	for tokStart > 0 && isSnippetTriggerByte(src[tokStart-1]) {
+		tokStart--
+	}
+	if caretByte-tokStart < 2 {
+		return false
+	}
+	if tokStart > 0 {
+		prev := src[tokStart-1]
+		if prev != ' ' && prev != '\t' && prev != '\n' && prev != '\r' {
+			return false
+		}
+	}
+	prefix := src[tokStart:caretByte]
+	ui := state.ensureSnippetsUI()
+	lang := strings.ToLower(state.languageFor(doc))
+	ext := strings.ToLower(filepath.Ext(doc.Name))
+	matchedIdx := -1
+	for i, s := range ui.items {
+		if s.Prefix == prefix && s.Language != "" && (strings.EqualFold(s.Language, lang) || strings.EqualFold(s.Language, ext)) {
+			matchedIdx = i
+			break
+		}
+	}
+	if matchedIdx < 0 {
+		for i, s := range ui.items {
+			if s.Prefix == prefix && s.Language == "" {
+				matchedIdx = i
+				break
+			}
+		}
+	}
+	if matchedIdx < 0 {
+		return false
+	}
+	s := ui.items[matchedIdx]
+	lineStart := tokStart
+	for lineStart > 0 && src[lineStart-1] != '\n' && src[lineStart-1] != '\r' {
+		lineStart--
+	}
+	indent := ""
+	if tokStart > lineStart {
+		allWS := true
+		for i := lineStart; i < tokStart; i++ {
+			if src[i] != ' ' && src[i] != '\t' {
+				allWS = false
+				break
+			}
+		}
+		if allWS {
+			indent = src[lineStart:tokStart]
+		}
+	}
+	body := strings.ReplaceAll(s.Body, "\r\n", "\n")
+	if indent != "" && strings.Contains(body, "\n") {
+		lines := strings.Split(body, "\n")
+		for i := 1; i < len(lines); i++ {
+			if lines[i] != "" || (i < len(lines)-1 && strings.Contains(lines[i], "$0")) {
+				lines[i] = indent + lines[i]
+			}
+		}
+		body = strings.Join(lines, "\n")
+	}
+	expanded, relCaret := snippets.Expand(body, state.snippetVarsForDoc(doc, false, strings.Contains(body, "${CLIPBOARD}")))
+	batch, err := doc.PrepareTargetEdits([]document.ReplacementEdit{{Start: tokStart, End: caretByte, Text: expanded}})
+	if err != nil {
+		return false
+	}
+	if err := batch.Apply(); err != nil {
+		return false
+	}
+	targetByte := min(tokStart+relCaret, len(doc.Editor.String()))
+	doc.Editor.MoveTo(doc.Editor.RuneIndex(targetByte), false)
+	state.codeEditorForPane(pane).Reveal(targetByte)
+	state.notice = fmt.Sprintf(state.tr("Expanded snippet: %s", "已展开代码片段：%s"), state.snippetDisplayName(s))
+	state.showToast(state.notice)
+	return true
 }
 
 func (state *model) snippetFieldTarget(id gfx.ID) *text.Editor {
@@ -201,7 +351,7 @@ func (state *model) paintSnippetsDialog(canvas *gfx.Canvas, size gfx.Size) {
 	if ui == nil || !ui.open {
 		return
 	}
-	ui.syncFilter()
+	state.syncSnippetsFilter(ui)
 	palette := state.palette()
 	surface := state.settingsColors()
 	canvas.SetEscapeTarget(snippetsCloseID)
@@ -226,7 +376,7 @@ func (state *model) paintSnippetsDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.DrawIcon(sparklesIcon, badge.Inset(gfx.All(7)), surface.accent)
 	closeBtn := gfx.Rect{X: x + width - 46, Y: y + 14, Width: 28, Height: 28}
 	state.settingsLabel(canvas, state.tr("Code Snippets & Templates", "代码片段与模板库"), gfx.Rect{X: x + 56, Y: y + 12, Width: closeBtn.X - x - 68, Height: 20}, palette.text, 15, gfx.WeightSemibold)
-	state.interfaceLabel(canvas, state.tr("Supports ${DATE}, ${FILENAME}, ${SELECTION}, ${CLIPBOARD}, and $0 caret marker", "支持 ${DATE}、${FILENAME}、${SELECTION}、${CLIPBOARD} 变量及 $0 光标落点"), gfx.Rect{X: x + 56, Y: y + 32, Width: closeBtn.X - x - 68, Height: 15}, palette.muted, 10.5)
+	state.interfaceLabel(canvas, state.tr("Type prefix + Tab in editor to expand · Supports ${DATE}, ${FILENAME}, ${SELECTION}, $0", "编辑器内输入触发词按 Tab 快速展开 · 支持 ${DATE}、${FILENAME}、${SELECTION} 与 $0 光标落点"), gfx.Rect{X: x + 56, Y: y + 32, Width: closeBtn.X - x - 68, Height: 15}, palette.muted, 10.5)
 	canvas.RoundedBorder(closeBtn, 8, 1, surface.border, surface.tile)
 	canvas.DrawIcon(closeIcon, closeBtn.Inset(gfx.All(7)), palette.muted)
 	if hitButton(canvas, snippetsCloseID, closeBtn, state.tr("Close", "关闭")) {
@@ -258,7 +408,13 @@ func (state *model) paintSnippetsDialog(canvas *gfx.Canvas, size gfx.Size) {
 		ui.filterFocus = false
 	}
 	if state.settingsButton(canvas, snippetsNewBtnID, newBtnRect, state.tr("New", "新建"), false) {
-		ui.creating = !ui.creating
+		if ui.creating && ui.editingIdx < 0 {
+			ui.creating = false
+		} else {
+			ui.creating = true
+			ui.editingIdx = -1
+			ui.newName, ui.newPrefix, ui.newBody = text.NewEditor(""), text.NewEditor(""), text.NewEditor("")
+		}
 	}
 
 	listBox := gfx.Rect{X: leftX, Y: bodyTop + 36, Width: leftW, Height: max(60, bodyH-36)}
@@ -291,7 +447,8 @@ func (state *model) paintSnippetsDialog(canvas *gfx.Canvas, size gfx.Size) {
 				canvas.LabelCenter(canvas.FitLine(s.Prefix, 10, gfx.WeightMedium, pw-6), pRect, gfx.TextStyle{Size: 10, Color: surface.accent, Mono: true})
 				prefixW = pw + 12
 			}
-			state.settingsLabel(canvas, s.Name, gfx.Rect{X: row.X + 10, Y: row.Y + 5, Width: max(20, row.Width-16-prefixW), Height: 17}, palette.text, 12, gfx.WeightMedium)
+			dispName := state.snippetDisplayName(s)
+			state.settingsLabel(canvas, dispName, gfx.Rect{X: row.X + 10, Y: row.Y + 5, Width: max(20, row.Width-16-prefixW), Height: 17}, palette.text, 12, gfx.WeightMedium)
 			langLabel := s.Language
 			if langLabel == "" {
 				langLabel = state.tr("All languages", "通用模板")
@@ -300,10 +457,11 @@ func (state *model) paintSnippetsDialog(canvas *gfx.Canvas, size gfx.Size) {
 				langLabel += " · " + state.tr("Custom", "自定义")
 			}
 			state.interfaceLabel(canvas, langLabel, gfx.Rect{X: row.X + 10, Y: row.Y + 23, Width: max(20, row.Width-16-prefixW), Height: 14}, palette.muted, 10)
-			canvas.HitWithOptions(id, row, s.Name, gfx.HitOptions{Role: gfx.RoleButton, Selected: selected})
+			canvas.HitWithOptions(id, row, dispName, gfx.HitOptions{Role: gfx.RoleButton, Selected: selected})
 			if canvas.Clicked(id) {
 				ui.selected = idx
 				ui.creating = false
+				ui.editingIdx = -1
 			}
 		}
 		canvas.Unclip()
@@ -316,7 +474,11 @@ func (state *model) paintSnippetsDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.RoundedBorder(rightBox, 10, 1, surface.border, surface.card)
 
 	if ui.creating {
-		state.settingsLabel(canvas, state.tr("Create Custom Snippet", "新建自定义代码片段"), gfx.Rect{X: rightBox.X + 14, Y: rightBox.Y + 12, Width: rightBox.Width - 28, Height: 20}, palette.text, 13.5, gfx.WeightSemibold)
+		formTitle := state.tr("Create Custom Snippet", "新建自定义代码片段")
+		if ui.editingIdx >= 0 {
+			formTitle = state.tr("Edit Custom Snippet", "编辑自定义代码片段")
+		}
+		state.settingsLabel(canvas, formTitle, gfx.Rect{X: rightBox.X + 14, Y: rightBox.Y + 12, Width: rightBox.Width - 28, Height: 20}, palette.text, 13.5, gfx.WeightSemibold)
 		state.interfaceLabel(canvas, state.tr("Name", "片段名称"), gfx.Rect{X: rightBox.X + 14, Y: rightBox.Y + 42, Width: 120, Height: 16}, palette.muted, 11)
 		components.PaintInput(canvas, theme, gfx.Rect{X: rightBox.X + 14, Y: rightBox.Y + 60, Width: rightBox.Width - 28, Height: 28}, components.InputSnapshot{
 			ID: snippetsNameID, Label: state.tr("Snippet name", "片段名称"), Placeholder: state.tr("e.g. HTTP Error Guard", "例如：接口错误处理"), Value: ui.newName.String(), PlatformEditing: canvas.Focused() == snippetsNameID,
@@ -337,6 +499,7 @@ func (state *model) paintSnippetsDialog(canvas *gfx.Canvas, size gfx.Size) {
 		cancelRect := gfx.Rect{X: saveRect.X - 8 - cancelW, Y: saveRect.Y, Width: cancelW, Height: 28}
 		if state.settingsButton(canvas, snippetsCancelNewID, cancelRect, cancelLabel, false) {
 			ui.creating = false
+			ui.editingIdx = -1
 		}
 		if state.settingsButton(canvas, snippetsSaveNewID, saveRect, saveLabel, true) {
 			name := strings.TrimSpace(ui.newName.String())
@@ -344,24 +507,34 @@ func (state *model) paintSnippetsDialog(canvas *gfx.Canvas, size gfx.Size) {
 			if name == "" || strings.TrimSpace(body) == "" {
 				state.notice = state.tr("Name and body are required", "请填写片段名称和内容")
 			} else {
-				created := snippets.Snippet{
-					ID:     fmt.Sprintf("custom-%d", time.Now().UnixNano()),
-					Name:   name,
-					Prefix: strings.TrimSpace(ui.newPrefix.String()),
-					Body:   body,
+				if ui.editingIdx >= 0 && ui.editingIdx < len(ui.items) && !ui.items[ui.editingIdx].Builtin {
+					ui.items[ui.editingIdx].Name = name
+					ui.items[ui.editingIdx].Prefix = strings.TrimSpace(ui.newPrefix.String())
+					ui.items[ui.editingIdx].Body = body
+				} else {
+					created := snippets.Snippet{
+						ID:     fmt.Sprintf("custom-%d", time.Now().UnixNano()),
+						Name:   name,
+						Prefix: strings.TrimSpace(ui.newPrefix.String()),
+						Body:   body,
+					}
+					ui.items = append([]snippets.Snippet{created}, ui.items...)
 				}
-				ui.items = append([]snippets.Snippet{created}, ui.items...)
 				_ = snippets.Save(state.snippetsStorePath(), ui.items)
 				ui.newName, ui.newPrefix, ui.newBody = text.NewEditor(""), text.NewEditor(""), text.NewEditor("")
+				wasEdit := ui.editingIdx >= 0
 				ui.creating = false
+				ui.editingIdx = -1
 				ui.lastFilter = "\x00"
-				ui.syncFilter()
-				ui.selected = 0
+				state.syncSnippetsFilter(ui)
+				if !wasEdit {
+					ui.selected = 0
+				}
 			}
 		}
 	} else if ui.selected >= 0 && ui.selected < len(ui.filtered) {
 		s := ui.items[ui.filtered[ui.selected]]
-		state.settingsLabel(canvas, s.Name, gfx.Rect{X: rightBox.X + 16, Y: rightBox.Y + 14, Width: rightBox.Width - 32, Height: 20}, palette.text, 14, gfx.WeightSemibold)
+		state.settingsLabel(canvas, state.snippetDisplayName(s), gfx.Rect{X: rightBox.X + 16, Y: rightBox.Y + 14, Width: rightBox.Width - 32, Height: 20}, palette.text, 14, gfx.WeightSemibold)
 		expanded, _ := snippets.Expand(s.Body, state.snippetVarsForDoc(state.activeSnippetDoc(), true, false))
 		previewArea := gfx.Rect{X: rightBox.X + 14, Y: rightBox.Y + 44, Width: rightBox.Width - 28, Height: max(60, rightBox.Height-102)}
 		canvas.RoundedBorder(previewArea, 8, 1, surface.border, palette.editorBackground)
@@ -377,17 +550,37 @@ func (state *model) paintSnippetsDialog(canvas *gfx.Canvas, size gfx.Size) {
 		insLabel := state.tr("Insert Snippet", "插入片段")
 		insW := state.settingsButtonWidth(canvas, insLabel)
 		insRect := gfx.Rect{X: rightBox.X + rightBox.Width - 14 - insW, Y: rightBox.Y + rightBox.Height - 40, Width: insW, Height: 28}
+		btnCursorX := insRect.X - 8
 		if !s.Builtin {
 			delLabel := state.tr("Delete", "删除")
 			delW := state.settingsButtonWidth(canvas, delLabel)
-			delRect := gfx.Rect{X: insRect.X - 8 - delW, Y: insRect.Y, Width: delW, Height: 28}
+			delRect := gfx.Rect{X: btnCursorX - delW, Y: insRect.Y, Width: delW, Height: 28}
+			btnCursorX = delRect.X - 8
 			if state.settingsButton(canvas, snippetsDeleteID, delRect, delLabel, false) {
 				targetIdx := ui.filtered[ui.selected]
 				ui.items = append(ui.items[:targetIdx], ui.items[targetIdx+1:]...)
 				_ = snippets.Save(state.snippetsStorePath(), ui.items)
 				ui.lastFilter = "\x00"
-				ui.syncFilter()
+				state.syncSnippetsFilter(ui)
 			}
+		}
+		editLabel := state.tr("Edit", "编辑")
+		if s.Builtin {
+			editLabel = state.tr("Customize", "克隆编辑")
+		}
+		editW := state.settingsButtonWidth(canvas, editLabel)
+		editRect := gfx.Rect{X: btnCursorX - editW, Y: insRect.Y, Width: editW, Height: 28}
+		if state.settingsButton(canvas, snippetsEditID, editRect, editLabel, false) {
+			ui.creating = true
+			if s.Builtin {
+				ui.editingIdx = -1
+				ui.newName = text.NewEditor(state.snippetDisplayName(s) + state.tr(" (Custom)", "（自定义）"))
+			} else {
+				ui.editingIdx = ui.filtered[ui.selected]
+				ui.newName = text.NewEditor(s.Name)
+			}
+			ui.newPrefix = text.NewEditor(s.Prefix)
+			ui.newBody = text.NewEditor(s.Body)
 		}
 		if state.settingsButton(canvas, snippetsInsertID, insRect, insLabel, true) {
 			state.insertSelectedSnippet()

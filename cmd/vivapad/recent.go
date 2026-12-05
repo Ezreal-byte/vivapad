@@ -3,6 +3,7 @@ package main
 import (
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
@@ -35,10 +36,12 @@ func (state *model) openRecent(index int) {
 		return
 	}
 	entry := state.recentEntries[index]
+	started := time.Now()
 	if err := state.openIntoWorkspace(func() error { return state.space.OpenRecorded(entry.Path, entry.Encoding) }); err != nil {
 		state.notice = "Cannot open recent " + filepath.Base(entry.Path) + ": " + err.Error()
 		return
 	}
+	state.announceLargeFileOpen(state.space.Current(), time.Since(started))
 	state.activateOpenedDocument(state.space.Current())
 	state.rememberRecent(state.space.Current())
 	if state.nativeMenuBar {

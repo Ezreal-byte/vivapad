@@ -100,7 +100,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, width, y float32) {
 		}
 	}
 	encoding := doc.EncodingLabel()
-	mode, modeWidth := "INS", float32(38)
+	mode, modeWidth := "", float32(0)
 	if state.isReadOnly(doc) {
 		mode, modeWidth = "READ ONLY", 72
 	}
@@ -133,11 +133,8 @@ func (state *model) paintStatus(canvas *gfx.Canvas, width, y float32) {
 	if width < 850 {
 		lnColWidth, encWidth, eolWidth, langWidth = 90, 68, 83, 68
 	}
-	shown := make([]statusCell, 0, 9)
+	shown := make([]statusCell, 0, 8)
 	if !large && width >= 850 {
-		if branchLabel, branchW := state.statusGitCellWidth(canvas, doc, large, width); branchW > 0 {
-			shown = append(shown, statusCell{statusGitBranchID, branchLabel, branchW})
-		}
 		shown = append(shown,
 			statusCell{gfx.ID{}, fmt.Sprintf(state.tr("length: %d", "长度：%d"), doc.Editor.RuneCount()), 91},
 			statusCell{gfx.ID{}, fmt.Sprintf(state.tr("lines: %d", "行数：%d"), doc.LineCount()), 78},
@@ -158,8 +155,17 @@ func (state *model) paintStatus(canvas *gfx.Canvas, width, y float32) {
 	for _, cell := range shown {
 		total += cell.width
 	}
-	messageWidth := max(0, width-total-20)
-	state.interfaceLabel(canvas, state.statusMessage(message), gfx.Rect{X: 10, Y: y + 1, Width: messageWidth, Height: statusHeight - 2}, palette.muted, 11)
+	leftX := float32(8)
+	if !large && width >= 720 {
+		if branchLabel, branchW := state.statusGitCellWidth(canvas, doc, large, width); branchW > 0 && leftX+branchW < width-total-24 {
+			state.paintStatusAction(canvas, statusGitBranchID, gfx.Rect{X: leftX, Y: y + 1, Width: branchW, Height: statusHeight - 1}, branchLabel)
+			leftX += branchW + 6
+		}
+	} else {
+		leftX = 10
+	}
+	messageWidth := max(0, width-total-leftX-10)
+	state.interfaceLabel(canvas, state.statusMessage(message), gfx.Rect{X: leftX, Y: y + 1, Width: messageWidth, Height: statusHeight - 2}, palette.muted, 11)
 	x := width - total
 	for _, cell := range shown {
 		if cell.width > 0 {

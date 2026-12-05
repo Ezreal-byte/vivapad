@@ -175,7 +175,15 @@ func (state *model) paintCSVTable(canvas *gfx.Canvas, bounds gfx.Rect, pane int,
 	jsonLabel := "JSON"
 	jsonW := state.settingsButtonWidth(canvas, jsonLabel)
 	jsonRect := gfx.Rect{X: rx - jsonW, Y: bar.Y + 5, Width: jsonW, Height: 26}
-	rx = jsonRect.X - 8
+	rx = jsonRect.X - 6
+
+	if bar.Width >= 520 {
+		expPrefix := state.tr("Export:", "导出:")
+		expW := canvas.TextWidthWeight(expPrefix, 10.5, gfx.WeightMedium) + 4
+		expRect := gfx.Rect{X: rx - expW, Y: bar.Y + 5, Width: expW, Height: 26}
+		state.interfaceLabel(canvas, expPrefix, gfx.Rect{X: expRect.X, Y: bar.Y + 9, Width: expW, Height: 18}, palette.muted, 10.5)
+		rx = expRect.X - 8
+	}
 
 	filterW := max(80, min(260, rx-(bar.X+12)))
 	filterRect := gfx.Rect{X: bar.X + 10, Y: bar.Y + 5, Width: filterW, Height: 26}
@@ -222,7 +230,7 @@ func (state *model) paintCSVTable(canvas *gfx.Canvas, bounds gfx.Rect, pane int,
 		base := strings.TrimSuffix(filepath.Base(doc.Name), filepath.Ext(doc.Name))
 		exportResult("export.sql", st.table.ExportSQL(base, st.filtered), ".sql")
 	}
-	if state.settingsButton(canvas, csvCloseTableID, backRect, backLabel, true) {
+	if state.settingsButton(canvas, csvCloseTableID, backRect, backLabel, false) {
 		st.open = false
 		state.requestEditorCommandFocus()
 		state.invalidator.Invalidate()
@@ -261,8 +269,7 @@ func (state *model) paintCSVTable(canvas *gfx.Canvas, bounds gfx.Rect, pane int,
 		Value:           st.cellEditor.String(),
 		PlatformEditing: canvas.Focused() == csvCellInputID,
 	})
-	dirtyCell := hasCell && st.cellEditor.String() != st.table.Cell(st.editRow, st.editCol)
-	if state.settingsButton(canvas, csvCellApplyID, applyRect, applyLabel, dirtyCell) && hasCell {
+	if state.settingsButton(canvas, csvCellApplyID, applyRect, applyLabel, hasCell) && hasCell {
 		state.applyCSVCellEdit(doc, st)
 	}
 	if state.settingsButton(canvas, csvCopyRowJSONID, copyRowRect, copyRowLabel, false) && hasCell {

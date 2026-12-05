@@ -1550,6 +1550,9 @@ func newConfig(state *model) app.Config {
 				state.notice = "Read-only document"
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
+			if event.Modifiers == 0 && state.tryExpandSnippetAtCaret(doc, pane) {
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
 			state.cancelLiveComposition()
 			state.applyCodeCommand(doc, command)
 			state.recordMacro(doc, macro.Step{Kind: macro.CodeStep, Code: command})

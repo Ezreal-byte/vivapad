@@ -135,6 +135,7 @@ func TestPrintVariableInsertKeepsDraftOnStorageFailure(t *testing.T) {
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
+	clickID(t, driver, preferencesPrintID)
 	clickID(t, driver, preferencesPrintBandsID)
 	clickID(t, driver, printBandFieldScope.At(0))
 	if err := driver.Type("Page "); err != nil {

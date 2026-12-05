@@ -8,6 +8,40 @@ import (
 	"vivapad/internal/syntax"
 )
 
+func truncateMiddlePath(canvas *gfx.Canvas, value string, fontSize, maxW float32) string {
+	if maxW <= 0 || value == "" {
+		return ""
+	}
+	if canvas.TextWidth(value, fontSize) <= maxW {
+		return value
+	}
+	runes := []rune(value)
+	if len(runes) <= 6 {
+		return canvas.FitLine(value, fontSize, gfx.WeightRegular, maxW)
+	}
+	ellipsisW := canvas.TextWidth("…", fontSize)
+	if ellipsisW >= maxW {
+		return "…"
+	}
+	// Prefer preserving the trailing directory name (e.g. "/…/cmd/vivapad").
+	tailLen := min(len(runes)-2, max(6, len(runes)/2))
+	headLen := min(len(runes)-tailLen-1, max(3, len(runes)/3))
+	for headLen+tailLen > 2 {
+		candidate := string(runes[:headLen]) + "…" + string(runes[len(runes)-tailLen:])
+		if canvas.TextWidth(candidate, fontSize) <= maxW {
+			return candidate
+		}
+		if headLen > 3 && headLen >= tailLen/2 {
+			headLen--
+		} else if tailLen > 4 {
+			tailLen--
+		} else {
+			headLen--
+		}
+	}
+	return canvas.FitLine(value, fontSize, gfx.WeightRegular, maxW)
+}
+
 var (
 	emptyLaunchOpenID      = tree.ID(page, "empty-launch-open")
 	emptyLaunchSwitcherID  = tree.ID(page, "empty-launch-switcher")
@@ -163,7 +197,7 @@ func (state *model) paintEmptyEditorWatermark(canvas *gfx.Canvas, bounds gfx.Rec
 			dirW := min(float32(150), max(60, row.Width*0.38))
 			nameW := max(40, row.Width-32-dirW-14)
 			canvas.Label(canvas.FitLine(name, 11, gfx.WeightMedium, nameW), gfx.Rect{X: row.X + 30, Y: row.Y, Width: nameW, Height: recentRowH}, gfx.TextStyle{Size: 11, Weight: gfx.WeightMedium, Color: palette.text})
-			fittedDir := canvas.FitLine(dir, 10, gfx.WeightRegular, dirW)
+			fittedDir := truncateMiddlePath(canvas, dir, 10, dirW)
 			actualDirW := canvas.TextWidth(fittedDir, 10)
 			canvas.Label(fittedDir, gfx.Rect{X: row.X + row.Width - actualDirW - 8, Y: row.Y, Width: actualDirW + 2, Height: recentRowH}, gfx.TextStyle{Size: 10, Color: palette.muted})
 			canvas.HitWithOptions(id, row, entry.Path, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, SkipFocus: true, Hint: entry.Path})

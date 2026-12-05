@@ -7,7 +7,24 @@ import "github.com/vivaui/viva/gfx"
 func (state *model) paintDialogSurface(canvas *gfx.Canvas, bounds gfx.Rect) {
 	surface := state.settingsColors()
 	canvas.Elevate(bounds, 12, gfx.ShadowLG)
-	canvas.RoundedBorder(bounds, 12, 1, surface.border, surface.card)
+	canvas.RoundedBorder(bounds, 12, 1, surface.border, surface.canvas)
+}
+
+// paintDialogHeaderClose renders the unified 28x28 rounded close button in the
+// top-right corner of modal dialogs.
+func (state *model) paintDialogHeaderClose(canvas *gfx.Canvas, id gfx.ID, bounds gfx.Rect, label string) bool {
+	palette := state.palette()
+	surface := state.settingsColors()
+	bg := surface.tile
+	if canvas.Hovered() == id {
+		bg = surface.tileHover
+	}
+	canvas.RoundedBorder(bounds, 8, 1, surface.border, bg)
+	if canvas.FocusVisible() == id {
+		canvas.RoundedBorder(bounds, 8, 1.5, surface.accent, gfx.Color{})
+	}
+	canvas.DrawIcon(closeIcon, centeredIconBounds(bounds, 13), palette.muted)
+	return hitButton(canvas, id, bounds, label)
 }
 
 // paintDialogButton renders a rounded action button with hover, focus, and

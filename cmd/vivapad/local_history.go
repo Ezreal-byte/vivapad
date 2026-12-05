@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/vivaui/viva/gfx"
+	"vivapad/internal/compare"
 	"vivapad/internal/document"
 	"vivapad/internal/localhistory"
 )
@@ -13,12 +14,13 @@ import (
 const localHistoryCommand = "Local History..."
 
 var (
-	localHistoryPanelID   = tree.ID(page, "local-history-panel")
-	localHistoryListID    = tree.ID(page, "local-history-list")
-	localHistoryCompareID = tree.ID(page, "local-history-compare")
-	localHistoryRestoreID = tree.ID(page, "local-history-restore")
-	localHistoryCloseID   = tree.ID(page, "local-history-close")
-	localHistoryRowScope  = tree.Sub(page, tree.Name("local-history-rows"))
+	localHistoryPanelID       = tree.ID(page, "local-history-panel")
+	localHistoryListID        = tree.ID(page, "local-history-list")
+	localHistoryCompareID     = tree.ID(page, "local-history-compare")
+	localHistoryRestoreID     = tree.ID(page, "local-history-restore")
+	localHistoryCloseID       = tree.ID(page, "local-history-close")
+	localHistoryHeaderCloseID = tree.ID(page, "local-history-header-close")
+	localHistoryRowScope      = tree.Sub(page, tree.Name("local-history-rows"))
 )
 
 type localHistoryUIState struct {
@@ -138,7 +140,14 @@ func (state *model) paintLocalHistoryDialog(canvas *gfx.Canvas, size gfx.Size) {
 	if ui.doc != nil {
 		title += " — " + ui.doc.Name
 	}
-	state.settingsLabel(canvas, title, gfx.Rect{X: x + 20, Y: y + 14, Width: width - 40, Height: 24}, palette.text, 16, gfx.WeightSemibold)
+	state.settingsLabel(canvas, title, gfx.Rect{X: x + 20, Y: y + 14, Width: width - 72, Height: 24}, palette.text, 16, gfx.WeightSemibold)
+	if state.paintDialogHeaderClose(canvas, localHistoryHeaderCloseID, gfx.Rect{X: x + width - 44, Y: y + 13, Width: 26, Height: 26}, state.tr("Close", "关闭")) {
+		state.closeLocalHistoryDialog()
+		canvas.PopFocusScope()
+		canvas.PopLayer()
+		canvas.PopLayer()
+		return
+	}
 
 	bodyTop := y + 48
 	bodyH := max(80, height-104)
@@ -184,13 +193,49 @@ func (state *model) paintLocalHistoryDialog(canvas *gfx.Canvas, size gfx.Size) {
 	}
 
 	if ui.selected >= 0 && ui.selected < len(ui.entries) {
-		canvas.Clip(previewBox.Inset(gfx.All(8)))
-		lines := strings.Split(strings.ReplaceAll(ui.preview, "\r\n", "\n"), "\n")
+		curNorm := ""
+		if ui.doc != nil && ui.doc.Editor != nil {
+			curNorm = strings.ReplaceAll(ui.doc.Editor.String(), "\r\n", "\n")
+		}
+		snapNorm := strings.ReplaceAll(ui.preview, "\r\n", "\n")
+		diffRows, removedCount, addedCount := buildLocalHistoryDiffRows(snapNorm, curNorm)
+
+		headH := float32(25)
+		canvas.Clip(previewBox.Inset(gfx.All(1)))
+		canvas.Fill(gfx.Rect{X: previewBox.X + 1, Y: previewBox.Y + 1, Width: previewBox.Width - 2, Height: headH}, surface.tile)
+		canvas.Fill(gfx.Rect{X: previewBox.X + 1, Y: previewBox.Y + headH, Width: previewBox.Width - 2, Height: 1}, surface.border)
+		summary := state.tr("Identical to current buffer", "与当前编辑器内容一致")
+		summaryColor := palette.muted
+		if removedCount > 0 || addedCount > 0 {
+			summary = fmt.Sprintf(state.tr("Snapshot vs Current  ·  -%d snapshot / +%d current", "历史快照对比当前文档  ·  -%d 快照行 / +%d 当前行"), removedCount, addedCount)
+			summaryColor = surface.accent
+		}
+		state.interfaceLabel(canvas, summary, gfx.Rect{X: previewBox.X + 10, Y: previewBox.Y + 4, Width: previewBox.Width - 20, Height: 18}, summaryColor, 10.5)
+		canvas.Unclip()
+
+		contentArea := gfx.Rect{X: previewBox.X + 2, Y: previewBox.Y + headH + 2, Width: previewBox.Width - 4, Height: max(20, previewBox.Height-headH-4)}
+		canvas.Clip(contentArea)
 		lineH := float32(17)
-		maxLines := min(len(lines), int((previewBox.Height-16)/lineH))
+		maxLines := min(len(diffRows), max(1, int((contentArea.Height-8)/lineH)))
 		for i := 0; i < maxLines; i++ {
-			lr := gfx.Rect{X: previewBox.X + 10, Y: previewBox.Y + 8 + float32(i)*lineH, Width: previewBox.Width - 20, Height: lineH}
-			canvas.Label(canvas.FitLine(lines[i], 11, gfx.WeightRegular, lr.Width), lr, gfx.TextStyle{Size: 11, Color: palette.editorForeground, Mono: true})
+			dr := diffRows[i]
+			rowRect := gfx.Rect{X: contentArea.X + 2, Y: contentArea.Y + 4 + float32(i)*lineH, Width: contentArea.Width - 4, Height: lineH}
+			fg := palette.editorForeground
+			marker := " "
+			switch dr.kind {
+			case -1:
+				canvas.Fill(rowRect, gfx.RGBA(239, 68, 68, 0.13))
+				fg = palette.danger
+				marker = "-"
+			case 1:
+				canvas.Fill(rowRect, gfx.RGBA(34, 197, 94, 0.13))
+				fg = surface.accent
+				marker = "+"
+			}
+			gutterRect := gfx.Rect{X: rowRect.X + 6, Y: rowRect.Y, Width: 36, Height: lineH}
+			canvas.Label(dr.lineNo, gutterRect, gfx.TextStyle{Size: 10, Color: palette.muted, Mono: true})
+			codeRect := gfx.Rect{X: rowRect.X + 44, Y: rowRect.Y, Width: max(20, rowRect.Width-50), Height: lineH}
+			canvas.Label(canvas.FitLine(marker+" "+dr.text, 11, gfx.WeightRegular, codeRect.Width), codeRect, gfx.TextStyle{Size: 11, Color: fg, Mono: true})
 		}
 		canvas.Unclip()
 	}
@@ -215,7 +260,7 @@ func (state *model) paintLocalHistoryDialog(canvas *gfx.Canvas, size gfx.Size) {
 	compareW := state.settingsButtonWidth(canvas, compareLabel)
 	compareBtn := gfx.Rect{X: rx - compareW, Y: footerY + 9, Width: compareW, Height: 28}
 
-	if state.paintDialogButton(canvas, localHistoryCompareID, compareBtn, compareLabel, false, ui.selected < 0 || ui.doc == nil) {
+	if state.paintDialogButton(canvas, localHistoryCompareID, compareBtn, compareLabel, true, ui.selected < 0 || ui.doc == nil) {
 		state.closeLocalHistoryDialog()
 		snapDoc := state.space.NewDocument()
 		snapDoc.Name = fmt.Sprintf("%s @ %s", ui.doc.Name, ui.entries[ui.selected].Timestamp.Local().Format("15:04:05"))
@@ -228,7 +273,7 @@ func (state *model) paintLocalHistoryDialog(canvas *gfx.Canvas, size gfx.Size) {
 		state.space.Select(state.documentIndex(ui.doc))
 		state.command(compareSplitCommand)
 	}
-	if state.paintDialogButton(canvas, localHistoryRestoreID, restoreBtn, restoreLabel, true, !canAct) {
+	if state.paintDialogButton(canvas, localHistoryRestoreID, restoreBtn, restoreLabel, false, !canAct) {
 		state.recordLocalHistory(ui.doc, "restore")
 		if err := replaceDocumentText(ui.doc, ui.preview); err != nil {
 			state.notice = err.Error()
@@ -276,4 +321,50 @@ func (state *model) localHistoryReasonLabel(reason string) string {
 	default:
 		return reason
 	}
+}
+
+type historyDiffRow struct {
+	lineNo string
+	text   string
+	kind   int // -1 snapshot-only, 0 unchanged, +1 current-only
+}
+
+func buildLocalHistoryDiffRows(snapshotText, currentText string) ([]historyDiffRow, int, int) {
+	leftLines := strings.Split(snapshotText, "\n")
+	rightLines := strings.Split(currentText, "\n")
+	diff := compare.DiffLines(snapshotText, currentText)
+	if len(diff.Hunks) == 0 {
+		rows := make([]historyDiffRow, 0, len(leftLines))
+		for i, line := range leftLines {
+			rows = append(rows, historyDiffRow{lineNo: fmt.Sprintf("%4d", i+1), text: line, kind: 0})
+		}
+		return rows, 0, 0
+	}
+	rows := make([]historyDiffRow, 0, len(leftLines)+len(rightLines))
+	removed, added := 0, 0
+	lPos := 0
+	for _, h := range diff.Hunks {
+		ctxStart := max(lPos, h.LeftStart-2)
+		if ctxStart > lPos && len(rows) > 0 {
+			rows = append(rows, historyDiffRow{lineNo: " ...", text: "···", kind: 0})
+		}
+		for i := ctxStart; i < h.LeftStart && i < len(leftLines); i++ {
+			rows = append(rows, historyDiffRow{lineNo: fmt.Sprintf("%4d", i+1), text: leftLines[i], kind: 0})
+		}
+		for i := h.LeftStart; i < h.LeftEnd && i < len(leftLines); i++ {
+			rows = append(rows, historyDiffRow{lineNo: fmt.Sprintf("%4d", i+1), text: leftLines[i], kind: -1})
+			removed++
+		}
+		for j := h.RightStart; j < h.RightEnd && j < len(rightLines); j++ {
+			rows = append(rows, historyDiffRow{lineNo: fmt.Sprintf("%4d", j+1), text: rightLines[j], kind: 1})
+			added++
+		}
+		lPos = h.LeftEnd
+		afterEnd := min(len(leftLines), lPos+2)
+		for i := lPos; i < afterEnd; i++ {
+			rows = append(rows, historyDiffRow{lineNo: fmt.Sprintf("%4d", i+1), text: leftLines[i], kind: 0})
+		}
+		lPos = afterEnd
+	}
+	return rows, removed, added
 }

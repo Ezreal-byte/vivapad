@@ -673,6 +673,7 @@ type model struct {
 	fileResults                   searchfiles.Result
 	logFilter                     *logFilterState
 	csvTables                     map[*document.Document]*csvTableState
+	largeOpenDuration             map[*document.Document]time.Duration
 	localHistoryStore             *localhistory.Store
 	localHistoryUI                *localHistoryUIState
 	snippetsUI                    *snippetsUIState

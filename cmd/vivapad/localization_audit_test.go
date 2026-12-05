@@ -374,9 +374,10 @@ func TestChineseLocalizationAuditCompleteness(t *testing.T) {
 		}
 	}
 
-	// 2. Live status bar in Simplified Chinese mode must not leak "Normal text file" or "INS".
+	// 2. Live status bar in Simplified Chinese mode must not leak "Normal text file" or "READ ONLY".
 	state, driver := startDriver(t)
 	state.chineseUI = true
+	state.readOnly[state.space.Current()] = true
 	if err := driver.Resize(1280, 800); err != nil {
 		t.Fatal(err)
 	}
@@ -389,7 +390,7 @@ func TestChineseLocalizationAuditCompleteness(t *testing.T) {
 	for _, txt := range snap.Texts {
 		texts = append(texts, txt.Value)
 	}
-	assertLocalized(t, texts, []string{"纯文本", "插入", "行：1 列：1"}, []string{"Normal text file", "INS", "Ln: 1  Col: 1"})
+	assertLocalized(t, texts, []string{"纯文本", "只读", "行：1 列：1"}, []string{"Normal text file", "READ ONLY", "Ln: 1  Col: 1"})
 	driver.Close()
 
 	// 2b. Programming language names that collide with action words ("Go", "PowerShell") must stay unmangled.

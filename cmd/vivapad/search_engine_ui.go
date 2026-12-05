@@ -23,7 +23,7 @@ type searchEngineCache struct {
 
 func (state *model) searchPanelHeight() float32 {
 	if state.searchOptions.Regex || strings.HasPrefix(state.notice, "error parsing regexp:") || strings.HasPrefix(state.notice, "PCRE syntax is not supported") || state.notice == document.ErrPCREUnavailable.Error() {
-		return searchHeight + 64
+		return searchHeight + 56
 	}
 	return searchHeight
 }
@@ -56,9 +56,10 @@ func (state *model) paintSearchGuidance(canvas *gfx.Canvas, width, y float32) {
 				message = err.Error()
 			}
 			if engine != "" {
-				bounds := gfx.Rect{X: 410, Y: y + 68, Width: 79, Height: 21}
-				canvas.RoundedBorder(bounds, 3, 1, palette.border, palette.toolbar)
-				canvas.LabelCenter(engine, bounds, gfx.TextStyle{Size: 11, Color: palette.accent})
+				surface := state.settingsColors()
+				bounds := gfx.Rect{X: 408, Y: y + 64, Width: 76, Height: 19}
+				canvas.Rounded(bounds, 9.5, surface.accentSoft)
+				canvas.LabelCenter(engine, bounds, gfx.TextStyle{Size: 10, Weight: gfx.WeightSemibold, Color: surface.accent})
 				badgeHint := engine
 				if engine == "RE2 Only" {
 					badgeHint = state.preferenceText("Document too large; RE2 only")
@@ -68,7 +69,7 @@ func (state *model) paintSearchGuidance(canvas *gfx.Canvas, width, y float32) {
 			}
 		}
 		presetReserve := state.paintRegexPresetButton(canvas, width, y)
-		bounds := gfx.Rect{X: 12, Y: y + 92, Width: max(60, width-24-presetReserve), Height: 20}
+		bounds := gfx.Rect{X: 12, Y: y + 88, Width: max(60, width-24-presetReserve), Height: 19}
 		state.interfaceLabel(canvas, hint, bounds, palette.muted, 11)
 		canvas.HitWithOptions(replacementHintID, bounds, hint, gfx.HitOptions{SkipFocus: true, Hint: hint})
 	}
@@ -76,7 +77,7 @@ func (state *model) paintSearchGuidance(canvas *gfx.Canvas, width, y float32) {
 	// positions. The status bar continues to use the same notice/translation.
 	if strings.HasPrefix(message, "error parsing regexp:") || message == document.ErrPCREUnavailable.Error() || strings.HasPrefix(message, "PCRE syntax is not supported") {
 		message = state.statusMessage(message)
-		bounds := gfx.Rect{X: 12, Y: y + 114, Width: width - 24, Height: 40}
+		bounds := gfx.Rect{X: 12, Y: y + 110, Width: width - 24, Height: 34}
 		fontSize := state.interfaceSize(11)
 		for index, line := range canvas.WrapLines(nil, message, fontSize, gfx.WeightRegular, bounds.Width, 2) {
 			smallLabel(canvas, line, gfx.Rect{X: bounds.X, Y: bounds.Y + float32(index)*19, Width: bounds.Width, Height: 19}, palette.danger, fontSize)

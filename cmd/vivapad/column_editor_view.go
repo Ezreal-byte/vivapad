@@ -6,17 +6,29 @@ import (
 	"vivapad/internal/document"
 )
 
+var (
+	columnHeaderCloseID = tree.ID(page, "column-header-close")
+)
+
 func (state *model) paintColumnDialog(canvas *gfx.Canvas, size gfx.Size) {
 	palette := state.palette()
+	surface := state.settingsColors()
 	canvas.SetEscapeTarget(columnCancelID)
 	canvas.PushLayer(3)
 	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(0, 0, 0, 0.25))
 	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, state.tr("Column Editor dialog", "列块编辑器对话框"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 	canvas.PushLayer(4)
-	width, height := min(float32(520), size.Width-32), min(float32(340), size.Height-32)
+	targetH := float32(236)
+	if state.columnNumber {
+		targetH = 340
+	}
+	width, height := min(float32(520), size.Width-32), min(targetH, size.Height-32)
 	x, y := (size.Width-width)/2, (size.Height-height)/2
 	state.paintDialogSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: height})
-	smallLabel(canvas, state.tr("Column / Multi-Selection Editor", "列块 / 多选区编辑器"), gfx.Rect{X: x + 20, Y: y + 13, Width: width - 40, Height: 27}, palette.text, 15)
+	state.settingsLabel(canvas, state.tr("Column / Multi-Selection Editor", "列块 / 多选区编辑器"), gfx.Rect{X: x + 20, Y: y + 13, Width: width - 72, Height: 27}, palette.text, 15, gfx.WeightSemibold)
+	if state.paintDialogHeaderClose(canvas, columnHeaderCloseID, gfx.Rect{X: x + width - 44, Y: y + 11, Width: 28, Height: 28}, state.tr("Close Column Editor", "关闭列块编辑器")) {
+		state.columnDialogOpen = false
+	}
 	for _, mode := range []struct {
 		id     gfx.ID
 		label  string
@@ -30,10 +42,11 @@ func (state *model) paintColumnDialog(canvas *gfx.Canvas, size gfx.Size) {
 			state.columnNumber, state.columnError, state.columnFocus = mode.number, "", true
 		}
 	}
-	canvas.Fill(gfx.Rect{X: x + 1, Y: y + 89, Width: width - 2, Height: 1}, palette.border)
+	canvas.Fill(gfx.Rect{X: x + 1, Y: y + 89, Width: width - 2, Height: 1}, surface.divider)
 	theme := state.uiTheme()
-	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 29, 12, 2
-	theme.Border, theme.Ring = palette.border, palette.accent
+	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 30, 12, 6
+	theme.Border, theme.Ring = surface.btnBorder, palette.accent
+	theme.Background = surface.card
 	if state.columnNumber {
 		state.paintColumnNumbers(canvas, theme, x, y, width)
 	} else {
@@ -59,16 +72,15 @@ func (state *model) paintColumnDialog(canvas *gfx.Canvas, size gfx.Size) {
 		message := canvas.FitLine(state.statusMessage(state.columnError), 11, gfx.WeightRegular, available)
 		smallLabel(canvas, message, gfx.Rect{X: x + 20, Y: y + height - 68, Width: available, Height: 20}, palette.accent, 11)
 	}
-	canvas.Fill(gfx.Rect{X: x + 1, Y: y + height - 49, Width: width - 2, Height: 1}, palette.border)
+	canvas.Fill(gfx.Rect{X: x + 1, Y: y + height - 49, Width: width - 2, Height: 1}, surface.divider)
 	for _, button := range []struct {
-		id     gfx.ID
-		label  string
-		offset float32
-	}{{columnApplyID, state.tr("Insert", "插入"), 190}, {columnCancelID, state.tr("Cancel", "取消"), 98}} {
-		bounds := gfx.Rect{X: x + width - button.offset, Y: y + height - 39, Width: 80, Height: 28}
-		canvas.Border(bounds, 1, palette.border, palette.toolbar)
-		canvas.LabelCenter(button.label, bounds, gfx.TextStyle{Size: 12, Color: palette.text})
-		if hitButton(canvas, button.id, bounds, button.label) {
+		id      gfx.ID
+		label   string
+		offset  float32
+		primary bool
+	}{{columnApplyID, state.tr("Insert", "插入"), 190, true}, {columnCancelID, state.tr("Cancel", "取消"), 98, false}} {
+		bounds := gfx.Rect{X: x + width - button.offset, Y: y + height - 39, Width: 80, Height: 29}
+		if state.paintDialogButton(canvas, button.id, bounds, button.label, button.primary, false) {
 			if button.id == columnCancelID {
 				state.columnDialogOpen = false
 			} else {
@@ -117,11 +129,8 @@ func (state *model) paintColumnNumbers(canvas *gfx.Canvas, theme gfx.Theme, x, y
 	}
 	if state.columnBase == 16 {
 		bounds := gfx.Rect{X: x + width - 171, Y: y + 270, Width: 151, Height: 22}
-		box := gfx.Rect{X: bounds.X, Y: bounds.Y + 3, Width: 16, Height: 16}
-		canvas.Border(box, 1, palette.border, palette.popup)
-		if state.columnUppercase {
-			canvas.DrawIcon(checkIcon, box.Inset(gfx.All(2)), palette.accent)
-		}
+		box := gfx.Rect{X: bounds.X, Y: bounds.Y + 4, Width: 15, Height: 15}
+		state.paintModernCheckbox(canvas, palette, box, state.columnUppercase)
 		upperLabel := state.tr("Uppercase A-F", "大写字母 A-F")
 		smallLabel(canvas, upperLabel, gfx.Rect{X: bounds.X + 24, Y: bounds.Y, Width: 127, Height: 22}, palette.text, 11)
 		canvas.HitWithOptions(columnUppercaseID, bounds, upperLabel, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: state.columnUppercase})
@@ -133,16 +142,15 @@ func (state *model) paintColumnNumbers(canvas *gfx.Canvas, theme gfx.Theme, x, y
 
 func (state *model) columnSegment(canvas *gfx.Canvas, id gfx.ID, bounds gfx.Rect, label string, checked bool) bool {
 	palette := state.palette()
-	background := palette.popup
-	if checked || canvas.Hovered() == id {
-		background = palette.hover
-	}
-	canvas.Border(bounds, 1, palette.border, background)
-	color := palette.text
+	surface := state.settingsColors()
+	bg, border, color, weight := surface.card, surface.btnBorder, palette.text, gfx.WeightRegular
 	if checked {
-		color = palette.accent
+		bg, border, color, weight = surface.accentSoft, surface.accentBorder, surface.accent, gfx.WeightMedium
+	} else if canvas.Hovered() == id {
+		bg = surface.btnHoverBg
 	}
-	canvas.LabelCenter(label, bounds, gfx.TextStyle{Size: 11, Color: color})
+	canvas.RoundedBorder(bounds, 6, 1, border, bg)
+	canvas.LabelCenter(canvas.FitLine(label, 11, weight, max(0, bounds.Width-8)), bounds, gfx.TextStyle{Size: 11, Weight: weight, Color: color})
 	canvas.HitWithOptions(id, bounds, label, gfx.HitOptions{Role: gfx.RoleRadio, Checked: checked})
 	return canvas.Clicked(id) && !checked
 }

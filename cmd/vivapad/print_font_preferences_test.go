@@ -26,6 +26,7 @@ func TestPrintFontPreferencesPersistAndReachJob(t *testing.T) {
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
+	clickID(t, driver, preferencesPrintID)
 	clickID(t, driver, preferencesPrintFontsID)
 	clickID(t, driver, printFontSizeIncreaseScope.At(0))
 	clickID(t, driver, printFontBoldScope.At(0))

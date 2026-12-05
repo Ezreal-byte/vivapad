@@ -399,8 +399,12 @@ func (state *model) paintUpdatePreferences(canvas *gfx.Canvas, body gfx.Rect) {
 	canvas.RoundedBorder(heroRect, 14, 1, gfx.RGBA(255, 255, 255, 0.14), gfx.Color{})
 
 	badge := gfx.Rect{X: heroRect.X + 18, Y: heroRect.Y + 20, Width: 44, Height: 44}
-	canvas.RoundedBorder(badge, 12, 1, gfx.RGBA(255, 255, 255, 0.24), gfx.RGBA(255, 255, 255, 0.14))
-	canvas.DrawIcon(codeIcon, badge.Inset(gfx.All(10)), gfx.RGB24(0xffffff))
+	canvas.FillGradient(badge, 12, 135, []gfx.GradientStop{
+		gfx.Stop(0, surface.brandStops[0]),
+		gfx.Stop(1, surface.brandStops[1]),
+	})
+	canvas.RoundedBorder(badge, 12, 1, gfx.RGBA(255, 255, 255, 0.32), gfx.Color{})
+	canvas.DrawIcon(codeIcon, badge.Inset(gfx.All(10)), surface.brandText)
 
 	copyBase := state.tr("Copy Diagnostics", "复制诊断信息")
 	copyLabel := copyBase

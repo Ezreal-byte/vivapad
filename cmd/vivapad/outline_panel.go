@@ -184,18 +184,22 @@ func (state *model) paintOutlinePanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 	}
 	expAllBtn := gfx.Rect{X: bounds.Width - 50, Y: bounds.Y + 41, Width: 20, Height: 22}
 	colAllBtn := gfx.Rect{X: bounds.Width - 28, Y: bounds.Y + 41, Width: 20, Height: 22}
+	expHint := state.tr("Expand all", "全部展开")
+	colHint := state.tr("Collapse all", "全部折叠")
 	if canvas.Hovered() == outlineExpandAllID {
 		canvas.Rounded(expAllBtn, 4, palette.hover)
 	}
-	canvas.DrawIcon(downIcon, expAllBtn.Inset(gfx.All(4)), palette.muted)
-	if hitButton(canvas, outlineExpandAllID, expAllBtn, state.tr("Expand all", "全部展开")) && supported && err == nil {
+	canvas.DrawIcon(expandAllIcon, expAllBtn.Inset(gfx.All(3)), palette.muted)
+	canvas.HoverHint(page, expAllBtn, expHint, outlineExpandAllID)
+	if hitButton(canvas, outlineExpandAllID, expAllBtn, expHint) && supported && err == nil {
 		state.outlineExpanded = outline.ExpandMap(nodes, true)
 	}
 	if canvas.Hovered() == outlineCollapseAllID {
 		canvas.Rounded(colAllBtn, 4, palette.hover)
 	}
-	canvas.DrawIcon(upIcon, colAllBtn.Inset(gfx.All(4)), palette.muted)
-	if hitButton(canvas, outlineCollapseAllID, colAllBtn, state.tr("Collapse all", "全部折叠")) && supported && err == nil {
+	canvas.DrawIcon(collapseAllIcon, colAllBtn.Inset(gfx.All(3)), palette.muted)
+	canvas.HoverHint(page, colAllBtn, colHint, outlineCollapseAllID)
+	if hitButton(canvas, outlineCollapseAllID, colAllBtn, colHint) && supported && err == nil {
 		state.outlineExpanded = outline.ExpandMap(nodes, false)
 	}
 

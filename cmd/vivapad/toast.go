@@ -44,6 +44,9 @@ func (state *model) paintToast(canvas *gfx.Canvas, size gfx.Size, status float32
 	if size.Width < 100 || size.Height < status+60 {
 		return
 	}
+	if state.editorCommandFocusBlocked() || state.overlayModal() || state.largeReplaceConfirmOpen || state.replaceConfirmOpen || state.pendingClose >= 0 || state.pendingReload >= 0 {
+		return
+	}
 	colors := state.palette()
 	fontSize := state.interfaceSize(12)
 	width := min(float32(400), size.Width-28, canvas.TextWidth(state.toast.message, fontSize)+44)

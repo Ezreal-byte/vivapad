@@ -182,7 +182,7 @@ func (state *model) paintRegexPresetButton(canvas *gfx.Canvas, width, y float32)
 	palette := state.palette()
 	label := state.tr("Presets", "正则模板")
 	btnW := max(68, canvas.TextWidthWeight(label, 11, gfx.WeightMedium)+22)
-	btnRect := gfx.Rect{X: max(12, width-btnW-16), Y: y + 90, Width: btnW, Height: 21}
+	btnRect := gfx.Rect{X: max(12, width-btnW-16), Y: y + 87, Width: btnW, Height: 21}
 	bg, border, ink := surface.btnBg, surface.btnBorder, palette.text
 	if state.searchAssist.popover == searchPopoverRegexPresets || canvas.Hovered() == regexPresetBtnID {
 		bg, border, ink = surface.accentSoft, surface.accentBorder, surface.accent
@@ -230,10 +230,10 @@ func (state *model) paintSearchAssistOverlay(canvas *gfx.Canvas, size gfx.Size) 
 	bodyH := float32(max(1, itemCount)) * rowH
 	panelW := min(float32(360), size.Width-24)
 	if isPresets {
-		panelW = min(float32(430), size.Width-24)
+		panelW = min(float32(548), size.Width-24)
 	}
 	panelH := 42 + min(bodyH, float32(236))
-	x := min(max(12, anchor.X-panelW+anchor.Width), size.Width-panelW-12)
+	x := min(max(12, anchor.X-panelW+anchor.Width), size.Width-panelW-14)
 	if !isPresets {
 		x = min(max(12, anchor.X-240), size.Width-panelW-12)
 	}
@@ -277,9 +277,14 @@ func (state *model) paintSearchAssistOverlay(canvas *gfx.Canvas, size gfx.Size) 
 			label := state.tr(preset.english, preset.chinese)
 			labelW := float32(114)
 			patX := row.X + labelW + 14
-			patW := max(60, row.X+row.Width-patX-10)
+			patW := max(60, row.X+row.Width-patX-12)
+			maxRunes := max(12, int((patW-14)/7.1))
+			patDisplay := preset.pattern
+			if runes := []rune(patDisplay); len(runes) > maxRunes {
+				patDisplay = string(runes[:maxRunes-1]) + "…"
+			}
 			canvas.Label(canvas.FitLine(label, 11.5, gfx.WeightMedium, labelW), gfx.Rect{X: row.X + 8, Y: row.Y, Width: labelW, Height: rowH}, gfx.TextStyle{Size: 11.5, Weight: gfx.WeightMedium, Color: palette.text})
-			canvas.Label(canvas.FitLine(preset.pattern, 11, gfx.WeightRegular, max(40, patW-24)), gfx.Rect{X: patX, Y: row.Y, Width: patW, Height: rowH}, gfx.TextStyle{Size: 11, Mono: true, Color: surface.accent})
+			canvas.Label(patDisplay, gfx.Rect{X: patX, Y: row.Y, Width: patW, Height: rowH}, gfx.TextStyle{Size: 11, Mono: true, Color: surface.accent})
 			if hitButton(canvas, id, row, label) {
 				state.searchOptions.Regex = true
 				setSearchFieldText(state.query, preset.pattern)

@@ -1,7 +1,7 @@
 package main
 
 import (
-	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/vivaui/viva/gfx"
@@ -184,7 +184,7 @@ func leadingIndentColumns(line string) int {
 	return cols
 }
 
-func (state *model) paintStickyScroll(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc *document.Document, value string) {
+func (state *model) paintStickyScroll(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc *document.Document, value string, hasFoldGutter, hasChangeLane bool) {
 	if !state.stickyScroll || doc == nil || doc.LargeFile() != nil || doc.Lightweight() || bounds.Width < 260 || bounds.Height < 140 {
 		return
 	}
@@ -202,30 +202,60 @@ func (state *model) paintStickyScroll(canvas *gfx.Canvas, bounds gfx.Rect, pane 
 
 	palette := state.palette()
 	surface := state.settingsColors()
-	rowH := float32(20)
-	stripW := max(100, bounds.Width-16)
+	editorFont := float32(state.fontSize)
+	if editorFont <= 0 {
+		editorFont = 13
+	}
+	rowH := max(20, editorFont*1.45)
+	stripW := max(100, bounds.Width-14)
 	stripH := float32(len(scopes)) * rowH
 	strip := gfx.Rect{X: bounds.X, Y: bounds.Y, Width: stripW, Height: stripH}
 
-	canvas.PushLayer(1)
-	canvas.Fill(strip, surface.sidebar)
-	canvas.Fill(gfx.Rect{X: strip.X, Y: strip.Y + strip.Height, Width: strip.Width, Height: 1}, surface.border)
-	gutterW := float32(10)
-	if state.showLineNumbers {
-		gutterW = 46
+	// Match Viva CodeEditor's exact gutter lane geometry so line numbers and code align pixel-for-pixel.
+	uiMetrics := state.uiTheme().Metrics
+	inset := uiMetrics.TextInsetX()
+	cellW := max(6.5, canvas.TextWidth("0", editorFont))
+	lineH := editorFont * 1.45
+	changeLane := float32(0)
+	if hasChangeLane {
+		changeLane = max(4, min(cellW*0.4, 8))
 	}
+	foldLane := float32(0)
+	if hasFoldGutter {
+		foldLane = 16
+	}
+	markerLane := lineH*0.4 + cellW
+	numberX := strip.X + inset + changeLane + foldLane + markerLane
+	numberLane := float32(0)
+	if state.showLineNumbers {
+		totalLines := strings.Count(value, "\n") + 1
+		digits := max(len(strconv.Itoa(totalLines)), 2)
+		numberLane = float32(digits+2) * cellW
+	}
+	contentX := numberX + numberLane
+
+	canvas.PushLayer(1)
+	canvas.Fill(strip, surface.card)
+	canvas.Fill(gfx.Rect{X: strip.X, Y: strip.Y + strip.Height, Width: strip.Width, Height: 1}, surface.border)
+	canvas.Fill(gfx.Rect{X: strip.X, Y: strip.Y + strip.Height + 1, Width: strip.Width, Height: 2}, gfx.RGBA(0, 0, 0, 0.08))
 	for index, scope := range scopes {
 		row := gfx.Rect{X: strip.X, Y: strip.Y + float32(index)*rowH, Width: strip.Width, Height: rowH}
 		id := stickyScrollScope.At(pane*4 + index)
 		if canvas.Hovered() == id {
 			canvas.Fill(row, surface.navHover)
 		}
-		if state.showLineNumbers {
-			smallLabel(canvas, fmt.Sprintf("%d", scope.line), gfx.Rect{X: row.X + 8, Y: row.Y, Width: gutterW - 14, Height: rowH}, palette.gutterForeground, 10.5)
+		if state.showLineNumbers && numberLane > 0 {
+			numStr := strconv.Itoa(scope.line)
+			numW := canvas.TextWidth(numStr, editorFont*0.88)
+			numRight := numberX + numberLane - cellW
+			numDrawX := max(strip.X+4, numRight-numW)
+			canvas.Label(numStr, gfx.Rect{X: numDrawX, Y: row.Y, Width: numW + 4, Height: rowH}, gfx.TextStyle{
+				Size: editorFont * 0.88, Color: palette.gutterForeground, Mono: true,
+			})
 		}
-		textRect := gfx.Rect{X: row.X + gutterW, Y: row.Y, Width: max(20, row.Width-gutterW-12), Height: rowH}
-		label := canvas.FitLine(scope.label, 11.5, gfx.WeightMedium, textRect.Width)
-		canvas.Label(label, textRect, gfx.TextStyle{Size: 11.5, Weight: gfx.WeightMedium, Color: palette.text})
+		textRect := gfx.Rect{X: contentX, Y: row.Y, Width: max(20, row.X+row.Width-contentX-12), Height: rowH}
+		label := canvas.FitLine(scope.label, editorFont*0.92, gfx.WeightMedium, textRect.Width)
+		canvas.Label(label, textRect, gfx.TextStyle{Size: editorFont * 0.92, Weight: gfx.WeightMedium, Color: palette.text, Mono: true})
 		canvas.HitWithOptions(id, row, scope.label, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 		if canvas.Clicked(id) {
 			state.activatePane(pane)

@@ -15,6 +15,8 @@ import (
 	"vivapad/internal/syntax"
 )
 
+var toolbarContextModeID = tree.ID(page, "toolbar-context-mode")
+
 var menuLabels = [...]string{"File", "Edit", "Search", "View", "Encoding", "Language", "Settings", "Tools", "Macro", "Run", "Plugins", "Window", "?"}
 
 var menuCommands = [...][]string{
@@ -29,7 +31,7 @@ var menuCommands = [...][]string{
 		"Replace in Files...", "Find All in Current Document", "Find All in Open Documents", "Replace All in Open Documents",
 		"Clear Marks", "Next Change", "Previous Change", "Clear Change History",
 	},
-	{"Show Line Numbers", "Word Wrap", "Zoom In", "Zoom Out", "Restore Default Zoom", "Split View", "Move to Other View", "Clone to Other View", "Folder as Workspace", "Show Symbol", "Tab", "Fold All", "Unfold All", "Fold Current Level", "Unfold Current Level", "Fold Level", "Unfold Level", "Document Map", "Function List", "Document List", "Synchronize Vertical Scrolling", "Synchronize Horizontal Scrolling", textDirectionRTL, textDirectionLTR, "Summary...", "Monitoring (tail -f)", "Focus on Another View", "Hide Lines", "Always on Top", "Toggle Full Screen Mode", "Synchronize Zoom Across Views", distractionFreeCommand, namedBrowserMenuCommand, postItCommand, compareMenu, projectPanelCommand, outlinePanelCommand, markdownPreviewCommand, hexViewCommand, stickyScrollCommand, themeMenuCommand},
+	{"Show Line Numbers", "Word Wrap", "Zoom In", "Zoom Out", "Restore Default Zoom", "Split View", "Move to Other View", "Clone to Other View", "Folder as Workspace", "Show Symbol", "Tab", "Fold All", "Unfold All", "Fold Current Level", "Unfold Current Level", "Fold Level", "Unfold Level", "Document Map", "Function List", "Document List", "Synchronize Vertical Scrolling", "Synchronize Horizontal Scrolling", compareMenu, outlinePanelCommand, markdownPreviewCommand, hexViewCommand, stickyScrollCommand, projectPanelCommand, "Monitoring (tail -f)", "Synchronize Zoom Across Views", "Focus on Another View", "Hide Lines", textDirectionRTL, textDirectionLTR, "Summary...", "Always on Top", "Toggle Full Screen Mode", distractionFreeCommand, namedBrowserMenuCommand, postItCommand, themeMenuCommand},
 	{"Unix (LF)", "Windows (CR LF)", "UTF-8", "UTF-8 BOM", "UTF-16 LE", "UTF-16 BE", "GB18030", "Windows-1252", "Character sets", batchConvertCommand},
 	{"Normal Text", "Go", "JavaScript", "TypeScript", "Python", "JSON", "HTML", "CSS", "Markdown", "SQL"},
 	{"Preferences...", "Tab Width: 2", "Tab Width: 4", "Tab Width: 8", "Indent: Language Default", "Indent: Tabs", "Indent: Spaces", "Auto Indent", "Pair Brackets", "Date Time Format...", "Change History: Margin", "Change History: Indicator", "Change History: Both", "Change History: Off", shortcutMapperCommand, styleConfiguratorCommand, nppImportCommand, installCLICommand},
@@ -63,7 +65,7 @@ const (
 	toolbarHeight     float32 = 38
 	tabHeight         float32 = 32
 	statusHeight      float32 = 26
-	searchHeight      float32 = 94
+	searchHeight      float32 = 90
 	goToHeight        float32 = 42
 )
 
@@ -189,8 +191,8 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 	if panelWidth > 0 {
 		leftBounds := gfx.Rect{Y: editorBounds.Y, Width: panelWidth, Height: editorBounds.Height}
 		if count := state.leftDockCount(); count > 1 {
-			state.paintLeftDockTabs(canvas, gfx.Rect{Y: leftBounds.Y, Width: leftBounds.Width, Height: 28})
-			leftBounds.Y, leftBounds.Height = leftBounds.Y+28, leftBounds.Height-28
+			state.paintLeftDockTabs(canvas, gfx.Rect{Y: leftBounds.Y, Width: leftBounds.Width, Height: 32})
+			leftBounds.Y, leftBounds.Height = leftBounds.Y+32, leftBounds.Height-32
 		}
 		switch state.activeDock() {
 		case "functions":
@@ -568,9 +570,36 @@ func (state *model) paintToolbar(canvas *gfx.Canvas, width float32) {
 	btnY := y + (toolbarHeight-buttonWidth)/2
 	x, limit := float32(edge), width-edge
 	quickX := limit - stride - buttonWidth
+	type toolbarToggleItem struct {
+		id       gfx.ID
+		icon     gfx.Icon
+		label    string
+		command  string
+		selected bool
+	}
+	var ctxBtn *toolbarToggleItem
+	if width >= 960 {
+		curDoc := state.space.Current()
+		if state.splitEnabled {
+			curDoc = state.paneDocument(state.activePane)
+		}
+		lang := state.languageFor(curDoc)
+		ext := strings.ToLower(filepath.Ext(curDoc.Name))
+		switch {
+		case lang == ".md" || ext == ".md" || ext == ".markdown":
+			ctxBtn = &toolbarToggleItem{toolbarContextModeID, eyeIcon, state.tr("Toggle Markdown Preview", "切换 Markdown 实时预览"), markdownPreviewCommand, state.markdownPreviewOpen}
+		case lang == ".csv" || ext == ".csv" || ext == ".tsv" || state.isCSVTableActive(curDoc):
+			ctxBtn = &toolbarToggleItem{toolbarContextModeID, codeIcon, state.tr("Toggle CSV Table View", "切换 CSV 表格视图"), csvTableCommand, state.isCSVTableActive(curDoc)}
+		case lang == ".json" || lang == ".json5" || lang == ".yaml" || lang == ".xml":
+			ctxBtn = &toolbarToggleItem{toolbarContextModeID, codeIcon, state.tr("Toggle Outline Panel", "切换结构大纲面板"), outlinePanelCommand, state.outlineVisible}
+		}
+	}
 	extraRight := 0
 	if quickX >= edge+340 {
 		extraRight = 3
+		if ctxBtn != nil {
+			extraRight = 4
+		}
 		limit = quickX - float32(extraRight)*stride - 10 - edge
 	} else if quickX >= edge {
 		limit = quickX - edge
@@ -643,17 +672,15 @@ func (state *model) paintToolbar(canvas *gfx.Canvas, width float32) {
 	if extraRight > 0 {
 		rightStart = quickX - float32(extraRight)*stride - 10
 		canvas.Fill(gfx.Rect{X: quickX - 7, Y: y + (toolbarHeight-14)/2, Width: 1, Height: 14}, palette.toolbarSeparator)
-		rightButtons := []struct {
-			id       gfx.ID
-			icon     gfx.Icon
-			label    string
-			command  string
-			selected bool
-		}{
-			{toolbarSidebarID, sidebarIcon, state.tr("Toggle Workspace Panel", "切换工作区面板"), "Folder as Workspace", state.folderVisible},
-			{toolbarSplitID, splitIcon, state.tr("Toggle Split View", "切换分屏视图"), "Split View", state.splitEnabled},
-			{toolbarWrapID, wrapIcon, state.tr("Toggle Word Wrap", "切换自动换行"), "Word Wrap", state.wrap},
+		rightButtons := make([]toolbarToggleItem, 0, 4)
+		if ctxBtn != nil {
+			rightButtons = append(rightButtons, *ctxBtn)
 		}
+		rightButtons = append(rightButtons,
+			toolbarToggleItem{toolbarSidebarID, sidebarIcon, state.tr("Toggle Workspace Panel", "切换工作区面板"), "Folder as Workspace", state.folderVisible},
+			toolbarToggleItem{toolbarSplitID, splitIcon, state.tr("Toggle Split View", "切换分屏视图"), "Split View", state.splitEnabled},
+			toolbarToggleItem{toolbarWrapID, wrapIcon, state.tr("Toggle Word Wrap", "切换自动换行"), "Word Wrap", state.wrap},
+		)
 		rx := rightStart
 		for _, item := range rightButtons {
 			b := gfx.Rect{X: rx, Y: btnY, Width: buttonWidth, Height: buttonWidth}
@@ -751,18 +778,48 @@ func (state *model) paintTabs(canvas *gfx.Canvas, width float32) {
 		contentWidth -= 30
 	}
 	canvas.HitWithOptions(tabBarID, gfx.Rect{Y: y, Width: contentWidth, Height: tabHeight}, state.tr("Double-click to create new tab", "双击空白处新建标签页"), gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
-	visible := max(1, int((contentWidth-10)/161))
-	overflow := len(state.space.Documents) > visible
-	if overflow {
-		visible = max(1, int((contentWidth-82)/161))
-	} else if len(state.space.Documents) >= 2 && 7+float32(len(state.space.Documents))*161+26 > contentWidth-30 {
-		overflow = true
-		visible = max(1, int((contentWidth-82)/161))
+	const tabGap = float32(4)
+	tabWidthFor := func(index int) float32 {
+		doc := state.space.Documents[index]
+		label := state.tabDisplayName(doc, index)
+		w := canvas.TextWidth(label, state.interfaceSize(12)) + 58
+		return min(float32(166), max(float32(118), w))
 	}
+	countVisibleFrom := func(from int, avail float32) int {
+		used := float32(0)
+		n := 0
+		for i := from; i < len(state.space.Documents); i++ {
+			strideW := tabWidthFor(i) + tabGap
+			if n > 0 && used+strideW > avail {
+				break
+			}
+			used += strideW
+			n++
+		}
+		return max(1, n)
+	}
+	totalTabsW := float32(0)
+	for i := range state.space.Documents {
+		totalTabsW += tabWidthFor(i) + tabGap
+	}
+	overflow := totalTabsW > contentWidth-10
+	if !overflow && len(state.space.Documents) >= 2 && 7+totalTabsW+26 > contentWidth-30 {
+		overflow = true
+	}
+	availTabSpan := contentWidth - 10
+	if overflow {
+		availTabSpan = contentWidth - 82
+	}
+	startGuess := min(max(0, state.tabOffset), max(0, len(state.space.Documents)-1))
+	visible := countVisibleFrom(startGuess, availTabSpan)
 	if state.tabActive != state.space.Active || state.tabVisible != visible {
 		if state.space.Active < state.tabOffset {
 			state.tabOffset = state.space.Active
 		} else if state.space.Active >= state.tabOffset+visible {
+			state.tabOffset = state.space.Active - visible + 1
+		}
+		visible = countVisibleFrom(min(max(0, state.tabOffset), max(0, len(state.space.Documents)-1)), availTabSpan)
+		if state.space.Active >= state.tabOffset+visible {
 			state.tabOffset = state.space.Active - visible + 1
 		}
 		state.tabActive = state.space.Active
@@ -770,21 +827,34 @@ func (state *model) paintTabs(canvas *gfx.Canvas, width float32) {
 	}
 	state.tabOffset = min(max(0, state.tabOffset), max(0, len(state.space.Documents)-visible))
 	start := state.tabOffset
+	visible = countVisibleFrom(start, availTabSpan)
 	selected, closed, pinning := -1, -1, -1
 	hovered, focused := canvas.Hovered(), canvas.FocusVisible()
 	dragActive := state.tabDragging && !state.splitEnabled
 	dragSlot := -1
+	renderedCount := min(visible, len(state.space.Documents)-start)
+	slotXs := make([]float32, renderedCount+1)
+	slotXs[0] = 7
+	for s := 0; s < renderedCount; s++ {
+		slotXs[s+1] = slotXs[s] + tabWidthFor(start+s) + tabGap
+	}
 	if dragActive {
-		rel := state.tabDragX - 7
-		slot := int((rel + 161.0/2) / 161.0)
-		renderedCount := min(visible, len(state.space.Documents)-start)
-		dragSlot = min(max(0, slot), renderedCount)
+		dragSlot = renderedCount
+		for s := 0; s < renderedCount; s++ {
+			mid := (slotXs[s] + slotXs[s+1]) / 2
+			if state.tabDragX < mid {
+				dragSlot = s
+				break
+			}
+		}
 		state.tabDragTarget = start + min(dragSlot, max(0, renderedCount-1))
 	}
 	for index := start; index < len(state.space.Documents) && index-start < visible; index++ {
 		doc := state.space.Documents[index]
-		x := 7 + float32(index-start)*161
-		rect := gfx.Rect{X: x, Y: y + 4, Width: 157, Height: tabHeight - 4}
+		slotIdx := index - start
+		x := slotXs[slotIdx]
+		tw := tabWidthFor(index)
+		rect := gfx.Rect{X: x, Y: y + 4, Width: tw, Height: tabHeight - 4}
 		label := state.tabDisplayName(doc, index)
 		hitIndex := state.tabHitIndex(doc)
 		id, pinID, closeID := tabScope.At(hitIndex), tabPinScope.At(hitIndex), tabCloseScope.At(hitIndex)
@@ -801,7 +871,7 @@ func (state *model) paintTabs(canvas *gfx.Canvas, width float32) {
 		if canvas.Clicked(id) {
 			selected = index
 		}
-		pinRect := gfx.Rect{X: x + 113, Y: y + 7, Width: 17, Height: 18}
+		pinRect := gfx.Rect{X: x + tw - 44, Y: y + 7, Width: 17, Height: 18}
 		if showPin {
 			if hovered == pinID {
 				canvas.Rounded(pinRect, 4, palette.toolbarHover)
@@ -819,7 +889,7 @@ func (state *model) paintTabs(canvas *gfx.Canvas, width float32) {
 		if hitButton(canvas, pinID, pinRect, pinLabel) {
 			pinning = index
 		}
-		closeRect := gfx.Rect{X: x + 135, Y: y + 7, Width: 17, Height: 18}
+		closeRect := gfx.Rect{X: x + tw - 22, Y: y + 7, Width: 17, Height: 18}
 		if showDirtyDot {
 			dot := gfx.Rect{X: closeRect.X + (closeRect.Width-7)/2, Y: closeRect.Y + (closeRect.Height-7)/2, Width: 7, Height: 7}
 			canvas.Rounded(dot, 3.5, palette.accent)
@@ -837,8 +907,8 @@ func (state *model) paintTabs(canvas *gfx.Canvas, width float32) {
 			closed = index
 		}
 	}
-	if dragActive && dragSlot >= 0 {
-		indicatorX := 5 + float32(dragSlot)*161
+	if dragActive && dragSlot >= 0 && dragSlot < len(slotXs) {
+		indicatorX := slotXs[dragSlot] - 2
 		canvas.Rounded(gfx.Rect{X: indicatorX, Y: y + 6, Width: 2, Height: tabHeight - 10}, 1, palette.accent)
 	}
 	if selected >= 0 {
@@ -852,7 +922,6 @@ func (state *model) paintTabs(canvas *gfx.Canvas, width float32) {
 	if pinning >= 0 {
 		state.togglePinned(state.space.Documents[pinning], 0)
 	}
-	rendered := max(0, min(visible, len(state.space.Documents)-start))
 	plusLimit := contentWidth - 6
 	showQuickPicker := overflow || len(state.space.Documents) >= 2
 	if overflow {
@@ -860,7 +929,7 @@ func (state *model) paintTabs(canvas *gfx.Canvas, width float32) {
 	} else if showQuickPicker {
 		plusLimit = contentWidth - 32
 	}
-	plusRect := gfx.Rect{X: 7 + float32(rendered)*161 + 2, Y: y + 6, Width: 22, Height: 22}
+	plusRect := gfx.Rect{X: slotXs[renderedCount] + 2, Y: y + 6, Width: 22, Height: 22}
 	if plusRect.X+plusRect.Width <= plusLimit {
 		if canvas.Hovered() == tabNewID {
 			canvas.Rounded(plusRect, 5, palette.toolbarHover)
@@ -1021,6 +1090,9 @@ func (state *model) paintPane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc
 	if doc.Lightweight() && state.cachedLightweightPlainASCII(doc, value) {
 		representations = nil
 	}
+	showEmptyLaunchpad := !state.splitEnabled && !state.distractionFree && !state.postIt.active &&
+		len(state.space.Documents) == 1 && state.space.IsSoleBlankUntitled() && doc.Editor.RuneCount() == 0 &&
+		!state.editorCommandFocusBlocked() && state.commandPalette == nil
 	snapshot := components.CodeEditorSnapshot{
 		ID: id, Label: "Text editor", Value: value,
 		ShapedBidi: true, Direction: editorDirection(doc),
@@ -1031,7 +1103,7 @@ func (state *model) paintPane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc
 		CaretColor:     palette.accent,
 		SelectionStart: doc.Editor.ByteOffset(selection.Start), SelectionEnd: doc.Editor.ByteOffset(selection.End),
 		FontSize: float32(fontSize), TabWidth: state.tabWidth, Wrap: state.wrap && !doc.Lightweight(), LineNumbers: state.showLineNumbers,
-		CurrentLine: true, MatchBrackets: true,
+		CurrentLine: !showEmptyLaunchpad, MatchBrackets: true,
 		ShowWhitespace: state.showWhitespace, ShowEOL: state.showEOL, ShowIndentGuides: state.showIndentGuides, ShowWrapSymbol: state.showWrapSymbol, InvisibleColor: palette.invisible,
 		Representations: representations,
 		MonoFace:        state.editorMonoFace(),
@@ -1411,7 +1483,7 @@ func (state *model) paintPane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc
 		view.decorate(&snapshot, pane, palette)
 	}
 	state.codeEditorForPane(pane).Paint(canvas, theme, bounds, snapshot)
-	state.paintStickyScroll(canvas, bounds, pane, doc, value)
+	state.paintStickyScroll(canvas, bounds, pane, doc, value, snapshot.FoldGutter || len(snapshot.FoldMarkers) > 0, len(snapshot.ChangeLines) > 0)
 	for _, marker := range snapshot.FoldMarkers {
 		if !canvas.Clicked(marker.ID) && !canvas.Clicked(marker.PlaceholderID) {
 			continue
@@ -1423,9 +1495,7 @@ func (state *model) paintPane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc
 		}
 		break
 	}
-	if !state.splitEnabled && !state.distractionFree && !state.postIt.active &&
-		len(state.space.Documents) == 1 && state.space.IsSoleBlankUntitled() && doc.Editor.RuneCount() == 0 &&
-		!state.editorCommandFocusBlocked() && state.commandPalette == nil {
+	if showEmptyLaunchpad {
 		state.paintEmptyEditorWatermark(canvas, bounds)
 	}
 	state.paintSmartOverlays(canvas, bounds, pane, doc, value)
@@ -1466,8 +1536,8 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 		})
 		state.paintSearchHistoryButton(canvas, histID, histKind, gfx.Rect{X: 72 + fieldWidth, Y: y + row, Width: 22, Height: 25}, histHint)
 	}
-	paintField(queryID, findHistoryBtnID, searchPopoverFindHistory, state.query.String(), 8, "Find:", state.tr("Find History", "查找历史"))
-	paintField(replacementID, replaceHistoryBtnID, searchPopoverReplaceHistory, state.replacement.String(), 38, "Replace:", state.tr("Replace History", "替换历史"))
+	paintField(queryID, findHistoryBtnID, searchPopoverFindHistory, state.query.String(), 7, "Find:", state.tr("Find History", "查找历史"))
+	paintField(replacementID, replaceHistoryBtnID, searchPopoverReplaceHistory, state.replacement.String(), 35, "Replace:", state.tr("Replace History", "替换历史"))
 	if state.searchFocusPending {
 		canvas.RequestFocus(queryID)
 		state.searchFocusPending = false
@@ -1492,13 +1562,13 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 		x += buttonWidth + 5
 		return hitButton(canvas, id, bounds, label)
 	}
-	if searchAction(findNextID, "Next", 8, 64, true) {
+	if searchAction(findNextID, "Next", 7, 64, true) {
 		state.find(false)
 	}
-	if searchAction(findPreviousID, "Previous", 8, 74, false) {
+	if searchAction(findPreviousID, "Previous", 7, 74, false) {
 		state.find(true)
 	}
-	if searchAction(findAllCurrentID, "Find All", 8, 72, false) {
+	if searchAction(findAllCurrentID, "Find All", 7, 72, false) {
 		state.findAllCurrent()
 	}
 	if avail := (width - 35) - (x + 6); avail >= 64 {
@@ -1513,13 +1583,13 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 				}
 			}
 			badgeWidth := min(avail, max(54, canvas.TextWidth(countText, 11)+14))
-			badgeBounds := gfx.Rect{X: x + 6, Y: y + 10, Width: badgeWidth, Height: 21}
+			badgeBounds := gfx.Rect{X: x + 6, Y: y + 9, Width: badgeWidth, Height: 21}
 			canvas.RoundedBorder(badgeBounds, 4, 1, palette.chromeLine, palette.toolbar)
 			canvas.LabelCenter(canvas.FitLine(countText, 11, gfx.WeightRegular, badgeWidth-8), badgeBounds, gfx.TextStyle{Size: 11, Color: countColor})
 		}
 	}
 	x = 100 + fieldWidth
-	if searchAction(replaceID, "Replace", 38, 70, false) {
+	if searchAction(replaceID, "Replace", 35, 70, false) {
 		state.recordFindHistory(state.query.String())
 		state.recordReplaceHistory(state.replacement.String())
 		doc := state.space.Current()
@@ -1538,7 +1608,7 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 			}
 		}
 	}
-	if searchAction(replaceAllID, "Replace All", 38, 87, false) {
+	if searchAction(replaceAllID, "Replace All", 35, 87, false) {
 		state.recordFindHistory(state.query.String())
 		state.recordReplaceHistory(state.replacement.String())
 		doc := state.space.Current()
@@ -1567,7 +1637,7 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 			}
 		}
 	}
-	if searchAction(replaceOpenID, "Replace Open", 38, 88, false) {
+	if searchAction(replaceOpenID, "Replace Open", 35, 88, false) {
 		state.replaceAllOpenDocuments()
 	}
 	options := []struct {
@@ -1583,10 +1653,10 @@ func (state *model) paintSearch(canvas *gfx.Canvas, width, y float32) {
 	}
 	for _, option := range options {
 		label := state.preferenceText(option.label)
-		box := gfx.Rect{X: option.x, Y: y + 72, Width: 14, Height: 14}
+		box := gfx.Rect{X: option.x, Y: y + 67, Width: 14, Height: 14}
 		state.paintModernCheckbox(canvas, palette, box, *option.checked)
-		state.interfaceLabel(canvas, label, gfx.Rect{X: option.x + 20, Y: y + 66, Width: option.span - 20, Height: 25}, palette.text, 11)
-		canvas.HitWithOptions(option.id, gfx.Rect{X: option.x, Y: y + 66, Width: option.span, Height: 25}, label, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: *option.checked})
+		state.interfaceLabel(canvas, label, gfx.Rect{X: option.x + 20, Y: y + 63, Width: option.span - 20, Height: 22}, palette.text, 11)
+		canvas.HitWithOptions(option.id, gfx.Rect{X: option.x, Y: y + 63, Width: option.span, Height: 22}, label, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: *option.checked})
 		if canvas.Clicked(option.id) {
 			*option.checked = !*option.checked
 		}
@@ -1717,9 +1787,10 @@ func (state *model) paintFilesDialog(canvas *gfx.Canvas, size gfx.Size) {
 	checkbox(wholeWordID, "Whole word", &state.searchOptions.WholeWord, x+136, y+215+shift, 116)
 	checkbox(regexID, "Regular expression", &state.searchOptions.Regex, x+260, y+215+shift, 157)
 	if state.searchOptions.Regex && state.query.String() != "" {
-		bounds := gfx.Rect{X: x + width - 106, Y: y + 217 + shift, Width: 88, Height: 21}
-		canvas.RoundedBorder(bounds, 3, 1, palette.border, palette.toolbar)
-		canvas.LabelCenter("RE2 Only", bounds, gfx.TextStyle{Size: 11, Color: palette.accent})
+		surface := state.settingsColors()
+		bounds := gfx.Rect{X: x + width - 102, Y: y + 219 + shift, Width: 84, Height: 20}
+		canvas.Rounded(bounds, 10, surface.accentSoft)
+		canvas.LabelCenter("RE2 Only", bounds, gfx.TextStyle{Size: 10.5, Weight: gfx.WeightSemibold, Color: surface.accent})
 		canvas.HitWithOptions(searchEngineBadgeID, bounds, "RE2 Only", gfx.HitOptions{SkipFocus: true, Hint: state.preferenceText("Directory search supports RE2 only")})
 	}
 	if state.filesSearching {

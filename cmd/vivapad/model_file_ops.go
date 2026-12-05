@@ -5,11 +5,33 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/vivaui/viva/app"
 	"vivapad/internal/document"
 	"vivapad/internal/privilegedsave"
 )
+
+func (state *model) announceLargeFileOpen(doc *document.Document, elapsed time.Duration) {
+	if doc == nil || doc.LargeFile() == nil {
+		return
+	}
+	if state.largeOpenDuration == nil {
+		state.largeOpenDuration = make(map[*document.Document]time.Duration)
+	}
+	if elapsed <= 0 {
+		elapsed = 100 * time.Microsecond
+	}
+	state.largeOpenDuration[doc] = elapsed
+	if doc.LargeContentLen() >= 1<<20 {
+		ms := max(0.1, float64(elapsed.Microseconds())/1000.0)
+		mb := float64(doc.LargeContentLen()) / (1 << 20)
+		state.showToast(fmt.Sprintf(
+			state.tr("Opened %.1f MiB large file in %.1f ms", "极速打开 %.1f MiB 大文件（%.1f ms）"),
+			mb, ms,
+		))
+	}
+}
 
 func (state *model) openRemembered(path string, encodings map[string]string) error {
 	absolute, err := filepath.Abs(path)
@@ -48,11 +70,13 @@ func (state *model) openDocumentPaths(paths []string) bool {
 
 func (state *model) openDocumentBatch(paths []string, open func(string) error) (opened bool) {
 	for _, path := range paths {
+		started := time.Now()
 		if err := state.openIntoWorkspace(func() error { return open(path) }); err != nil {
 			state.notice = err.Error() + state.hexDecodeHint(err)
 			state.offerHexForDecodeError(err)
 		} else {
 			doc := state.space.Current()
+			state.announceLargeFileOpen(doc, time.Since(started))
 			state.clearHexOfferPath(doc.Path)
 			state.applyEditorConfigForDoc(doc)
 			// Keep new tabs in the initiating pane until the batch is complete.
@@ -198,11 +222,13 @@ func (state *model) openArguments(paths []string, encodings map[string]string) {
 			state.notice = "Cannot open " + path
 			continue
 		}
+		started := time.Now()
 		if err := state.openRemembered(path, encodings); err != nil {
 			state.notice = err.Error()
 			state.offerHexForDecodeError(err)
 		} else {
 			cur := state.space.Current()
+			state.announceLargeFileOpen(cur, time.Since(started))
 			state.clearHexOfferPath(cur.Path)
 			state.applyEditorConfigForDoc(cur)
 			state.rememberRecent(cur)

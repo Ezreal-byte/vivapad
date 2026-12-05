@@ -85,4 +85,12 @@ var (
 		gfx.MoveTo(15, 16), gfx.LineTo(13, 18), gfx.LineTo(15, 20),
 		gfx.MoveTo(3, 18), gfx.LineTo(9, 18),
 	}}
+	expandAllIcon = gfx.Icon{ViewBox: 24, Stroke: 2, Cap: gfx.CapRound, Join: gfx.JoinRound, Commands: []gfx.PathCommand{
+		gfx.MoveTo(7, 9), gfx.LineTo(12, 4), gfx.LineTo(17, 9),
+		gfx.MoveTo(7, 15), gfx.LineTo(12, 20), gfx.LineTo(17, 15),
+	}}
+	collapseAllIcon = gfx.Icon{ViewBox: 24, Stroke: 2, Cap: gfx.CapRound, Join: gfx.JoinRound, Commands: []gfx.PathCommand{
+		gfx.MoveTo(7, 4), gfx.LineTo(12, 9), gfx.LineTo(17, 4),
+		gfx.MoveTo(7, 20), gfx.LineTo(12, 15), gfx.LineTo(17, 20),
+	}}
 )

@@ -154,6 +154,53 @@ func (state *model) mapperCommandDisplay(command shortcuts.Command) string {
 	return state.preferenceText(command.Name)
 }
 
+func (state *model) shortcutCategoryLabel(id string) string {
+	switch {
+	case strings.HasPrefix(id, "macro:"):
+		return state.tr("Macro", "宏")
+	case strings.HasPrefix(id, "run:") || id == "Run...":
+		return state.tr("Run", "运行")
+	}
+	menuCats := [...]struct {
+		idx int
+		en  string
+		zh  string
+	}{
+		{0, "File", "文件"},
+		{1, "Edit", "编辑"},
+		{2, "Search", "搜索"},
+		{3, "View", "视图"},
+		{4, "Encoding", "编码"},
+		{5, "Language", "语言"},
+		{6, "Settings", "设置"},
+		{7, "Tools", "工具"},
+		{8, "Macro", "宏"},
+		{11, "Window", "窗口"},
+		{12, "Help", "帮助"},
+	}
+	for _, mc := range menuCats {
+		if slices.Contains(menuCommands[mc.idx], id) {
+			return state.tr(mc.en, mc.zh)
+		}
+	}
+	switch {
+	case slices.Contains(sessionCommands[:], id) || slices.Contains(closeMultipleCommands[:], id):
+		return state.tr("File", "文件")
+	case slices.Contains(lineCommands[:], id) || slices.Contains(caseCommands[:], id) || slices.Contains(commentCommands[:], id) ||
+		slices.Contains(eolCommands[:], id) || slices.Contains(blankCommands[:], id) || slices.Contains(copyPathsCommands[:], id) ||
+		slices.Contains(insertDateCommands[:], id) || slices.Contains(readOnlyCommands[:], id) || slices.Contains(autoCompletionCommands[:], id):
+		return state.tr("Edit", "编辑")
+	case slices.Contains(bookmarkCommands[:], id) || slices.Contains(selectedSearchCommands[:], id):
+		return state.tr("Search", "搜索")
+	case slices.Contains(viewTabCommands[:], id) || slices.Contains(symbolCommands[:], id) || slices.Contains(tabColorCommands[:], id) || slices.Contains(compareCommands, id):
+		return state.tr("View", "视图")
+	case slices.Contains(productivityCommands(structuredToolsMenu), id) || slices.Contains(productivityCommands(encodingToolsMenu), id):
+		return state.tr("Tools", "工具")
+	default:
+		return state.tr("Global", "全局")
+	}
+}
+
 func (state *model) refreshMapperRows() {
 	state.refreshMapperRowsFor(state.mapper)
 }
@@ -424,14 +471,30 @@ func (state *model) paintShortcutMapper(canvas *gfx.Canvas, size gfx.Size) {
 			}
 		}
 		displayName := state.mapperCommandDisplay(command)
-		smallLabel(canvas, canvas.FitLine(displayName, 12, gfx.WeightRegular, nameWidth-10), gfx.Rect{X: bounds.X + 8, Y: bounds.Y, Width: nameWidth - 10, Height: bounds.Height}, palette.text, 12)
+		catTag := state.shortcutCategoryLabel(command.ID)
+		nameX := bounds.X + 8
+		availNameW := nameWidth - 10
+		if nameWidth >= 240 && catTag != "" {
+			tagW := canvas.TextWidth(catTag, 9.5) + 10
+			tagRect := gfx.Rect{X: nameX, Y: bounds.Y + (bounds.Height-16)/2, Width: tagW, Height: 16}
+			canvas.Rounded(tagRect, 4, palette.toolbar)
+			canvas.LabelCenter(catTag, tagRect, gfx.TextStyle{Size: 9.5, Color: palette.muted})
+			nameX += tagW + 6
+			availNameW -= tagW + 6
+		}
+		smallLabel(canvas, canvas.FitLine(displayName, 12, gfx.WeightRegular, max(20, availNameW)), gfx.Rect{X: nameX, Y: bounds.Y, Width: max(20, availNameW), Height: bounds.Height}, palette.text, 12)
 		smallLabel(canvas, canvas.FitLine(label, 12, gfx.WeightRegular, shortWidth), gfx.Rect{X: bounds.X + 8 + nameWidth, Y: bounds.Y, Width: shortWidth, Height: bounds.Height}, color, 12)
 		canvas.HitWithOptions(rowID, bounds, command.Name, gfx.HitOptions{Role: gfx.RoleButton, Hint: label, Selected: selected})
-		if canvas.Clicked(rowID) && !selected {
-			mapper.selected = command.ID
-			mapper.message, mapper.conflictID = "", ""
-			mapper.pending, mapper.capturing, mapper.failed = false, false, false
-			mapper.warning = state.systemConflictWarning(binding)
+		if canvas.Clicked(rowID) {
+			if !selected {
+				mapper.selected = command.ID
+				mapper.message, mapper.conflictID = "", ""
+				mapper.pending, mapper.capturing, mapper.failed = false, false, false
+				mapper.warning = state.systemConflictWarning(binding)
+			} else if !command.Fixed && !nativeEditShortcut(command.ID) {
+				mapper.capturing, mapper.failed, mapper.pending, mapper.conflictID = !mapper.capturing, false, false, ""
+				mapper.message, mapper.warning = "", ""
+			}
 		}
 	}
 	if len(mapper.rows) == 0 {
@@ -474,7 +537,7 @@ func (state *model) paintShortcutMapper(canvas *gfx.Canvas, size gfx.Size) {
 	} else if statusText != "" && !mapper.pending {
 		statusColor = palette.accent
 	} else if mapper.selected == "" {
-		statusText = state.tr("Select a command above, then click Record Keys to customize", "先在上方列表中选择命令，再点击「录制按键」进行自定义")
+		statusText = state.tr("Select a command above (click selected row or Record Keys to bind)", "在上方选择命令（再次点击该行或点「录制按键」可直接绑定）")
 	}
 	textWidth := inner - 16
 	if mapper.failed && mapper.conflictID != "" && mapper.pending {
@@ -646,8 +709,20 @@ func (state *model) paintShortcutsPreferences(canvas *gfx.Canvas, body gfx.Rect)
 		}
 
 		displayName := state.mapperCommandDisplay(command)
+		nameStartX := bounds.X + 10
 		maxNameW := max(20, nameColW-14)
-		nameRect := gfx.Rect{X: bounds.X + 10, Y: bounds.Y, Width: maxNameW, Height: bounds.Height}
+		if !compact {
+			catTag := state.shortcutCategoryLabel(command.ID)
+			if catTag != "" && maxNameW >= 180 {
+				tagW := canvas.TextWidth(catTag, 9.5) + 10
+				tagRect := gfx.Rect{X: nameStartX, Y: bounds.Y + (bounds.Height-16)/2, Width: tagW, Height: 16}
+				canvas.Rounded(tagRect, 4, surface.tile)
+				canvas.LabelCenter(catTag, tagRect, gfx.TextStyle{Size: 9.5, Color: palette.muted})
+				nameStartX += tagW + 6
+				maxNameW = max(20, maxNameW-tagW-6)
+			}
+		}
+		nameRect := gfx.Rect{X: nameStartX, Y: bounds.Y, Width: maxNameW, Height: bounds.Height}
 		nameSize := state.interfaceSize(12)
 		if compact {
 			nameSize = state.interfaceSize(10.5)
@@ -699,11 +774,16 @@ func (state *model) paintShortcutsPreferences(canvas *gfx.Canvas, body gfx.Rect)
 		canvas.Unclip()
 
 		canvas.HitWithOptions(rowID, bounds, command.Name, gfx.HitOptions{Role: gfx.RoleButton, Hint: label, Selected: selected})
-		if canvas.Clicked(rowID) && !selected {
-			mapper.selected = command.ID
-			mapper.message, mapper.conflictID = "", ""
-			mapper.pending, mapper.capturing, mapper.failed = false, false, false
-			mapper.warning = state.systemConflictWarning(binding)
+		if canvas.Clicked(rowID) {
+			if !selected {
+				mapper.selected = command.ID
+				mapper.message, mapper.conflictID = "", ""
+				mapper.pending, mapper.capturing, mapper.failed = false, false, false
+				mapper.warning = state.systemConflictWarning(binding)
+			} else if !command.Fixed && !nativeEditShortcut(command.ID) {
+				mapper.capturing, mapper.failed, mapper.pending, mapper.conflictID = !mapper.capturing, false, false, ""
+				mapper.message, mapper.warning = "", ""
+			}
 		}
 	}
 	if len(mapper.rows) == 0 {
@@ -754,7 +834,7 @@ func (state *model) paintShortcutsPreferences(canvas *gfx.Canvas, body gfx.Rect)
 	} else if statusText != "" && !mapper.pending {
 		statusColor = surface.accent
 	} else if mapper.selected == "" {
-		statusText = state.tr("Select a command, then click Record Keys", "在上方选择命令后点击「录制按键」进行绑定")
+		statusText = state.tr("Select a command (click again to record)", "选择命令（再次点击可直接录制按键）")
 	}
 	textW := bannerRect.Width - 16
 	if mapper.failed && mapper.conflictID != "" && mapper.pending {

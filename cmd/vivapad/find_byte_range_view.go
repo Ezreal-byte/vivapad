@@ -5,8 +5,11 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
+var byteRangeHeaderCloseID = tree.ID(page, "byte-range-header-close")
+
 func (state *model) paintByteRangeDialog(canvas *gfx.Canvas, size gfx.Size) {
 	palette := state.palette()
+	surface := state.settingsColors()
 	canvas.SetEscapeTarget(byteRangeCloseID)
 	canvas.PushLayer(3)
 	width, height := min(float32(470), size.Width-32), float32(270)
@@ -14,8 +17,11 @@ func (state *model) paintByteRangeDialog(canvas *gfx.Canvas, size gfx.Size) {
 	panel := gfx.Rect{X: x, Y: y, Width: width, Height: height}
 	state.paintDialogSurface(canvas, panel)
 	canvas.HitWithOptions(byteRangePanelID, panel, state.tr("Find characters in range", "按字节范围查找字符"), gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
-	smallLabel(canvas, state.tr("Find Characters in Range", "查找字符范围"), gfx.Rect{X: x + 20, Y: y + 15, Width: width - 40, Height: 27}, palette.text, 15)
-	canvas.Fill(gfx.Rect{X: x + 1, Y: y + 52, Width: width - 2, Height: 1}, palette.border)
+	state.settingsLabel(canvas, state.tr("Find Characters in Range", "查找字符范围"), gfx.Rect{X: x + 20, Y: y + 13, Width: width - 72, Height: 27}, palette.text, 15, gfx.WeightSemibold)
+	if state.paintDialogHeaderClose(canvas, byteRangeHeaderCloseID, gfx.Rect{X: x + width - 42, Y: y + 12, Width: 26, Height: 26}, state.tr("Close", "关闭")) {
+		state.byteRangeOpen = false
+	}
+	canvas.Fill(gfx.Rect{X: x + 1, Y: y + 48, Width: width - 2, Height: 1}, surface.divider)
 	for index, label := range []string{state.tr("Non-ASCII", "非 ASCII"), "ASCII", state.tr("Custom range", "自定义范围")} {
 		bounds := gfx.Rect{X: x + 20 + float32(index)*(width-32)/3, Y: y + 65, Width: (width - 48) / 3, Height: 29}
 		id := byteRangeModeScope.At(index)
@@ -32,8 +38,9 @@ func (state *model) paintByteRangeDialog(canvas *gfx.Canvas, size gfx.Size) {
 	}
 	smallLabel(canvas, state.tr("Byte range", "字节范围"), gfx.Rect{X: x + 20, Y: y + 103, Width: 100, Height: 20}, palette.muted, 11)
 	theme := state.uiTheme()
-	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 30, 12, 2
-	theme.Border, theme.Ring = palette.border, palette.accent
+	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 30, 12, 6
+	theme.Border, theme.Ring = surface.btnBorder, palette.accent
+	theme.Background = surface.card
 	for _, field := range []struct {
 		id    gfx.ID
 		label string
@@ -60,14 +67,11 @@ func (state *model) paintByteRangeDialog(canvas *gfx.Canvas, size gfx.Size) {
 			state.byteRangeUp = option.up
 		}
 	}
-	box := gfx.Rect{X: x + 20, Y: y + 187, Width: 17, Height: 17}
-	canvas.Border(box, 1, palette.border, palette.popup)
-	if state.byteRangeWrap {
-		canvas.DrawIcon(checkIcon, box.Inset(gfx.All(2)), palette.accent)
-	}
+	box := gfx.Rect{X: x + 20, Y: y + 188, Width: 15, Height: 15}
+	state.paintModernCheckbox(canvas, palette, box, state.byteRangeWrap)
 	wrap := gfx.Rect{X: x + 19, Y: y + 182, Width: 180, Height: 28}
 	wrapLabel := state.tr("Wrap around", "循环查找")
-	smallLabel(canvas, wrapLabel, gfx.Rect{X: x + 48, Y: wrap.Y, Width: 145, Height: wrap.Height}, palette.text, 11)
+	smallLabel(canvas, wrapLabel, gfx.Rect{X: x + 42, Y: wrap.Y, Width: 145, Height: wrap.Height}, palette.text, 11)
 	canvas.HitWithOptions(byteRangeWrapID, wrap, wrapLabel, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: state.byteRangeWrap})
 	if canvas.Clicked(byteRangeWrapID) {
 		state.byteRangeWrap = !state.byteRangeWrap
@@ -77,14 +81,13 @@ func (state *model) paintByteRangeDialog(canvas *gfx.Canvas, size gfx.Size) {
 		smallLabel(canvas, message, gfx.Rect{X: x + 20, Y: y + 211, Width: width - 40, Height: 18}, palette.accent, 11)
 	}
 	for _, button := range []struct {
-		id     gfx.ID
-		label  string
-		offset float32
-	}{{byteRangeFindID, state.tr("Find", "查找"), 185}, {byteRangeCloseID, state.tr("Close", "关闭"), 95}} {
-		bounds := gfx.Rect{X: x + width - button.offset, Y: y + height - 40, Width: 80, Height: 28}
-		canvas.Border(bounds, 1, palette.border, palette.toolbar)
-		canvas.LabelCenter(button.label, bounds, gfx.TextStyle{Size: 12, Color: palette.text})
-		if hitButton(canvas, button.id, bounds, button.label) {
+		id      gfx.ID
+		label   string
+		offset  float32
+		primary bool
+	}{{byteRangeFindID, state.tr("Find", "查找"), 185, true}, {byteRangeCloseID, state.tr("Close", "关闭"), 95, false}} {
+		bounds := gfx.Rect{X: x + width - button.offset, Y: y + height - 40, Width: 80, Height: 29}
+		if state.paintDialogButton(canvas, button.id, bounds, button.label, button.primary, false) {
 			if button.id == byteRangeCloseID {
 				state.byteRangeOpen = false
 			} else {

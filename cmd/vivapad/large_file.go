@@ -748,8 +748,12 @@ func (state *model) largeStatus(doc *document.Document) string {
 			mode += state.tr(" — Recovery unavailable", " — 恢复不可用")
 		}
 	}
-	status := fmt.Sprintf("%s   %.1f MiB   Lines indexed: %d / %s   Ln: %d  Col: %d",
-		mode, float64(doc.LargeContentLen())/(1<<20), progress.Lines, total, line, column)
+	sizeStr := fmt.Sprintf("%.1f MiB", float64(doc.LargeContentLen())/(1<<20))
+	if d := state.largeOpenDuration[doc]; d > 0 {
+		sizeStr += fmt.Sprintf(" · %.1f ms", max(0.1, float64(d.Microseconds())/1000.0))
+	}
+	status := fmt.Sprintf("%s   %s   Lines indexed: %d / %s   Ln: %d  Col: %d",
+		mode, sizeStr, progress.Lines, total, line, column)
 	if state.largeView(doc, state.activePane).selectAll {
 		status += "   " + state.largeSelectionNotice(doc)
 	}

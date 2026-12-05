@@ -3,13 +3,36 @@ package main
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/vivaui/viva/gfx"
 	"vivapad/internal/document"
 )
 
+func (state *model) localizedUntitledName(doc *document.Document) string {
+	if doc == nil {
+		return ""
+	}
+	if state.chineseUI && doc.Path == "" && strings.HasPrefix(doc.Name, "new ") {
+		suffix := strings.TrimPrefix(doc.Name, "new ")
+		if suffix != "" {
+			allDigits := true
+			for i := 0; i < len(suffix); i++ {
+				if suffix[i] < '0' || suffix[i] > '9' {
+					allDigits = false
+					break
+				}
+			}
+			if allDigits {
+				return "未命名 " + suffix
+			}
+		}
+	}
+	return doc.Name
+}
+
 func (state *model) tabDisplayName(doc *document.Document, index int) string {
-	name := doc.Name
+	name := state.localizedUntitledName(doc)
 	if doc.Path != "" {
 		duplicate := false
 		for _, other := range state.space.Documents {
@@ -127,6 +150,12 @@ func (state *model) paintSplitTabs(canvas *gfx.Canvas, width, origin float32) {
 	y := state.menuBarHeight() + toolbarHeight
 	if state.fullscreen {
 		y = 0
+	}
+	if origin > 0 {
+		stub := gfx.Rect{X: 0, Y: y, Width: origin, Height: tabHeight}
+		canvas.Fill(stub, palette.tabs)
+		canvas.Fill(gfx.Rect{X: 0, Y: y + tabHeight - 1, Width: origin, Height: 1}, palette.chromeLine)
+		canvas.Fill(gfx.Rect{X: origin - 1, Y: y, Width: 1, Height: tabHeight}, palette.border)
 	}
 	state.paintPaneTabs(canvas, 0, gfx.Rect{X: origin, Y: y, Width: position, Height: tabHeight})
 	divider := gfx.Rect{X: origin + position, Y: y, Width: 8, Height: tabHeight}

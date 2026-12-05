@@ -19,7 +19,12 @@ var (
 	prefsResizeTopRightID   = tree.ID(page, "preferences-resize-top-right")
 	prefsResizeBottomLeftID = tree.ID(page, "preferences-resize-bottom-left")
 	prefsResizeCornerID     = tree.ID(page, "preferences-resize-corner")
+	printSubLayoutID        = tree.ID(page, "preferences-print-layout")
 )
+
+func isPrintPreferencesPage(p int) bool {
+	return p == preferencesPrintPage || p == preferencesPrintBandsPage || p == preferencesPrintFontPage
+}
 
 type settingsSurface struct {
 	canvas          gfx.Color
@@ -63,41 +68,41 @@ type settingsSurface struct {
 func (state *model) settingsColors() settingsSurface {
 	palette := state.palette()
 	if state.renderTheme == syntax.ClassicLight {
-		// Warm Paper & Electric Indigo
+		// Unified Crisp Studio Light & Electric Indigo (aligned with classicPalette)
 		return settingsSurface{
-			canvas:          gfx.RGB24(0xfaf8f5),
-			sidebar:         gfx.RGB24(0xf2efe9),
-			sidebarTop:      gfx.RGB24(0xf4f1eb),
-			sidebarBottom:   gfx.RGB24(0xeae5dc),
+			canvas:          gfx.RGB24(0xf8f9fc),
+			sidebar:         gfx.RGB24(0xf1f3f8),
+			sidebarTop:      gfx.RGB24(0xf3f5fa),
+			sidebarBottom:   gfx.RGB24(0xe8ecf4),
 			card:            gfx.RGB24(0xffffff),
-			tile:            gfx.RGB24(0xf5f2ec),
-			tileHover:       gfx.RGB24(0xede8df),
-			border:          gfx.RGB24(0xe4dfd5),
-			divider:         gfx.RGB24(0xefece5),
+			tile:            gfx.RGB24(0xf2f4f9),
+			tileHover:       gfx.RGB24(0xe8ecf4),
+			border:          gfx.RGB24(0xd8dde8),
+			divider:         gfx.RGB24(0xe9edf5),
 			accent:          gfx.RGB24(0x4f46e5),
 			accentHover:     gfx.RGB24(0x4338ca),
 			accentSoft:      gfx.RGB24(0xeef2ff),
 			accentBorder:    gfx.RGB24(0xc7d2fe),
 			navActive:       gfx.RGB24(0xffffff),
-			navHover:        gfx.RGBA(255, 255, 255, 0.58),
+			navHover:        gfx.RGBA(255, 255, 255, 0.65),
 			navBar:          gfx.RGB24(0x4f46e5),
 			navActiveText:   gfx.RGB24(0x1e1b4b),
-			navIcon:         gfx.RGB24(0x78716c),
+			navIcon:         gfx.RGB24(0x64748b),
 			navActiveIcon:   gfx.RGB24(0x4f46e5),
-			segTrack:        gfx.RGB24(0xece8e0),
-			segTrackBorder:  gfx.RGB24(0xe2ddd2),
+			segTrack:        gfx.RGB24(0xe9edf4),
+			segTrackBorder:  gfx.RGB24(0xd8dfe9),
 			segActive:       gfx.RGB24(0xffffff),
-			segActiveBorder: gfx.RGB24(0xd5cfc3),
+			segActiveBorder: gfx.RGB24(0xcbd3e1),
 			segActiveText:   gfx.RGB24(0x1e1b4b),
 			btnBg:           gfx.RGB24(0xffffff),
-			btnBorder:       gfx.RGB24(0xdad4c9),
-			btnHoverBg:      gfx.RGB24(0xf6f3ee),
-			btnText:         gfx.RGB24(0x1f2937),
+			btnBorder:       gfx.RGB24(0xd2d8e4),
+			btnHoverBg:      gfx.RGB24(0xf1f4f9),
+			btnText:         gfx.RGB24(0x1f2430),
 			primaryBg:       gfx.RGB24(0x4f46e5),
 			primaryHoverBg:  gfx.RGB24(0x4338ca),
 			primaryText:     gfx.RGB24(0xffffff),
 			toggleOn:        gfx.RGB24(0x4f46e5),
-			toggleOff:       gfx.RGB24(0xd6d2c8),
+			toggleOff:       gfx.RGB24(0xcbd5e1),
 			brandStops:      [2]gfx.Color{gfx.RGB24(0x4f46e5), gfx.RGB24(0x7c3aed)},
 			brandText:       gfx.RGB24(0xffffff),
 			heroStops:       [3]gfx.Color{gfx.RGB24(0x1e1b4b), gfx.RGB24(0x312e81), gfx.RGB24(0x4338ca)},
@@ -241,9 +246,7 @@ func preferencesCategories() []preferencesCategory {
 		{preferencesEditingID, preferencesEditingPage, codeIcon, 0, "Editing", "Tabs, indentation, and brackets", "制表符、缩进和括号", "editing tab width indent spaces tabs auto bracket detect editorconfig rainbow csv 编辑 制表符 缩进 空格 括号 自动检测"},
 		{preferencesViewID, preferencesViewPage, eyeIcon, 0, "View", "Appearance and editor display", "主题和编辑器显示", "view theme light dark monokai font wrap line numbers whitespace eol indent guide zoom 视图 外观 主题 深色 浅色 字体 换行 行号 空白 行尾 缩进 缩放"},
 		{preferencesSymbolsID, preferencesSymbolsPage, hashIcon, 0, "Symbols", "Non-printing characters", "不可打印字符", "symbols non-printing npc control unicode eol identity abbreviation codepoint 符号 不可打印 控制字符 码位 缩写"},
-		{preferencesPrintID, preferencesPrintPage, printIcon, 1, "Print", "Page layout, colors, and margins", "页面布局、颜色和页边距", "print wysiwyg invert margin mm line numbers form feed 打印 颜色 页边距 行号 换页"},
-		{preferencesPrintBandsID, preferencesPrintBandsPage, bookmarkIcon, 1, "Header/Footer", "Page headers, footers, and variables", "页眉、页脚和变量", "header footer left middle right variable path date time 页眉 页脚 变量 路径 日期 时间"},
-		{preferencesPrintFontsID, preferencesPrintFontPage, paletteBrushIcon, 1, "Print Fonts", "Header and footer typography", "页眉和页脚的字号与样式", "print font size bold italic typography 打印字体 字号 粗体 斜体"},
+		{preferencesPrintID, preferencesPrintPage, printIcon, 1, "Print", "Margins & print fonts", "边距与打印字体", "print wysiwyg invert margin mm line numbers form feed header footer left middle right variable path date time font size bold italic typography 打印 颜色 页边距 行号 换页 页眉 页脚 变量 路径 日期 时间 打印字体 字号 粗体 斜体"},
 		{preferencesShortcutsID, preferencesShortcutsPage, keyboardIcon, 2, "Shortcuts", "Search and customize keybindings", "搜索、录制与自定义全部快捷键", "shortcuts keybindings hotkey keyboard map bind reset 快捷键 按键 绑定 映射 冲突"},
 		{preferencesAboutID, preferencesAboutPage, infoIcon, 2, "About & Updates", "VivaPad build and software updates", "VivaPad 构建信息和软件更新", "about version build commit platform update channel beta auto check download install links github issues 关于 版本 平台 构建 更新 渠道 下载 安装 反馈"},
 	}
@@ -359,7 +362,7 @@ func (state *model) paintPreferencesDialog(canvas *gfx.Canvas, size gfx.Size) {
 
 	active := allCategories[0]
 	for _, cat := range allCategories {
-		if cat.page == state.preferencesPage {
+		if cat.page == state.preferencesPage || (cat.page == preferencesPrintPage && isPrintPreferencesPage(state.preferencesPage)) {
 			active = cat
 			break
 		}
@@ -367,7 +370,7 @@ func (state *model) paintPreferencesDialog(canvas *gfx.Canvas, size gfx.Size) {
 	if len(filtered) > 0 {
 		foundActive := false
 		for _, cat := range filtered {
-			if cat.page == state.preferencesPage {
+			if cat.page == state.preferencesPage || (cat.page == preferencesPrintPage && isPrintPreferencesPage(state.preferencesPage)) {
 				active = cat
 				foundActive = true
 				break
@@ -475,12 +478,71 @@ func (state *model) paintPreferencesDialog(canvas *gfx.Canvas, size gfx.Size) {
 		closeBounds = gfx.Rect{X: x + width - 12 - closeSize, Y: y + 10, Width: closeSize, Height: closeSize}
 	}
 	titleWidth := max(40, closeBounds.X-contentX-12)
+	if isPrintPreferencesPage(state.preferencesPage) {
+		printTabs := [3]struct {
+			id      gfx.ID
+			page    int
+			en, cEn string
+			zh, cZh string
+			w, cw   float32
+		}{
+			{printSubLayoutID, preferencesPrintPage, "Layout", "Layout", "布局", "布局", 72, 58},
+			{preferencesPrintBandsID, preferencesPrintBandsPage, "Header/Footer", "Bands", "页眉页脚", "页眉页脚", 104, 72},
+			{preferencesPrintFontsID, preferencesPrintFontPage, "Fonts", "Fonts", "字体", "字体", 66, 54},
+		}
+		segH := float32(28)
+		segY := y + 17
+		if compactHeader {
+			segH = 24
+			segY = y + 11
+		}
+		segW := float32(4)
+		for _, pt := range printTabs {
+			if compactHeader {
+				segW += pt.cw
+			} else {
+				segW += pt.w
+			}
+		}
+		segX := closeBounds.X - 8 - segW
+		if segX > contentX+80 {
+			titleWidth = segX - contentX - 8
+			track := gfx.Rect{X: segX, Y: segY, Width: segW, Height: segH}
+			canvas.RoundedBorder(track, 7, 1, surface.segTrackBorder, surface.segTrack)
+			tx := track.X + 2
+			for _, pt := range printTabs {
+				tw := pt.w
+				lbl := state.tr(pt.en, pt.zh)
+				if compactHeader {
+					tw = pt.cw
+					lbl = state.tr(pt.cEn, pt.cZh)
+				}
+				tb := gfx.Rect{X: tx, Y: track.Y + 2, Width: tw, Height: segH - 4}
+				tx += tw
+				sel := state.preferencesPage == pt.page
+				ink, weight := palette.muted, gfx.WeightRegular
+				if sel {
+					canvas.RoundedBorder(tb, 5, 1, surface.segActiveBorder, surface.segActive)
+					ink, weight = surface.segActiveText, gfx.WeightSemibold
+				} else if canvas.Hovered() == pt.id {
+					ink = palette.text
+				}
+				canvas.LabelCenter(canvas.FitLine(lbl, 10.5, weight, max(0, tb.Width-4)), tb, gfx.TextStyle{Size: 10.5, Weight: weight, Color: ink})
+				canvas.HitWithOptions(pt.id, tb, lbl, gfx.HitOptions{Role: gfx.RoleTab, Selected: sel})
+				if canvas.Clicked(pt.id) && !sel {
+					state.preferencesPage = pt.page
+					state.printVariableOpen = false
+					state.preferencesScrollY = 0
+				}
+			}
+		}
+	}
 	if compactHeader {
 		state.settingsLabel(canvas, state.preferenceText(active.title), gfx.Rect{X: contentX, Y: y + 9, Width: titleWidth, Height: 22}, palette.text, 16, gfx.WeightSemibold)
 		state.interfaceLabel(canvas, state.tr(active.detail, active.zh), gfx.Rect{X: contentX, Y: y + 30, Width: titleWidth, Height: 17}, palette.muted, 11)
 	} else {
 		state.settingsLabel(canvas, state.preferenceText(active.title), gfx.Rect{X: contentX, Y: y + 16, Width: titleWidth, Height: 27}, palette.text, 20, gfx.WeightSemibold)
-		state.interfaceLabel(canvas, state.tr(active.detail, active.zh), gfx.Rect{X: contentX, Y: y + 45, Width: titleWidth, Height: 18}, palette.muted, 12)
+		state.interfaceLabel(canvas, state.tr(active.detail, active.zh), gfx.Rect{X: contentX, Y: y + 45, Width: max(40, closeBounds.X-contentX-12), Height: 18}, palette.muted, 12)
 	}
 	closeFill, closeBorder, closeInk := surface.tile, surface.border, palette.muted
 	if canvas.Hovered() == preferencesCloseID {
@@ -512,7 +574,7 @@ func (state *model) paintPreferencesDialog(canvas *gfx.Canvas, size gfx.Size) {
 	rowHeight := min(float32(44), max(0, (body.Height-12)/7))
 	state.preferencesMaxScroll = 0
 	canvas.Clip(body)
-	switch active.page {
+	switch state.preferencesPage {
 	case preferencesEditingPage:
 		state.paintEditingPreferences(canvas, body, rowHeight)
 	case preferencesViewPage:
