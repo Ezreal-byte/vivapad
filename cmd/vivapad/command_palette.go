@@ -70,6 +70,8 @@ var paletteCommands = [...]struct{ command, english, chinese string }{
 	{administratorWindowCommand, "File: Open as Administrator", "文件：以管理员身份打开"},
 	{"Close", "File: Close Tab", "文件：关闭标签页"},
 	{"Close Other Tabs", "File: Close Other Tabs", "文件：关闭其他标签页"},
+	{tabOverflowPickerCommand, "View: Switch Open Tab", "视图：搜索并切换打开的标签页"},
+	{exportMarkdownHTMLCommand, "Markdown: Export to Clean HTML", "Markdown：导出为独立 HTML"},
 	{"Reload from Disk", "File: Reload from Disk", "文件：从磁盘重新加载"},
 	{"Restore Recent Closed File", "File: Reopen Closed Tab", "文件：恢复最近关闭的文件"},
 	{"Open Folder as Workspace...", "File: Open Folder as Workspace", "文件：打开文件夹作为工作区"},

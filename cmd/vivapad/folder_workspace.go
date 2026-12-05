@@ -190,5 +190,6 @@ func (state *model) refreshFolderTree() {
 	// An expanded path may now refer to a different directory.
 	state.stopFolderWatching()
 	state.folderWatchUnavailable = false
+	state.invalidateFolderFilterCache()
 	state.notice = "Folder tree refreshed"
 }

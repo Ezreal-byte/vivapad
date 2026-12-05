@@ -504,6 +504,8 @@ type model struct {
 	dismissedDecodeText           string
 	outlineVisible                bool
 	markdownPreviewOpen           bool
+	markdownSync                  markdownPreviewSyncState
+	saveHTMLPicker                func(app.SaveFileOptions) (string, error)
 	languages                     map[*document.Document]string
 	syntax                        syntax.Highlighter
 	goHighlighters                map[*document.Document]*syntax.GoHighlighter
@@ -632,6 +634,7 @@ type model struct {
 	folderOffset                  int
 	folderRowHits                 []folderRowHit
 	folderNextRowID               int
+	folderOps                     folderWorkspaceOps
 	folderFocusPath               string
 	folderWatchRefreshPending     bool
 	folderWatcher                 *foldertree.Watcher
@@ -912,6 +915,7 @@ type model struct {
 	tabVisible                    int
 	tabHitIndices                 map[*document.Document]int
 	tabNextHitIndex               int
+	tabPicker                     tabOverflowPickerState
 	allowClose                    func()
 	sessionPath                   string
 	sessionDraftsPath             string

@@ -12,7 +12,7 @@ func (state *model) folderWorkspaceKey(event gfx.KeyEvent) gfx.EventResult {
 		return gfx.EventResult{}
 	}
 	switch event.Key {
-	case gfx.KeyUp, gfx.KeyDown, gfx.KeyHome, gfx.KeyEnd, gfx.KeyLeft, gfx.KeyRight, gfx.KeyEnter:
+	case gfx.KeyUp, gfx.KeyDown, gfx.KeyHome, gfx.KeyEnd, gfx.KeyLeft, gfx.KeyRight, gfx.KeyEnter, gfx.KeyF2, gfx.KeyDelete:
 	default:
 		return gfx.EventResult{}
 	}
@@ -26,7 +26,7 @@ func (state *model) folderWorkspaceKey(event gfx.KeyEvent) gfx.EventResult {
 	}
 	hit := state.folderRowHits[hitIndex]
 	state.consumeFolderChanges()
-	rows := state.folderRows()
+	rows := state.filteredFolderRows()
 	index := slices.IndexFunc(rows, func(row folderRow) bool { return row.path == hit.path && row.directory == hit.directory })
 	if index < 0 {
 		state.folderWatchRefreshPending = true
@@ -59,6 +59,12 @@ func (state *model) folderWorkspaceKey(event gfx.KeyEvent) gfx.EventResult {
 				index = at
 			}
 		}
+	case gfx.KeyF2:
+		state.startFolderRename()
+		return gfx.EventResult{Handled: true, Repaint: true}
+	case gfx.KeyDelete:
+		state.startFolderDelete()
+		return gfx.EventResult{Handled: true, Repaint: true}
 	case gfx.KeyEnter:
 		if state.activateFolderRow(row) {
 			state.focusViewRequested, state.focusViewArmed = false, false

@@ -535,6 +535,12 @@ func newConfig(state *model) app.Config {
 			}
 			return gfx.EventResult{Handled: true}
 		}
+		if state.tabPicker.open {
+			if state.tabPickerContainsTarget(event.Target) {
+				return state.scrollTabOverflowPicker(event)
+			}
+			return gfx.EventResult{Handled: true}
+		}
 		if state.functionListVisible && state.activeDock() == "functions" &&
 			(event.Target == functionPanelID || event.Target.Scope() == functionSymbolScope) {
 			return state.scrollFunctionList(event)
@@ -829,10 +835,19 @@ func newConfig(state *model) app.Config {
 			}
 			return gfx.EventResult{Handled: true}
 		}
+		if state.tabPicker.open {
+			if event.Target == tabPickerInputID {
+				return gfx.EventResult{}
+			}
+			return gfx.EventResult{Handled: true}
+		}
 		if state.functionListVisible && state.activeDock() == "functions" && event.Target == functionFilterID {
 			return gfx.EventResult{}
 		}
 		if state.outlineVisible && state.activeDock() == "outline" && event.Target == outlineFilterID {
+			return gfx.EventResult{}
+		}
+		if state.folderVisible && state.activeDock() == "workspace" && (event.Target == folderFilterInputID || event.Target == folderCrudInputID) {
 			return gfx.EventResult{}
 		}
 		if state.macroSaveOpen || state.macroRunOpen {
@@ -1080,6 +1095,9 @@ func newConfig(state *model) app.Config {
 		if state.windowsDialogOpen {
 			return state.windowsDialogKey(event)
 		}
+		if result, handled := state.handleTabOverflowPickerKey(event); handled {
+			return result
+		}
 		if state.functionListVisible && state.activeDock() == "functions" && event.Target == functionFilterID {
 			if result, handled := state.functionListKey(event); handled {
 				return result
@@ -1087,6 +1105,11 @@ func newConfig(state *model) app.Config {
 		}
 		if state.outlineVisible && state.activeDock() == "outline" && event.Target == outlineFilterID {
 			if result, handled := state.outlineFilterKey(event); handled {
+				return result
+			}
+		}
+		if state.folderVisible && state.activeDock() == "workspace" {
+			if result, handled := state.handleFolderCrudKey(event); handled {
 				return result
 			}
 		}

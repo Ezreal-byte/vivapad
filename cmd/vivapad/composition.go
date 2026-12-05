@@ -258,11 +258,25 @@ func (state *model) resolveTextInput(context app.TextInputContext) *app.TextInpu
 	if state.filesDialogOpen && !state.filesDialogField(context.ID) {
 		return nil
 	}
+	if state.tabPicker.open {
+		if context.ID == tabPickerInputID {
+			return &app.TextInput{Editor: state.ensureTabPickerQuery(), NavigationKeys: true}
+		}
+		return nil
+	}
 	if state.functionListVisible && state.activeDock() == "functions" && context.ID == functionFilterID {
 		return &app.TextInput{Editor: state.functionFilter}
 	}
 	if state.outlineVisible && state.activeDock() == "outline" && context.ID == outlineFilterID {
 		return &app.TextInput{Editor: state.ensureOutlineFilter()}
+	}
+	if state.folderVisible && state.activeDock() == "workspace" {
+		if context.ID == folderFilterInputID {
+			return &app.TextInput{Editor: state.ensureFolderFilter()}
+		}
+		if context.ID == folderCrudInputID && state.folderOps.mode != folderOpNone && state.folderOps.mode != folderOpDeleteConfirm {
+			return &app.TextInput{Editor: state.ensureFolderNameEditor()}
+		}
 	}
 	switch context.ID {
 	case editorID:

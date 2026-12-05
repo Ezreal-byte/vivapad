@@ -327,6 +327,8 @@ func (state *model) command(command string) {
 			state.toggleSplit()
 		}
 		state.invalidator.Invalidate()
+	case exportMarkdownHTMLCommand:
+		state.exportMarkdownHTML()
 	case "Document Map":
 		state.documentMapVisible = !state.documentMapVisible
 		state.documentMapDragging = false
@@ -361,6 +363,8 @@ func (state *model) command(command string) {
 		state.menuOpen, state.windowSortMenuOpen = 11, true
 	case "Windows...":
 		state.openWindowsDialog()
+	case tabOverflowPickerCommand:
+		state.openTabOverflowPicker()
 	case "Open as GB18030...":
 		state.openFilesWithEncoding(document.GB18030)
 	case "Open as Windows-1252...":

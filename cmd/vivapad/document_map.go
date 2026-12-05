@@ -115,6 +115,7 @@ func (state *model) paintDocumentMap(canvas *gfx.Canvas, bounds gfx.Rect, editor
 			canvas.Fill(gfx.Rect{X: x, Y: content.Y + float32(index)*step + 1, Width: width, Height: 1.5}, palette.mapLine)
 		}
 	}
+	state.paintDocumentMapMarkers(canvas, content, doc, value)
 	canvas.Unclip()
 	canvas.HitWithOptions(documentMapID, content, "Scroll Document Map", gfx.HitOptions{Role: gfx.RoleButton, Hint: "Scroll the active editor view"})
 }

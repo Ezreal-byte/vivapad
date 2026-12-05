@@ -241,6 +241,7 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 		state.paintStatus(canvas, size.Width, size.Height-statusHeight)
 	}
 	state.paintStatusPopup(canvas, size)
+	state.paintTabOverflowPicker(canvas, size)
 	if state.usesNativeMenuBar() {
 		state.menuOpen, state.menuOverflowOpen = -1, false
 	} else {
@@ -753,7 +754,10 @@ func (state *model) paintTabs(canvas *gfx.Canvas, width float32) {
 	visible := max(1, int((contentWidth-10)/161))
 	overflow := len(state.space.Documents) > visible
 	if overflow {
-		visible = max(1, int((contentWidth-58)/161))
+		visible = max(1, int((contentWidth-82)/161))
+	} else if len(state.space.Documents) >= 2 && 7+float32(len(state.space.Documents))*161+26 > contentWidth-30 {
+		overflow = true
+		visible = max(1, int((contentWidth-82)/161))
 	}
 	if state.tabActive != state.space.Active || state.tabVisible != visible {
 		if state.space.Active < state.tabOffset {
@@ -850,8 +854,11 @@ func (state *model) paintTabs(canvas *gfx.Canvas, width float32) {
 	}
 	rendered := max(0, min(visible, len(state.space.Documents)-start))
 	plusLimit := contentWidth - 6
+	showQuickPicker := overflow || len(state.space.Documents) >= 2
 	if overflow {
-		plusLimit = contentWidth - 54
+		plusLimit = contentWidth - 78
+	} else if showQuickPicker {
+		plusLimit = contentWidth - 32
 	}
 	plusRect := gfx.Rect{X: 7 + float32(rendered)*161 + 2, Y: y + 6, Width: 22, Height: 22}
 	if plusRect.X+plusRect.Width <= plusLimit {
@@ -870,8 +877,8 @@ func (state *model) paintTabs(canvas *gfx.Canvas, width float32) {
 		}
 	}
 	if overflow {
-		left := gfx.Rect{X: contentWidth - 49, Y: y + 5, Width: 22, Height: 22}
-		right := gfx.Rect{X: contentWidth - 25, Y: y + 5, Width: 22, Height: 22}
+		left := gfx.Rect{X: contentWidth - 73, Y: y + 5, Width: 22, Height: 22}
+		right := gfx.Rect{X: contentWidth - 49, Y: y + 5, Width: 22, Height: 22}
 		canvas.RoundedBorder(left, 5, 1, palette.border, palette.toolbar)
 		canvas.RoundedBorder(right, 5, 1, palette.border, palette.toolbar)
 		canvas.DrawIcon(leftIcon, controlIconBounds(left), palette.text)
@@ -881,6 +888,26 @@ func (state *model) paintTabs(canvas *gfx.Canvas, width float32) {
 		}
 		if hitButton(canvas, tabRightID, right, "Next tabs") {
 			state.tabOffset = min(len(state.space.Documents)-visible, state.tabOffset+1)
+		}
+	}
+	if showQuickPicker {
+		pickerRect := gfx.Rect{X: contentWidth - 25, Y: y + 5, Width: 22, Height: 22}
+		pickerBg := palette.toolbar
+		if state.tabPicker.open {
+			pickerBg = palette.selectedRow
+		}
+		canvas.RoundedBorder(pickerRect, 5, 1, palette.border, pickerBg)
+		canvas.DrawIcon(downIcon, controlIconBounds(pickerRect), palette.text)
+		pickerLabel := state.tr("All Open Tabs", "全部标签页")
+		if hitButton(canvas, tabPickerBtnID, pickerRect, pickerLabel) {
+			if state.tabPicker.open {
+				state.closeTabOverflowPicker(true)
+			} else {
+				state.openTabOverflowPicker()
+			}
+		}
+		if canvas.Hovered() == tabPickerBtnID {
+			state.paintToolbarTooltip(canvas, pickerRect, pickerLabel)
 		}
 	}
 }

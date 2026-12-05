@@ -111,9 +111,10 @@ func (state *model) paintFolderPanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 			}
 		}
 	}
-	rowArea := gfx.Rect{Y: bounds.Y + 34, Width: bounds.Width - 1, Height: max(0, bounds.Height-34)}
+	extraH := state.paintFolderToolbarAndFilter(canvas, gfx.Rect{Y: bounds.Y + 34, Width: bounds.Width - 1, Height: max(0, bounds.Height-34)})
+	rowArea := gfx.Rect{Y: bounds.Y + 34 + extraH, Width: bounds.Width - 1, Height: max(0, bounds.Height-34-extraH)}
 	canvas.HitWithOptions(folderPanelID, rowArea, "Folder as Workspace", gfx.HitOptions{Role: gfx.RoleGroup})
-	rows := state.folderRows()
+	rows := state.filteredFolderRows()
 	visible := max(1, int(rowArea.Height/22))
 	focusPath := state.folderFocusPath
 	state.folderFocusPath = ""

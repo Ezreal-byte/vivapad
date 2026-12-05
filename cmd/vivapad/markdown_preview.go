@@ -25,6 +25,7 @@ func (state *model) paintMarkdownSplit(canvas *gfx.Canvas, bounds gfx.Rect, doc 
 	divider := gfx.Rect{X: bounds.X + half - 1, Y: bounds.Y, Width: 2, Height: bounds.Height}
 	right := gfx.Rect{X: bounds.X + half + 1, Y: bounds.Y, Width: max(120, bounds.Width-half-1), Height: bounds.Height}
 	state.paintPane(canvas, left, 0, doc)
+	state.syncPreviewFromEditor(state.codeEditorForPane(0), doc)
 	canvas.Fill(divider, palette.border)
 	state.paintMarkdownPreview(canvas, right, doc)
 }
@@ -32,6 +33,7 @@ func (state *model) paintMarkdownSplit(canvas *gfx.Canvas, bounds gfx.Rect, doc 
 func (state *model) scrollMarkdownPreview(event gfx.ScrollEvent) gfx.EventResult {
 	delta := event.StepY(36)
 	state.markdownScrollY = min(max(0, state.markdownScrollY+delta), state.markdownMaxScroll)
+	state.syncEditorFromPreview(state.codeEditorForPane(0), state.space.Current())
 	return gfx.EventResult{Handled: true, Repaint: true}
 }
 
@@ -40,22 +42,20 @@ func (state *model) paintMarkdownPreview(canvas *gfx.Canvas, bounds gfx.Rect, do
 	header := gfx.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: 26}
 	canvas.Fill(header, palette.tabs)
 	canvas.Fill(gfx.Rect{X: header.X, Y: header.Y + header.Height - 1, Width: header.Width, Height: 1}, palette.border)
-	smallLabel(canvas, state.tr("Markdown Preview", "Markdown 实时预览"), gfx.Rect{X: header.X + 10, Y: header.Y, Width: header.Width - 36, Height: header.Height}, palette.text, 11)
 
-	closeBtn := gfx.Rect{X: header.X + header.Width - 22, Y: header.Y + 4, Width: 18, Height: 18}
-	if canvas.Hovered() == markdownPreviewCloseID {
-		canvas.Rounded(closeBtn, 4, palette.hover)
-	}
-	canvas.DrawIcon(closeIcon, closeBtn.Inset(gfx.All(3)), palette.muted)
-	if hitButton(canvas, markdownPreviewCloseID, closeBtn, state.tr("Close Markdown preview", "关闭 Markdown 预览")) {
-		state.markdownPreviewOpen = false
+	titleRight := state.paintMarkdownHeaderControls(canvas, header)
+	if !state.markdownPreviewOpen {
 		return
 	}
+	titleW := max(16, titleRight-(header.X+10))
+	title := canvas.FitLine(state.tr("Markdown Preview", "Markdown 实时预览"), 11, gfx.WeightRegular, titleW)
+	smallLabel(canvas, title, gfx.Rect{X: header.X + 10, Y: header.Y, Width: titleW, Height: header.Height}, palette.text, 11)
 
 	body := gfx.Rect{X: bounds.X, Y: bounds.Y + header.Height, Width: bounds.Width, Height: max(0, bounds.Height-header.Height)}
 	canvas.Fill(body, palette.editorBackground)
 	canvas.HitWithOptions(markdownPreviewID, body, state.tr("Markdown preview", "Markdown 预览"), gfx.HitOptions{Role: gfx.RoleGroup})
 
+	state.resetMarkdownSyncAnchors()
 	blocks := markdown.Parse(doc.Editor.String())
 	if len(blocks) == 0 {
 		smallLabel(canvas, state.tr("Empty Markdown document", "Markdown 文档为空"), body.Inset(gfx.All(16)), palette.muted, 12)
@@ -72,20 +72,21 @@ func (state *model) paintMarkdownPreview(canvas *gfx.Canvas, bounds gfx.Rect, do
 
 	totalH := padY
 	for _, b := range blocks {
+		blockTop := totalH - padY
 		switch b.Kind {
 		case markdown.HeadingBlock:
 			sz := float32(22 - min(b.Level-1, 5)*2)
 			lines := wrapCanvasLines(canvas, b.Text, sz, gfx.WeightSemibold, contentW)
 			lineH := sz * 1.45
 			for _, ln := range lines {
-				if curY+lineH >= body.Y && curY <= body.Y+body.Height {
+				if curY+lineH >= 0 && curY <= body.Height {
 					canvas.Label(ln, gfx.Rect{X: body.X + padX, Y: body.Y + curY, Width: contentW, Height: lineH}, gfx.TextStyle{Size: sz, Weight: gfx.WeightSemibold, Color: palette.text})
 				}
 				curY += lineH
 				totalH += lineH
 			}
 			if b.Level <= 2 {
-				if curY >= body.Y && curY <= body.Y+body.Height {
+				if curY >= 0 && curY <= body.Height {
 					canvas.Fill(gfx.Rect{X: body.X + padX, Y: body.Y + curY + 2, Width: contentW, Height: 1}, palette.border)
 				}
 				curY += 8
@@ -97,7 +98,7 @@ func (state *model) paintMarkdownPreview(canvas *gfx.Canvas, bounds gfx.Rect, do
 			codeLines := strings.Split(b.Text, "\n")
 			lineH := float32(18)
 			boxH := float32(len(codeLines))*lineH + 14
-			if curY+boxH >= body.Y && curY <= body.Y+body.Height {
+			if curY+boxH >= 0 && curY <= body.Height {
 				box := gfx.Rect{X: body.X + padX, Y: body.Y + curY, Width: contentW, Height: boxH}
 				canvas.RoundedBorder(box, 6, 1, palette.border, palette.dock)
 				y := box.Y + 7
@@ -112,7 +113,7 @@ func (state *model) paintMarkdownPreview(canvas *gfx.Canvas, bounds gfx.Rect, do
 			lines := wrapCanvasLines(canvas, b.Text, 12.5, gfx.WeightRegular, max(40, contentW-16))
 			lineH := float32(20)
 			boxH := float32(len(lines))*lineH + 8
-			if curY+boxH >= body.Y && curY <= body.Y+body.Height {
+			if curY+boxH >= 0 && curY <= body.Height {
 				canvas.Rounded(gfx.Rect{X: body.X + padX, Y: body.Y + curY, Width: 3, Height: boxH}, 1.5, palette.accent)
 				y := body.Y + curY + 4
 				for _, ln := range lines {
@@ -126,7 +127,7 @@ func (state *model) paintMarkdownPreview(canvas *gfx.Canvas, bounds gfx.Rect, do
 			lines := wrapCanvasLines(canvas, b.Text, 13, gfx.WeightRegular, max(40, contentW-22))
 			lineH := float32(21)
 			for i, ln := range lines {
-				if curY+lineH >= body.Y && curY <= body.Y+body.Height {
+				if curY+lineH >= 0 && curY <= body.Height {
 					if i == 0 {
 						canvas.Label(b.Language, gfx.Rect{X: body.X + padX + 2, Y: body.Y + curY, Width: 18, Height: lineH}, gfx.TextStyle{Size: 13, Weight: gfx.WeightSemibold, Color: palette.accent})
 					}
@@ -138,7 +139,7 @@ func (state *model) paintMarkdownPreview(canvas *gfx.Canvas, bounds gfx.Rect, do
 			curY += 3
 			totalH += 3
 		case markdown.RuleBlock:
-			if curY+8 >= body.Y && curY <= body.Y+body.Height {
+			if curY+8 >= 0 && curY <= body.Height {
 				canvas.Fill(gfx.Rect{X: body.X + padX, Y: body.Y + curY + 5, Width: contentW, Height: 1}, palette.border)
 			}
 			curY += 14
@@ -146,7 +147,7 @@ func (state *model) paintMarkdownPreview(canvas *gfx.Canvas, bounds gfx.Rect, do
 		case markdown.TableBlock:
 			rowH := float32(24)
 			boxH := float32(len(b.Rows)) * rowH
-			if len(b.Rows) > 0 && curY+boxH >= body.Y && curY <= body.Y+body.Height {
+			if len(b.Rows) > 0 && curY+boxH >= 0 && curY <= body.Height {
 				cols := max(1, len(b.Rows[0]))
 				colW := contentW / float32(cols)
 				for rIdx, row := range b.Rows {
@@ -171,7 +172,7 @@ func (state *model) paintMarkdownPreview(canvas *gfx.Canvas, bounds gfx.Rect, do
 			lines := wrapCanvasLines(canvas, b.Text, 13, gfx.WeightRegular, contentW)
 			lineH := float32(21)
 			for _, ln := range lines {
-				if curY+lineH >= body.Y && curY <= body.Y+body.Height {
+				if curY+lineH >= 0 && curY <= body.Height {
 					canvas.Label(ln, gfx.Rect{X: body.X + padX, Y: body.Y + curY, Width: contentW, Height: lineH}, gfx.TextStyle{Size: 13, Color: palette.text})
 				}
 				curY += lineH
@@ -180,6 +181,7 @@ func (state *model) paintMarkdownPreview(canvas *gfx.Canvas, bounds gfx.Rect, do
 			curY += 8
 			totalH += 8
 		}
+		state.appendMarkdownSyncAnchor(b, blockTop, totalH-padY)
 	}
 	totalH += padY
 	state.markdownMaxScroll = max(0, totalH-body.Height)
