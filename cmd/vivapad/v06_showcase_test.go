@@ -68,7 +68,7 @@ func TestCaptureV06ShowcaseWhenRequested(t *testing.T) {
 		session.Close()
 	}
 
-	// 2. Classic Light: CSV / TSV Table View
+	// 2. Classic Light: CSV / TSV Table View (with active cell & Formula Bar)
 	{
 		dir := t.TempDir()
 		csvPath := filepath.Join(dir, "cluster-metrics.csv")
@@ -104,11 +104,43 @@ func TestCaptureV06ShowcaseWhenRequested(t *testing.T) {
 			t.Fatal(err)
 		}
 		clickID(t, session.Driver(), csvColScope.At(2))
+		clickID(t, session.Driver(), csvCellScope.At(2))
 		if problems := headless.CheckLayout(session.Snapshot()); len(problems) != 0 {
 			session.Close()
 			t.Fatalf("v06-csv-table-light layout problems: %+v", problems)
 		}
 		if err := session.Screenshot(filepath.Join(output, "v06-csv-table-light.png")); err != nil {
+			session.Close()
+			t.Fatal(err)
+		}
+		session.Close()
+	}
+
+	// 4. Modern Dark: Code Snippets & Templates Manager
+	{
+		dir := t.TempDir()
+		goPath := filepath.Join(dir, "server.go")
+		if err := os.WriteFile(goPath, []byte("package main\n\nfunc run() error {\n\treturn nil\n}\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		state := newStartupModel([]string{goPath}, filepath.Join(dir, "session.json"))
+		state.chineseUI = true
+		state.themeChoice = preferences.ModernDark
+		state.command(snippetsCommand)
+
+		session, err := headless.Open(newConfig(state), nil, headless.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := session.Resize(1280, 800); err != nil {
+			session.Close()
+			t.Fatal(err)
+		}
+		if problems := headless.CheckLayout(session.Snapshot()); len(problems) != 0 {
+			session.Close()
+			t.Fatalf("v06-snippets-dark layout problems: %+v", problems)
+		}
+		if err := session.Screenshot(filepath.Join(output, "v06-snippets-dark.png")); err != nil {
 			session.Close()
 			t.Fatal(err)
 		}

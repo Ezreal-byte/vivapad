@@ -25,9 +25,10 @@ type Stats struct {
 
 // Table represents a parsed CSV/TSV dataset with headers and rows.
 type Table struct {
-	Headers   []string
-	Rows      [][]string
-	Delimiter rune
+	Headers    []string
+	Rows       [][]string
+	Delimiter  rune
+	LineEnding string
 }
 
 // DetectDelimiter infers whether comma, tab, or semicolon separates columns.
@@ -94,7 +95,11 @@ func Parse(src string, delimiter rune) (*Table, error) {
 		copy(row, rec)
 		rows = append(rows, row)
 	}
-	return &Table{Headers: headers, Rows: rows, Delimiter: delimiter}, nil
+	eol := "\n"
+	if strings.Contains(src, "\r\n") {
+		eol = "\r\n"
+	}
+	return &Table{Headers: headers, Rows: rows, Delimiter: delimiter, LineEnding: eol}, nil
 }
 
 // FilterRows returns all row indices matching query (case-insensitive substring).
@@ -163,6 +168,60 @@ func (t *Table) cell(rowIdx, col int) string {
 		return ""
 	}
 	return row[col]
+}
+
+// Cell returns the string value at (rowIdx, col) or "" if out of bounds.
+func (t *Table) Cell(rowIdx, col int) string {
+	return t.cell(rowIdx, col)
+}
+
+// SetCell updates the value at (rowIdx, col) in memory, expanding the row slice if needed.
+func (t *Table) SetCell(rowIdx, col int, value string) bool {
+	if t == nil || rowIdx < 0 || rowIdx >= len(t.Rows) || col < 0 || col >= len(t.Headers) {
+		return false
+	}
+	if len(t.Rows[rowIdx]) < len(t.Headers) {
+		grown := make([]string, len(t.Headers))
+		copy(grown, t.Rows[rowIdx])
+		t.Rows[rowIdx] = grown
+	}
+	if t.Rows[rowIdx][col] == value {
+		return false
+	}
+	t.Rows[rowIdx][col] = value
+	return true
+}
+
+// Serialize encodes headers and rows back to RFC-4180 CSV/TSV preserving the table delimiter and line endings.
+func (t *Table) Serialize() (string, error) {
+	if t == nil || len(t.Headers) == 0 {
+		return "", nil
+	}
+	var b strings.Builder
+	w := csv.NewWriter(&b)
+	delim := t.Delimiter
+	if delim == 0 {
+		delim = ','
+	}
+	w.Comma = delim
+	if t.LineEnding == "\r\n" {
+		w.UseCRLF = true
+	}
+	if err := w.Write(t.Headers); err != nil {
+		return "", err
+	}
+	for _, row := range t.Rows {
+		norm := make([]string, len(t.Headers))
+		copy(norm, row)
+		if err := w.Write(norm); err != nil {
+			return "", err
+		}
+	}
+	w.Flush()
+	if err := w.Error(); err != nil {
+		return "", err
+	}
+	return b.String(), nil
 }
 
 // ColumnStats computes aggregate metrics across the provided row indices for col.

@@ -671,6 +671,7 @@ type model struct {
 	csvTables                     map[*document.Document]*csvTableState
 	localHistoryStore             *localhistory.Store
 	localHistoryUI                *localHistoryUIState
+	snippetsUI                    *snippetsUIState
 	extensions                    *extensionUIState
 	resultRowIDs                  []gfx.ID
 	resultNextRowID               int

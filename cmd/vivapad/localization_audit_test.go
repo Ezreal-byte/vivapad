@@ -257,6 +257,16 @@ func TestAllDialogsAndPanelsLocalizedInChinese(t *testing.T) {
 			forbid: []string{"Local History", "Restore Version", "Compare with Current", "Close"},
 		},
 		{
+			name: "Code Snippets",
+			setup: func(state *model) {
+				tmp := t.TempDir()
+				state.sessionPath = filepath.Join(tmp, "session.json")
+				state.command(snippetsCommand)
+			},
+			want:   []string{"代码片段与模板库", "插入片段", "新建"},
+			forbid: []string{"Code Snippets & Templates", "Insert Snippet", "All languages"},
+		},
+		{
 			name: "Outline Panel",
 			setup: func(state *model) {
 				state.space.Current().Editor.Insert(`{"key":"value"}`)

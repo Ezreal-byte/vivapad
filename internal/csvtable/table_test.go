@@ -44,3 +44,28 @@ func TestParseSortFilterStatsAndExports(t *testing.T) {
 		t.Fatalf("ExportSQL = %q", sql)
 	}
 }
+
+func TestSetCellAndSerializePreservesDelimiterAndCRLF(t *testing.T) {
+	src := "id\tname\tnote\r\n1\tAlice\tok\r\n2\tBob\tpending\r\n"
+	tbl, err := Parse(src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tbl.SetCell(1, 2, "approved, fast\nready") {
+		t.Fatal("expected SetCell to report mutation")
+	}
+	out, err := tbl.Serialize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "\r\n") || !strings.Contains(out, "\t") {
+		t.Fatalf("delimiter/CRLF lost: %q", out)
+	}
+	reparsed, err := Parse(out, '\t')
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reparsed.Cell(1, 2); got != "approved, fast\nready" {
+		t.Fatalf("roundtrip cell = %q", got)
+	}
+}

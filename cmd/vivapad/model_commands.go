@@ -1021,6 +1021,8 @@ func (state *model) command(command string) {
 		state.openLogFilter()
 	case csvTableCommand:
 		state.toggleCSVTable()
+	case snippetsCommand:
+		state.openSnippetsDialog()
 	case extractRegexMatchesCommand:
 		state.extractRegexMatchesToNewTab()
 	case extensionsCommand:

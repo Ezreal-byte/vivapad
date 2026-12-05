@@ -539,7 +539,16 @@ func newConfig(state *model) app.Config {
 		if state.markdownPreviewOpen && event.Target == markdownPreviewID {
 			return state.scrollMarkdownPreview(event)
 		}
-		if event.Target == csvTablePanelID || event.Target.Scope() == csvRowScope || event.Target.Scope() == csvColScope {
+		if state.snippetsUI != nil && state.snippetsUI.open &&
+			(event.Target == snippetsListID || event.Target.Scope() == snippetsRowScope) {
+			step := 1
+			if event.StepY(44) < 0 {
+				step = -1
+			}
+			state.snippetsUI.offset = min(max(0, state.snippetsUI.offset+step), max(0, len(state.snippetsUI.filtered)-max(1, state.snippetsUI.visible)))
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		if event.Target == csvTablePanelID || event.Target.Scope() == csvRowScope || event.Target.Scope() == csvColScope || event.Target.Scope() == csvCellScope {
 			if doc := state.activeCSVTableDoc(); state.isCSVTableActive(doc) {
 				st := state.ensureCSVTable(doc)
 				step := 3
@@ -736,6 +745,12 @@ func newConfig(state *model) app.Config {
 		}
 		if result := state.dispatchPaletteShortcut(event); result.Handled {
 			return result
+		}
+		if event.Key == gfx.KeyEnter && !event.Release && event.Target == csvCellInputID {
+			if doc := state.activeCSVTableDoc(); state.isCSVTableActive(doc) {
+				state.applyCSVCellEdit(doc, state.ensureCSVTable(doc))
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
 		}
 		if event.Key == gfx.KeyEscape && event.Modifiers == 0 {
 			return gfx.EventResult{}
@@ -1017,6 +1032,21 @@ func newConfig(state *model) app.Config {
 			}
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
+		if state.snippetsUI != nil && state.snippetsUI.open {
+			if event.Key == gfx.KeyEscape && !event.Release {
+				if state.snippetsUI.creating {
+					state.snippetsUI.creating = false
+				} else {
+					state.closeSnippetsDialog()
+					return gfx.EventResult{Handled: true, Repaint: true, Focus: state.commandEditorFocusID()}
+				}
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
+			if state.snippetFieldTarget(event.Target) != nil {
+				return gfx.EventResult{}
+			}
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
 		if state.localHistoryUI != nil && state.localHistoryUI.open {
 			if event.Key == gfx.KeyEscape && !event.Release {
 				state.closeLocalHistoryDialog()
@@ -1278,8 +1308,13 @@ func newConfig(state *model) app.Config {
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
 			}
 			if doc := state.activeCSVTableDoc(); state.isCSVTableActive(doc) &&
-				(event.Target == csvTableFilterID || event.Target == csvTablePanelID || event.Target.Scope() == csvRowScope || event.Target.Scope() == csvColScope) {
-				state.ensureCSVTable(doc).open = false
+				(event.Target == csvTableFilterID || event.Target == csvCellInputID || event.Target == csvTablePanelID || event.Target.Scope() == csvRowScope || event.Target.Scope() == csvColScope || event.Target.Scope() == csvCellScope) {
+				st := state.ensureCSVTable(doc)
+				if event.Target == csvCellInputID && st.table != nil && st.editRow >= 0 && st.editCol >= 0 {
+					st.cellEditor = text.NewEditor(st.table.Cell(st.editRow, st.editCol))
+					return gfx.EventResult{Handled: true, Repaint: true, Focus: csvTableFilterID}
+				}
+				st.open = false
 				state.requestEditorCommandFocus()
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: state.commandEditorFocusID()}
 			}
@@ -1539,6 +1574,11 @@ func newConfig(state *model) app.Config {
 		}
 		if state.localHistoryUI != nil && state.localHistoryUI.open {
 			state.notice = state.tr("Close Local History before exiting", "请先关闭本地历史记录窗口后再退出")
+			state.invalidator.Invalidate()
+			return
+		}
+		if state.snippetsUI != nil && state.snippetsUI.open {
+			state.notice = state.tr("Close Code Snippets before exiting", "请先关闭代码片段库后再退出")
 			state.invalidator.Invalidate()
 			return
 		}

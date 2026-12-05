@@ -3,6 +3,8 @@ package main
 import (
 	"strings"
 	"testing"
+
+	"github.com/vivaui/viva/text"
 )
 
 func TestCSVTableModeSortFilterStatsAndExport(t *testing.T) {
@@ -43,5 +45,41 @@ func TestCSVTableModeSortFilterStatsAndExport(t *testing.T) {
 	exported := state.space.Current().Editor.String()
 	if !strings.Contains(exported, "| name | score |") || !strings.Contains(exported, "| Alice | 95 |") {
 		t.Fatalf("exported Markdown unexpected: %q", exported)
+	}
+}
+
+func TestCSVTableCellEditFormulaBarAndUndo(t *testing.T) {
+	state, driver := startDriver(t)
+	if err := driver.Resize(1280, 800); err != nil {
+		t.Fatal(err)
+	}
+	doc := state.space.Current()
+	doc.Name = "team.csv"
+	doc.Editor.Insert("name,role\nAlice,dev\nBob,qa\n")
+	doc.Editor.ClearHistory()
+	state.languages[doc] = ".csv"
+
+	state.command(csvTableCommand)
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Click cell R1 C2 ("dev") -> index = 0*2 + 1 = 1
+	clickID(t, driver, csvCellScope.At(1))
+	st := state.csvTables[doc]
+	if st.editRow != 0 || st.editCol != 1 || st.cellEditor.String() != "dev" {
+		t.Fatalf("selected cell state = %+v", st)
+	}
+	st.cellEditor = text.NewEditor("staff-eng")
+	clickID(t, driver, csvCellApplyID)
+	if !strings.Contains(doc.Editor.String(), "Alice,staff-eng") {
+		t.Fatalf("CSV edit did not update document: %q", doc.Editor.String())
+	}
+
+	// Single-step Undo restores original cell value.
+	doc.Editor.Undo()
+	if !strings.Contains(doc.Editor.String(), "Alice,dev") || strings.Contains(doc.Editor.String(), "staff-eng") {
+		t.Fatalf("Undo did not restore original CSV: %q", doc.Editor.String())
 	}
 }

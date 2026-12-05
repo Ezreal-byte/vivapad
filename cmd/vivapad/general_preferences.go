@@ -202,6 +202,7 @@ var preferenceChinese = map[string]string{
 	"Change History: Both": "修改历史：全部显示", "Change History: Off": "修改历史：关闭",
 	shortcutMapperCommand: "快捷键管理…", styleConfiguratorCommand: "配色与样式配置…",
 	localHistoryCommand: "本地历史记录…", installCLICommand: "安装 vp 命令行工具",
+	snippetsCommand: "代码片段库…",
 
 	// Tools, Macro, Run, Window, Help menus
 	structuredToolsMenu: "JSON / XML 工具", encodingToolsMenu: "编码与时间戳工具",

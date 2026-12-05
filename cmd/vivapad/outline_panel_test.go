@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
@@ -75,4 +76,34 @@ func TestOutlinePanelJSONJumpFilterAndCopyPath(t *testing.T) {
 		t.Fatal("outlineCloseID did not close outline panel")
 	}
 	_ = gfx.Color{}
+}
+
+func TestOutlinePanelPathQueryAndExtract(t *testing.T) {
+	state, driver := startDriver(t)
+	if err := driver.Resize(1280, 800); err != nil {
+		t.Fatal(err)
+	}
+	state.chineseUI = true
+	doc := state.space.Current()
+	doc.Name = "services.yaml"
+	state.languages[doc] = ".yaml"
+	doc.Editor.Insert("services:\n  - name: gateway\n    port: 8080\n  - name: worker\n    port: 9002\n")
+
+	state.command(outlinePanelCommand)
+	state.ensureOutlineFilter().Insert("$.services[*].port")
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if problems := headless.CheckLayout(driver.Snapshot()); len(problems) != 0 {
+		t.Fatalf("outline path query layout problems: %+v", problems)
+	}
+	clickID(t, driver, outlineQueryExtractID)
+	if len(state.space.Documents) != 2 {
+		t.Fatalf("expected extracted query tab, docs=%d", len(state.space.Documents))
+	}
+	extracted := state.space.Current().Editor.String()
+	if !strings.Contains(extracted, "8080") || !strings.Contains(extracted, "9002") {
+		t.Fatalf("extracted query JSON = %q", extracted)
+	}
 }

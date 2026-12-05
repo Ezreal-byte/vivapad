@@ -337,6 +337,7 @@ func (state *model) syncNativeMenuBar() {
 			Items: []app.MenuBarItem{
 				prefItem(formatDocumentCommand),
 				prefItem(csvTableCommand),
+				prefItem(snippetsCommand),
 				listSub(structuredToolsMenu, productivityCommands(structuredToolsMenu)),
 				listSub(encodingToolsMenu, productivityCommands(encodingToolsMenu)),
 				listSub(compareMenu, productivityCommands(compareMenu)),

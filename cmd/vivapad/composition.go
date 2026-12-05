@@ -213,6 +213,9 @@ func (state *model) resolveTextInput(context app.TextInputContext) *app.TextInpu
 		}
 		return nil
 	}
+	if ed := state.snippetFieldTarget(context.ID); ed != nil {
+		return &app.TextInput{Editor: ed}
+	}
 	if state.windowsDialogOpen {
 		return nil
 	}
@@ -298,6 +301,9 @@ func (state *model) resolveTextInput(context app.TextInputContext) *app.TextInpu
 	case csvTableFilterID:
 		doc := state.activeCSVTableDoc()
 		return &app.TextInput{Editor: state.ensureCSVTable(doc).filter}
+	case csvCellInputID:
+		doc := state.activeCSVTableDoc()
+		return &app.TextInput{Editor: state.ensureCSVTable(doc).cellEditor}
 	}
 	return nil
 }

@@ -16,9 +16,10 @@ import (
 const outlinePanelCommand = "Outline Panel"
 
 var (
-	outlineCopySubtreeID = tree.ID(page, "outline-copy-subtree")
-	outlineExpandAllID   = tree.ID(page, "outline-expand-all")
-	outlineCollapseAllID = tree.ID(page, "outline-collapse-all")
+	outlineCopySubtreeID  = tree.ID(page, "outline-copy-subtree")
+	outlineExpandAllID    = tree.ID(page, "outline-expand-all")
+	outlineCollapseAllID  = tree.ID(page, "outline-collapse-all")
+	outlineQueryExtractID = tree.ID(page, "outline-query-extract")
 )
 
 func (state *model) ensureOutlineFilter() *text.Editor {
@@ -170,7 +171,7 @@ func (state *model) paintOutlinePanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 26, 11, 6
 	theme.Border, theme.Ring = palette.border, palette.accent
 	components.PaintInput(canvas, theme, gfx.Rect{X: 8, Y: bounds.Y + 39, Width: max(40, bounds.Width-62), Height: 26}, components.InputSnapshot{
-		ID: outlineFilterID, Label: state.tr("Filter outline", "筛选大纲节点"), Placeholder: state.tr("Filter keys / paths", "筛选键名或路径"), Value: filterEd.String(), PlatformEditing: canvas.Focused() == outlineFilterID,
+		ID: outlineFilterID, Label: state.tr("Filter outline or $.path", "筛选大纲或 $.路径"), Placeholder: state.tr("Filter keys or $.path", "筛选键名或 $.路径"), Value: filterEd.String(), PlatformEditing: canvas.Focused() == outlineFilterID,
 	})
 	if state.outlineFilterFocus {
 		canvas.RequestFocus(outlineFilterID)
@@ -199,12 +200,59 @@ func (state *model) paintOutlinePanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 	}
 
 	footerH := float32(22)
-	rowArea := gfx.Rect{X: 1, Y: bounds.Y + 72, Width: bounds.Width - 2, Height: max(0, bounds.Height-72-footerH)}
+	query := strings.TrimSpace(filterEd.String())
+	surface := state.settingsColors()
+	treeTop := bounds.Y + 72
+	if outline.IsPathQuery(query) && supported && err == nil && doc != nil && doc.Editor != nil {
+		qRes, qErr := outline.Query(doc.Editor.String(), state.languageFor(doc), query)
+		qH := float32(118)
+		if qErr != nil {
+			qH = 52
+		}
+		qBox := gfx.Rect{X: 8, Y: treeTop, Width: max(40, bounds.Width-16), Height: qH}
+		canvas.RoundedBorder(qBox, 8, 1, surface.accentBorder, surface.card)
+		if qErr != nil {
+			state.interfaceLabel(canvas, state.tr("Query error: ", "路径表达式错误：")+qErr.Error(), qBox.Inset(gfx.All(10)), palette.danger, 10.5)
+		} else {
+			matchText := fmt.Sprintf(state.tr("%d matches", "匹配 %d 项"), qRes.Count)
+			extLabel := state.tr("Extract Tab", "提取到新标签")
+			extW := state.settingsButtonWidth(canvas, extLabel)
+			extBtn := gfx.Rect{X: qBox.X + qBox.Width - extW - 8, Y: qBox.Y + 6, Width: extW, Height: 22}
+			badgeW := min(max(36, extBtn.X-qBox.X-14), canvas.TextWidthWeight(matchText, 10, gfx.WeightSemibold)+14)
+			badge := gfx.Rect{X: qBox.X + 8, Y: qBox.Y + 7, Width: badgeW, Height: 20}
+			canvas.RoundedBorder(badge, 6, 1, surface.accentBorder, surface.accentSoft)
+			canvas.LabelCenter(canvas.FitLine(matchText, 10, gfx.WeightSemibold, badge.Width-6), badge, gfx.TextStyle{Size: 10, Color: surface.accent, Weight: gfx.WeightSemibold})
+			if state.settingsButton(canvas, outlineQueryExtractID, extBtn, extLabel, true) {
+				created := state.space.NewDocument()
+				created.Name = "query-result.json"
+				created.Editor.Insert(qRes.Formatted)
+				created.Editor.ClearHistory()
+				state.languages[created] = ".json"
+				state.showInActivePane(created)
+				msg := state.tr("Extracted query result to new tab", "已将路径查询结果提取到新标签页")
+				state.notice = msg
+				state.showToast(msg)
+				state.invalidator.Invalidate()
+			}
+			previewLines := strings.Split(strings.TrimRight(qRes.Formatted, "\n"), "\n")
+			py := qBox.Y + 34
+			for i := 0; i < len(previewLines) && i < 5; i++ {
+				lr := gfx.Rect{X: qBox.X + 9, Y: py + float32(i)*15.5, Width: qBox.Width - 18, Height: 15}
+				canvas.Label(canvas.FitLine(previewLines[i], 10.5, gfx.WeightRegular, lr.Width), lr, gfx.TextStyle{Size: 10.5, Color: palette.text, Mono: true})
+			}
+		}
+		treeTop += qH + 6
+	}
+
+	rowArea := gfx.Rect{X: 1, Y: treeTop, Width: bounds.Width - 2, Height: max(0, bounds.Y+bounds.Height-treeTop-footerH)}
 	canvas.HitWithOptions(outlinePanelID, rowArea, state.tr("Document outline tree", "文档结构大纲"), gfx.HitOptions{Role: gfx.RoleGroup})
 
-	query := strings.TrimSpace(filterEd.String())
+	treeQuery := query
+	if outline.IsPathQuery(query) {
+		treeQuery = ""
+	}
 	if supported && err == nil {
-		state.outlineFlat = outline.Flatten(nodes, state.outlineExpanded, query)
+		state.outlineFlat = outline.Flatten(nodes, state.outlineExpanded, treeQuery)
 	} else {
 		state.outlineFlat = nil
 	}

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
@@ -21,17 +22,24 @@ var (
 	csvExportMDID    = tree.ID(page, "csv-export-markdown")
 	csvExportSQLID   = tree.ID(page, "csv-export-sql")
 	csvCloseTableID  = tree.ID(page, "csv-close-table")
+	csvCellInputID   = tree.ID(page, "csv-cell-input")
+	csvCellApplyID   = tree.ID(page, "csv-cell-apply")
+	csvCopyRowJSONID = tree.ID(page, "csv-copy-row-json")
 	csvColScope      = tree.Sub(page, tree.Name("csv-table-cols"))
 	csvRowScope      = tree.Sub(page, tree.Name("csv-table-rows"))
+	csvCellScope     = tree.Sub(page, tree.Name("csv-table-cells"))
 )
 
 type csvTableState struct {
 	open        bool
 	filter      *text.Editor
+	cellEditor  *text.Editor
 	sortCol     int
 	sortAsc     bool
 	selectedCol int
 	selectedRow int
+	editRow     int
+	editCol     int
 	scrollRow   int
 	scrollCol   int
 	visibleRows int
@@ -51,12 +59,18 @@ func (state *model) ensureCSVTable(doc *document.Document) *csvTableState {
 	if st == nil {
 		st = &csvTableState{
 			filter:      text.NewEditor(""),
+			cellEditor:  text.NewEditor(""),
 			sortCol:     -1,
 			sortAsc:     true,
 			selectedCol: -1,
 			selectedRow: -1,
+			editRow:     -1,
+			editCol:     -1,
 		}
 		state.csvTables[doc] = st
+	}
+	if st.cellEditor == nil {
+		st.cellEditor = text.NewEditor("")
 	}
 	return st
 }
@@ -216,7 +230,51 @@ func (state *model) paintCSVTable(canvas *gfx.Canvas, bounds gfx.Rect, pane int,
 	}
 
 	footerH := float32(26)
-	gridBounds := gfx.Rect{X: bounds.X, Y: bounds.Y + barH, Width: bounds.Width, Height: max(40, bounds.Height-barH-footerH)}
+	formulaH := float32(34)
+	formulaRect := gfx.Rect{X: bounds.X, Y: bounds.Y + barH, Width: bounds.Width, Height: formulaH}
+	canvas.Fill(formulaRect, surface.card)
+	canvas.Fill(gfx.Rect{X: formulaRect.X, Y: formulaRect.Y + formulaH - 1, Width: formulaRect.Width, Height: 1}, surface.border)
+
+	coordLabel := "fx"
+	hasCell := st.table != nil && st.editRow >= 0 && st.editRow < len(st.table.Rows) && st.editCol >= 0 && st.editCol < len(st.table.Headers)
+	if hasCell {
+		coordLabel = fmt.Sprintf("R%d C%d", st.editRow+1, st.editCol+1)
+	}
+	coordW := max(float32(38), canvas.TextWidthWeight(coordLabel, 10.5, gfx.WeightSemibold)+16)
+	coordBox := gfx.Rect{X: formulaRect.X + 10, Y: formulaRect.Y + 5, Width: coordW, Height: 24}
+	canvas.RoundedBorder(coordBox, 6, 1, surface.accentBorder, surface.accentSoft)
+	canvas.LabelCenter(coordLabel, coordBox, gfx.TextStyle{Size: 10.5, Color: surface.accent, Weight: gfx.WeightSemibold, Mono: true})
+
+	copyRowLabel := state.tr("Copy Row", "复制行 JSON")
+	copyRowW := state.settingsButtonWidth(canvas, copyRowLabel)
+	copyRowRect := gfx.Rect{X: formulaRect.X + formulaRect.Width - 10 - copyRowW, Y: formulaRect.Y + 4, Width: copyRowW, Height: 26}
+	applyLabel := state.tr("Apply Cell", "应用修改")
+	applyW := state.settingsButtonWidth(canvas, applyLabel)
+	applyRect := gfx.Rect{X: copyRowRect.X - 6 - applyW, Y: formulaRect.Y + 4, Width: applyW, Height: 26}
+
+	cellInW := max(60, applyRect.X-(coordBox.X+coordBox.Width+8)-8)
+	cellInRect := gfx.Rect{X: coordBox.X + coordBox.Width + 8, Y: formulaRect.Y + 4, Width: cellInW, Height: 26}
+	components.PaintInput(canvas, theme, cellInRect, components.InputSnapshot{
+		ID:              csvCellInputID,
+		Label:           state.tr("Cell value", "单元格内容"),
+		Placeholder:     state.tr("Click any cell to inspect or edit…", "点击下方任意单元格即可查看或就地修改…"),
+		Value:           st.cellEditor.String(),
+		PlatformEditing: canvas.Focused() == csvCellInputID,
+	})
+	dirtyCell := hasCell && st.cellEditor.String() != st.table.Cell(st.editRow, st.editCol)
+	if state.settingsButton(canvas, csvCellApplyID, applyRect, applyLabel, dirtyCell) && hasCell {
+		state.applyCSVCellEdit(doc, st)
+	}
+	if state.settingsButton(canvas, csvCopyRowJSONID, copyRowRect, copyRowLabel, false) && hasCell {
+		if out, err := st.table.ExportJSON([]int{st.editRow}); err == nil {
+			_ = app.SetClipboardText(out)
+			msg := state.tr("Copied row JSON to clipboard", "已复制当前行 JSON")
+			state.notice = msg
+			state.showToast(msg)
+		}
+	}
+
+	gridBounds := gfx.Rect{X: bounds.X, Y: bounds.Y + barH + formulaH, Width: bounds.Width, Height: max(40, bounds.Height-barH-formulaH-footerH)}
 	canvas.HitWithOptions(csvTablePanelID, gridBounds, state.tr("CSV Table", "CSV 表格"), gfx.HitOptions{Role: gfx.RoleGroup})
 
 	if st.parseErr != nil || st.table == nil || len(st.table.Headers) == 0 {
@@ -301,7 +359,12 @@ func (state *model) paintCSVTable(canvas *gfx.Canvas, bounds gfx.Rect, pane int,
 			canvas.Fill(rowRect, surface.sidebar)
 		}
 		canvas.Fill(gfx.Rect{X: rowRect.X, Y: rowRect.Y + rowH - 1, Width: rowRect.Width, Height: 1}, surface.divider)
-		canvas.LabelCenter(fmt.Sprintf("%d", srcRow+1), gfx.Rect{X: rowRect.X, Y: rowRect.Y, Width: rowNumW, Height: rowH}, gfx.TextStyle{Size: 10.5, Color: palette.muted, Mono: true})
+		rowNumRect := gfx.Rect{X: rowRect.X, Y: rowRect.Y, Width: rowNumW, Height: rowH}
+		canvas.LabelCenter(fmt.Sprintf("%d", srcRow+1), rowNumRect, gfx.TextStyle{Size: 10.5, Color: palette.muted, Mono: true})
+		canvas.HitWithOptions(rowID, rowNumRect, fmt.Sprintf("Row %d", srcRow+1), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+		if canvas.Clicked(rowID) {
+			st.selectedRow = rowPos
+		}
 		canvas.Fill(gfx.Rect{X: rowRect.X + rowNumW - 1, Y: rowRect.Y, Width: 1, Height: rowH}, surface.divider)
 
 		rowData := st.table.Rows[srcRow]
@@ -313,17 +376,25 @@ func (state *model) paintCSVTable(canvas *gfx.Canvas, bounds gfx.Rect, pane int,
 				val = rowData[colIdx]
 			}
 			cellRect := gfx.Rect{X: cx, Y: rowRect.Y, Width: colW, Height: rowH}
-			if st.selectedCol == colIdx {
+			isActiveCell := st.editRow == srcRow && st.editCol == colIdx
+			if isActiveCell {
+				canvas.RoundedBorder(cellRect.Inset(gfx.All(1)), 4, 1.5, surface.accent, surface.accentSoft)
+			} else if st.selectedCol == colIdx {
 				tint := palette.selectedRow
 				tint.Alpha *= 0.35
 				canvas.Fill(cellRect, tint)
 			}
 			canvas.Label(canvas.FitLine(val, 11, gfx.WeightRegular, cellRect.Width-14), cellRect.Inset(gfx.Insets{Left: 8, Right: 6}), gfx.TextStyle{Size: 11, Color: palette.text, Mono: true})
 			canvas.Fill(gfx.Rect{X: cx + colW - 1, Y: rowRect.Y, Width: 1, Height: rowH}, surface.divider)
-		}
-		canvas.HitWithOptions(rowID, rowRect, fmt.Sprintf("Row %d", srcRow+1), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
-		if canvas.Clicked(rowID) {
-			st.selectedRow = rowPos
+			cellHitID := csvCellScope.At(rowPos*max(1, len(cols)) + colIdx)
+			canvas.HitWithOptions(cellHitID, cellRect, fmt.Sprintf("R%dC%d %s", srcRow+1, colIdx+1, val), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+			if canvas.Clicked(cellHitID) {
+				st.selectedRow = rowPos
+				st.selectedCol = colIdx
+				st.editRow = srcRow
+				st.editCol = colIdx
+				st.cellEditor = text.NewEditor(val)
+			}
 		}
 	}
 	canvas.Unclip()
@@ -341,4 +412,28 @@ func (state *model) paintCSVTable(canvas *gfx.Canvas, bounds gfx.Rect, pane int,
 		}
 	}
 	state.interfaceLabel(canvas, summary, footer.Inset(gfx.Insets{Left: 10, Right: 10}), palette.muted, 11)
+}
+
+func (state *model) applyCSVCellEdit(doc *document.Document, st *csvTableState) {
+	if doc == nil || st == nil || st.table == nil || doc.LargeFile() != nil || state.isReadOnly(doc) {
+		return
+	}
+	if !st.table.SetCell(st.editRow, st.editCol, st.cellEditor.String()) {
+		return
+	}
+	serialized, err := st.table.Serialize()
+	if err != nil {
+		state.notice = err.Error()
+		return
+	}
+	state.recordLocalHistory(doc, "format")
+	if err := replaceDocumentText(doc, serialized); err != nil {
+		state.notice = err.Error()
+		return
+	}
+	st.sigLen, st.sigHash = contentSignature(serialized)
+	msg := state.tr("Updated CSV cell (Ctrl/Cmd+Z to undo)", "已更新单元格并写回源码（支持 Ctrl/Cmd+Z 撤销）")
+	state.notice = msg
+	state.showToast(msg)
+	state.invalidator.Invalidate()
 }
