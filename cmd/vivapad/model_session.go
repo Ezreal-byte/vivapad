@@ -53,6 +53,7 @@ func newStartupModelMode(paths []string, sessionPath string, independent bool) *
 		} else {
 			state.closedHistory = entries
 		}
+		state.draftTrashPath = filepath.Join(filepath.Dir(sessionPath), "draft_trash.json")
 		state.recentPath = filepath.Join(filepath.Dir(sessionPath), "recent.json")
 		if entries, err := recent.Load(state.recentPath); err != nil {
 			state.notice = "Recent files unavailable: " + err.Error()

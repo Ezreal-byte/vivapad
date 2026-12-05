@@ -12,6 +12,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"vivapad/internal/compare"
 	"vivapad/internal/document"
+	"vivapad/internal/texttools"
 )
 
 const (
@@ -30,32 +31,34 @@ var compareCommands = []string{compareSplitCommand, compareSavedCommand, compare
 var readCompareClipboard = app.ClipboardText
 
 var (
-	comparePreviewID = tree.ID(page, "compare-saved-preview")
-	compareScrollID  = tree.ID(page, "compare-saved-scrollbar")
-	compareHorizID   = tree.ID(page, "compare-saved-horizontal")
+	comparePreviewID  = tree.ID(page, "compare-saved-preview")
+	compareScrollID   = tree.ID(page, "compare-saved-scrollbar")
+	compareHorizID    = tree.ID(page, "compare-saved-horizontal")
+	compareSemanticID = tree.ID(page, "compare-semantic")
 )
 
 type compareView struct {
-	docs          [2]*document.Document
-	values        [2]string
-	starts        [2][]int
-	result        compare.LineDiff
-	options       compare.Options
-	lastOptions   compare.Options
-	forceRefresh  bool
-	current       int
-	seen          [2]float32
-	positionDirty bool
-	reveal        bool
-	saved         bool
-	clipboard     bool
-	gitHead       bool
-	savedPane     int
-	wasSplit      bool
-	preview       components.CodeEditor
-	palette       *themePalette
-	marks         [2][]components.CodeEditorMarkLayer
-	bars          [2][]components.CodeEditorGutterBar
+	docs               [2]*document.Document
+	values             [2]string
+	starts             [2][]int
+	result             compare.LineDiff
+	options            compare.Options
+	lastOptions        compare.Options
+	forceRefresh       bool
+	current            int
+	seen               [2]float32
+	positionDirty      bool
+	reveal             bool
+	saved              bool
+	clipboard          bool
+	gitHead            bool
+	savedPane          int
+	wasSplit           bool
+	preview            components.CodeEditor
+	palette            *themePalette
+	marks              [2][]components.CodeEditorMarkLayer
+	bars               [2][]components.CodeEditorGutterBar
+	semanticNormalized bool
 }
 
 func (view *compareView) isPreview() bool {
@@ -432,16 +435,16 @@ func (state *model) paintComparison(canvas *gfx.Canvas, bounds gfx.Rect, view *c
 	applyRightBtn := gfx.Rect{X: prevBtn.X - 32, Y: bar.Y + 4, Width: 28, Height: 24}
 	applyLeftBtn := gfx.Rect{X: applyRightBtn.X - 32, Y: bar.Y + 4, Width: 28, Height: 24}
 	cursorX := applyLeftBtn.X
+	surface := state.settingsColors()
 	diffAction := func(id gfx.ID, rect gfx.Rect, label string, active, disabled bool) bool {
 		bg, fg := palette.toolbar, palette.text
 		border := palette.border
 		if disabled {
 			fg = palette.muted
 		} else if active {
-			bg = palette.accent
-			bg.Alpha = 0.16
-			fg = palette.accent
-			border = palette.accent
+			bg = surface.accentSoft
+			fg = surface.accent
+			border = surface.accentBorder
 		} else if canvas.Hovered() == id {
 			bg = palette.hover
 		}
@@ -473,6 +476,13 @@ func (state *model) paintComparison(canvas *gfx.Canvas, bounds gfx.Rect, view *c
 			state.notice = view.status()
 		}
 		cursorX = spaceBtn.X
+		if bar.Width >= 660 {
+			semBtn := gfx.Rect{X: cursorX - 68, Y: bar.Y + 4, Width: 64, Height: 24}
+			if diffAction(compareSemanticID, semBtn, state.tr("JSON/XML", "语义归一"), view.semanticNormalized, false) {
+				state.normalizeComparisonStructured(view)
+			}
+			cursorX = semBtn.X
+		}
 	}
 	badgeW := canvas.TextWidth(badgeText, 11) + 14
 	badgeRect := gfx.Rect{X: cursorX - badgeW - 8, Y: bar.Y + 5, Width: badgeW, Height: 22}
@@ -600,6 +610,60 @@ func (state *model) applyCurrentCompareHunk(view *compareView, fromSide, toSide 
 	view.forceRefresh = true
 	view.refresh()
 	state.notice = state.tr("Applied difference to target document", "已将差异片段应用到目标文档")
+}
+
+func canonicalizeStructuredPayload(src string) (string, bool) {
+	trimmed := strings.TrimSpace(src)
+	if trimmed == "" {
+		return "", false
+	}
+	if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+		if sorted, err := texttools.SortJSONKeys(src, "  "); err == nil {
+			return strings.ReplaceAll(sorted, "\r\n", "\n"), true
+		}
+	}
+	if strings.HasPrefix(trimmed, "<") {
+		if formatted, err := texttools.FormatXML(src, "  "); err == nil {
+			return strings.ReplaceAll(formatted, "\r\n", "\n"), true
+		}
+	}
+	return "", false
+}
+
+func (state *model) normalizeComparisonStructured(view *compareView) {
+	if view == nil {
+		return
+	}
+	normalizedCount := 0
+	for side := 0; side < 2; side++ {
+		if doc := view.docs[side]; doc != nil {
+			if state.isReadOnly(doc) {
+				continue
+			}
+			current := doc.Editor.String()
+			if canonical, ok := canonicalizeStructuredPayload(current); ok {
+				if current != canonical {
+					_, _ = applyToolReplacement(doc, "Normalize JSON/XML", current, 0, len(current), canonical)
+				}
+				normalizedCount++
+			}
+		} else if view.isPreview() && side == view.savedPane {
+			if canonical, ok := canonicalizeStructuredPayload(view.values[side]); ok {
+				view.values[side] = canonical
+				normalizedCount++
+			}
+		}
+	}
+	if normalizedCount == 0 {
+		state.notice = state.tr("Neither pane contains valid JSON or XML", "两侧均未检测到有效的 JSON 或 XML 内容")
+		return
+	}
+	view.semanticNormalized = true
+	view.forceRefresh = true
+	view.refresh()
+	msg := state.tr("Normalized JSON/XML keys and indentation", "已完成 JSON/XML 键序与缩进语义归一化")
+	state.notice = msg
+	state.showToast(msg)
 }
 
 func (state *model) compareWithTab(doc *document.Document) {

@@ -69,7 +69,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, width, y float32) {
 		if err := doc.LargeFile().Progress().Err; err != nil {
 			status += "   Index stopped: " + err.Error()
 		}
-		if message != "" && message != "Large File (Read-Only)" {
+		if message != "" && message != "Large File (Read-Only)" && message != "Large File (Overlay Edit)" {
 			status = message + "   |   " + status
 		}
 		message = status

@@ -12,6 +12,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"vivapad/internal/datetime"
 	"vivapad/internal/document"
+	"vivapad/internal/drafttrash"
 	"vivapad/internal/editorconfig"
 	"vivapad/internal/external"
 	"vivapad/internal/foldertree"
@@ -676,6 +677,10 @@ type model struct {
 	largeOpenDuration             map[*document.Document]time.Duration
 	localHistoryStore             *localhistory.Store
 	localHistoryUI                *localHistoryUIState
+	draftTrashStore               *drafttrash.Store
+	draftTrashUI                  *draftTrashUIState
+	scratchTitleCache             map[*document.Document]scratchTitleCacheEntry
+	nextAutoTokenStyle            int
 	snippetsUI                    *snippetsUIState
 	extensions                    *extensionUIState
 	resultRowIDs                  []gfx.ID
@@ -802,6 +807,7 @@ type model struct {
 	recentEntries                 []recent.Entry
 	closedPath                    string
 	closedHistory                 []recent.Entry
+	draftTrashPath                string
 	pendingSystemDocuments        []string
 	pendingClose                  int
 	batchActive                   bool

@@ -154,7 +154,7 @@ func menuCommandIcon(command string) (gfx.Icon, bool) {
 		return closeIcon, true
 	case "Reload from Disk", checkUpdatesCommand:
 		return refreshIcon, true
-	case localHistoryCommand:
+	case localHistoryCommand, closedDraftsCommand:
 		return historyIcon, true
 	case "Rename...":
 		return fileIcon, true
@@ -219,7 +219,7 @@ func menuCommandIcon(command string) (gfx.Icon, bool) {
 		return zoomOutIcon, true
 	case "Split View":
 		return splitIcon, true
-	case compareMenu:
+	case compareMenu, compareClipboardCommand, compareSavedCommand, compareSplitCommand:
 		return diffIcon, true
 	case "Monitoring (tail -f)", markdownPreviewCommand:
 		return eyeIcon, true
@@ -238,8 +238,10 @@ func menuCommandIcon(command string) (gfx.Icon, bool) {
 		return settingsIcon, true
 	case shortcutMapperCommand:
 		return keyboardIcon, true
-	case styleConfiguratorCommand:
+	case styleConfiguratorCommand, highlightTokenAutoCommand:
 		return paletteBrushIcon, true
+	case extractStyledLinesCommand:
+		return searchIcon, true
 	case nppImportCommand:
 		return openIcon, true
 	case "MD5", "SHA-1", "SHA-256", "SHA-512":

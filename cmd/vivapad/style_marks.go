@@ -13,6 +13,7 @@ import (
 type styleMarkState struct {
 	tracking indicatorTracker
 	styles   [tokenStyleCount][]text.Span
+	labels   [tokenStyleCount]string
 }
 
 const tokenStyleCount = 5
@@ -64,7 +65,47 @@ func (state *model) styleToken(style int, all bool) {
 		state.styledMarks[doc] = stored
 	}
 	stored.styles[style] = mergeMarkSpans(append(previous, spans...))
+	if len(previous) == 0 || stored.labels[style] == "" {
+		stored.labels[style] = query
+	} else if stored.labels[style] != query && !strings.HasSuffix(stored.labels[style], "+…") {
+		stored.labels[style] += "+…"
+	}
 	state.notice = strconv.Itoa(len(spans)) + " occurrence(s) styled"
+}
+
+func (state *model) styleTokenAuto() {
+	doc := state.space.Current()
+	if doc == nil || doc.LargeFile() != nil {
+		return
+	}
+	query, _ := doc.SelectedSearchTarget(true)
+	if query == "" {
+		state.notice = "Select a token to style"
+		return
+	}
+	if stored := state.styledMarks[doc]; stored != nil {
+		for i := range tokenStyleCount {
+			if len(state.styleSpans(doc, i)) > 0 && stored.labels[i] == query {
+				state.clearStyles(i)
+				return
+			}
+		}
+	}
+	chosen := 0
+	foundFree := false
+	for i := range tokenStyleCount {
+		if len(state.styleSpans(doc, i)) == 0 {
+			chosen = i
+			foundFree = true
+			break
+		}
+	}
+	if !foundFree {
+		chosen = state.nextAutoTokenStyle % tokenStyleCount
+		state.nextAutoTokenStyle = (chosen + 1) % tokenStyleCount
+		state.clearStyles(chosen)
+	}
+	state.styleToken(chosen, true)
 }
 
 func (state *model) clearStyles(style int) {
@@ -73,6 +114,17 @@ func (state *model) clearStyles(style int) {
 		delete(state.styledMarks, doc)
 	} else if stored := state.styledMarks[doc]; stored != nil && style < len(stored.styles) {
 		stored.styles[style] = nil
+		stored.labels[style] = ""
+		anyLeft := false
+		for i := range tokenStyleCount {
+			if len(stored.styles[i]) > 0 {
+				anyLeft = true
+				break
+			}
+		}
+		if !anyLeft {
+			delete(state.styledMarks, doc)
+		}
 	}
 	state.notice = "Styles cleared"
 }

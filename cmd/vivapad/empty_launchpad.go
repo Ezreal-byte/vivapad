@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
 
 	"github.com/vivaui/viva/gfx"
@@ -121,13 +122,38 @@ func (state *model) paintEmptyEditorWatermark(canvas *gfx.Canvas, bounds gfx.Rec
 	}
 	canvas.DrawIcon(codeIcon, crest.Inset(gfx.All(4)), crestInk)
 	titleX := crest.X + crest.Width + 9
-	state.settingsLabel(canvas, state.tr("VivaPad · Quick Start", "VivaPad · 快速开始"), gfx.Rect{X: titleX, Y: card.Y + padY, Width: panelWidth - padX*2 - 72, Height: headerH}, palette.text, 12, gfx.WeightSemibold)
-
 	verText := shortVersionBadge()
 	verW := max(26, canvas.TextWidthWeight(verText, 9.5, gfx.WeightSemibold)+12)
 	verRect := gfx.Rect{X: card.X + card.Width - padX - verW, Y: card.Y + padY + 5, Width: verW, Height: 18}
+	rightHeaderX := verRect.X
+	draftCount := state.draftTrashCount()
+	openDraftTrash := false
+	if draftCount > 0 {
+		draftText := fmt.Sprintf("Drafts (%d)", draftCount)
+		if state.chineseUI {
+			draftText = fmt.Sprintf("草稿箱 (%d)", draftCount)
+		}
+		draftW := max(52, canvas.TextWidthWeight(draftText, 9.5, gfx.WeightMedium)+14)
+		draftRect := gfx.Rect{X: verRect.X - draftW - 6, Y: card.Y + padY + 4, Width: draftW, Height: 20}
+		if draftRect.X > titleX+90 {
+			draftBg, draftBorder := surface.tile, borderColor
+			if canvas.Hovered() == emptyLaunchDraftTrashID {
+				draftBg, draftBorder = surface.navHover, surface.accentBorder
+			}
+			canvas.RoundedBorder(draftRect, 10, 1, draftBorder, draftBg)
+			canvas.LabelCenter(draftText, draftRect, gfx.TextStyle{Size: 9.5, Weight: gfx.WeightMedium, Color: palette.text})
+			canvas.HitWithOptions(emptyLaunchDraftTrashID, draftRect, draftText, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, SkipFocus: true})
+			openDraftTrash = canvas.Clicked(emptyLaunchDraftTrashID)
+			rightHeaderX = draftRect.X - 6
+		}
+	}
+	state.settingsLabel(canvas, state.tr("VivaPad · Quick Start", "VivaPad · 快速开始"), gfx.Rect{X: titleX, Y: card.Y + padY, Width: max(40, rightHeaderX-titleX-4), Height: headerH}, palette.text, 12, gfx.WeightSemibold)
 	canvas.RoundedBorder(verRect, 9, 1, surface.accentBorder, surface.accentSoft)
 	canvas.LabelCenter(verText, verRect, gfx.TextStyle{Size: 9.5, Weight: gfx.WeightSemibold, Color: surface.accent})
+	if openDraftTrash {
+		state.openDraftTrashDialog()
+		return
+	}
 
 	fontSize := state.interfaceSize(11.5)
 	badgeSize := state.interfaceSize(10)

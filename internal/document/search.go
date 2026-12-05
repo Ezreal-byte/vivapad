@@ -919,3 +919,64 @@ func replacementEditsInTextContext(ctx context.Context, value, query, replacemen
 	}
 	return edits, nil
 }
+
+// PreviewReplacement computes a bounded single-match replacement preview at or
+// after the current selection start without mutating the document.
+func (doc *Document) PreviewReplacement(query, replacement string, options SearchOptions) (before, after string, ok bool, err error) {
+	if doc == nil || doc.large != nil || doc.Lightweight() || query == "" || doc.Editor == nil {
+		return "", "", false, nil
+	}
+	value := doc.Editor.String()
+	if value == "" || len(value) > 512*1024 {
+		return "", "", false, nil
+	}
+	if err := doc.checkDocumentSearch(query, options); err != nil {
+		return "", "", false, err
+	}
+	expression, err := compileSearchWithTimeout(query, options, 40*time.Millisecond)
+	if err != nil || expression == nil {
+		return "", "", false, err
+	}
+	if err := checkSearchEngine(value, expression); err != nil {
+		return "", "", false, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer cancel()
+	anchor := byteAtRune(value, doc.Editor.Selection().Start)
+
+	if !options.Regex {
+		var picked text.Span
+		found := false
+		scanLiteralRegion(value, query, anchor, len(value), options, func(match text.Span) literalMatchDecision {
+			picked = match
+			found = true
+			return literalStop
+		})
+		if !found && anchor > 0 {
+			scanLiteralRegion(value, query, 0, anchor, options, func(match text.Span) literalMatchDecision {
+				picked = match
+				found = true
+				return literalStop
+			})
+		}
+		if !found || ctx.Err() != nil {
+			return "", "", false, nil
+		}
+		return value[picked.Start:picked.End], replacement, true, nil
+	}
+
+	matches, err := searchMatchesContext(ctx, value, expression, options)
+	if err != nil || len(matches) == 0 {
+		return "", "", false, err
+	}
+	picked := matches[0]
+	for _, match := range matches {
+		if match[0] >= anchor {
+			picked = match
+			break
+		}
+	}
+	norm := normalizeReplacementTemplate(replacement)
+	expanded := expression.engine.Expand(value, picked, norm)
+	return value[picked[0]:picked[1]], expanded, true, nil
+}

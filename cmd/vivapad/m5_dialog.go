@@ -9,9 +9,10 @@ import (
 )
 
 var (
-	m5DialogID = tree.ID(page, "m5-dialog")
-	m5CancelID = tree.ID(page, "m5-cancel")
-	m5Fields   = tree.Sub(page, tree.Name("m5-fields"))
+	m5DialogID      = tree.ID(page, "m5-dialog")
+	m5CancelID      = tree.ID(page, "m5-cancel")
+	m5HeaderCloseID = tree.ID(page, "m5-header-close")
+	m5Fields        = tree.Sub(page, tree.Name("m5-fields"))
 )
 
 type m5Dialog struct {
@@ -71,6 +72,13 @@ func (state *model) paintM5Dialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.PushLayer(6)
 	state.paintDialogSurface(canvas, panel)
 	inner := panel.Inset(gfx.All(16))
+	if state.paintDialogHeaderClose(canvas, m5HeaderCloseID, gfx.Rect{X: inner.X + inner.Width - 26, Y: inner.Y - 2, Width: 26, Height: 26}, state.tr("Close", "关闭")) {
+		state.closeM5Dialog()
+		canvas.PopLayer()
+		canvas.PopLayer()
+		canvas.PopFocusScope()
+		return
+	}
 	switch dialog.kind {
 	case styleConfiguratorCommand:
 		state.paintStyleConfigurator(canvas, inner, dialog)

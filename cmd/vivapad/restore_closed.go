@@ -50,6 +50,9 @@ func (state *model) restoreClosed() {
 	state.cancelMacroForCommand()
 	state.menuOpen, state.recentOpen = -1, false
 	if len(state.closedHistory) == 0 {
+		if state.restoreLatestClosedDraft() {
+			return
+		}
 		state.notice = "No recently closed file"
 		return
 	}

@@ -20,6 +20,7 @@ type largePreedit struct {
 	preview    *text.Editor
 	base       string
 	value      string
+	markedSel  app.TextRange
 	lines      []largefile.Line
 	starts     []int
 	start, end int64 // overlay logical bytes, never viewport indexes
@@ -215,6 +216,7 @@ func (state *model) applyLargeComposition(doc *document.Document, pane int, even
 			return
 		}
 		p.value = event.Text
+		p.markedSel = event.MarkedSelection
 		view.preedit = p
 		state.invalidator.Invalidate()
 		return
@@ -265,6 +267,19 @@ func (state *model) applyLargeComposition(doc *document.Document, pane int, even
 	state.replaceLarge(doc, start, end, value)
 }
 
+func (p *largePreedit) sanitizedShown() string {
+	if p == nil || p.value == "" {
+		return ""
+	}
+	shown := p.value[:runeByteOffset(p.value, 120)]
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, shown)
+}
+
 // An empty Viva editor supplies only its opaque capability identity. No file
 // contents are ever put in this owner, or in Document.Editor.
 func (view *largeView) imeBounds() gfx.Rect {
@@ -278,7 +293,16 @@ func (view *largeView) imeBounds() gfx.Rect {
 	for index, line := range view.lines {
 		if off >= line.DisplayOffset && off <= line.DisplayOffset+int64(len(line.Text)) {
 			prefix := line.Text[:int(off-line.DisplayOffset)]
-			x = area.X + float32(largeDisplayColumns(prefix, view.tabWidth))*cell - view.scrollX
+			cols := largeDisplayColumns(prefix, view.tabWidth)
+			if view.preedit != nil {
+				shown := view.preedit.sanitizedShown()
+				shownRunes := utf8.RuneCountInString(shown)
+				clauseRune := min(max(0, min(view.preedit.markedSel.Start, view.preedit.markedSel.End)), shownRunes)
+				if clauseRune > 0 {
+					cols = largeDisplayColumnsFrom(shown[:runeByteOffset(shown, clauseRune)], cols, view.tabWidth)
+				}
+			}
+			x = area.X + float32(cols)*cell - view.scrollX
 			y = area.Y + float32(index)*height - view.fraction
 			break
 		}
@@ -294,7 +318,11 @@ func (view *largeView) imeBounds() gfx.Rect {
 // Same scalar cell widths and tab stops as Viva's codeCells. Bidi controls are
 // invisible in that renderer. This is a grid calculation, not a rune count.
 func largeDisplayColumns(value string, tabWidth int) int {
-	column := 0
+	return largeDisplayColumnsFrom(value, 0, tabWidth)
+}
+
+func largeDisplayColumnsFrom(value string, startCol, tabWidth int) int {
+	column := startCol
 	tabWidth = min(16, max(1, tabWidth))
 	for _, r := range value {
 		switch {
@@ -332,16 +360,17 @@ func (state *model) paintLargePreedit(canvas *gfx.Canvas, view *largeView) {
 		column := largeDisplayColumns(line.Text[:at], view.tabWidth)
 		x := view.textArea.X + float32(column)*view.cellWidth - view.scrollX
 		y := view.textArea.Y + float32(index)*view.rowHeight - view.fraction
-		shown := p.value[:runeByteOffset(p.value, 120)]
-		shown = strings.Map(func(r rune) rune {
-			if unicode.IsControl(r) {
-				return ' '
-			}
-			return r
-		}, shown)
+		shown := p.sanitizedShown()
 		colors := state.palette()
 		canvas.Clip(view.textArea)
 		canvas.Fill(gfx.Rect{X: x, Y: y, Width: max(0, view.textArea.X+view.textArea.Width-x), Height: view.rowHeight}, colors.editorBackground)
+		totalCols := largeDisplayColumnsFrom(shown, column, view.tabWidth) - column
+		width := float32(totalCols) * view.cellWidth
+		preeditBg := colors.accent
+		preeditBg.Alpha = 0.12
+		if width > 0 {
+			canvas.Fill(gfx.Rect{X: x, Y: y, Width: width, Height: view.rowHeight}, preeditBg)
+		}
 		style := gfx.TextStyle{Size: view.fontSize, Color: colors.editorForeground, Mono: true, MonoFace: view.monoFace}
 		// Explicit cell positions also preserve tabs after the inserted preedit.
 		col := column
@@ -353,8 +382,25 @@ func (state *model) paintLargePreedit(canvas *gfx.Canvas, view *largeView) {
 			canvas.Label(string(r), gfx.Rect{X: x + float32(col-column)*view.cellWidth, Y: y, Width: max(view.cellWidth, float32(text.CellWidth(r))*view.cellWidth), Height: view.rowHeight}, style)
 			col += text.CellWidth(r)
 		}
-		width := float32(largeDisplayColumns(shown, view.tabWidth)) * view.cellWidth
-		canvas.Fill(gfx.Rect{X: x, Y: y + view.rowHeight - 2, Width: width, Height: 1}, colors.accent)
+		shownRunes := utf8.RuneCountInString(shown)
+		selA := min(max(0, min(p.markedSel.Start, p.markedSel.End)), shownRunes)
+		selB := min(max(0, max(p.markedSel.Start, p.markedSel.End)), shownRunes)
+		if selA < selB {
+			baseLine := colors.accent
+			baseLine.Alpha = 0.40
+			canvas.Fill(gfx.Rect{X: x, Y: y + view.rowHeight - 2, Width: width, Height: 1}, baseLine)
+			cStart := largeDisplayColumnsFrom(shown[:runeByteOffset(shown, selA)], column, view.tabWidth) - column
+			cEnd := largeDisplayColumnsFrom(shown[:runeByteOffset(shown, selB)], column, view.tabWidth) - column
+			canvas.Fill(gfx.Rect{X: x + float32(cStart)*view.cellWidth, Y: y + view.rowHeight - 2, Width: max(2, float32(cEnd-cStart)*view.cellWidth), Height: 2}, colors.accent)
+		} else {
+			canvas.Fill(gfx.Rect{X: x, Y: y + view.rowHeight - 2, Width: width, Height: 1.5}, colors.accent)
+		}
+		caretRunes := min(max(0, p.markedSel.End), shownRunes)
+		if caretRunes == 0 && p.markedSel.Start == 0 && p.markedSel.End == 0 {
+			caretRunes = shownRunes
+		}
+		caretCols := largeDisplayColumnsFrom(shown[:runeByteOffset(shown, caretRunes)], column, view.tabWidth) - column
+		canvas.Fill(gfx.Rect{X: x + float32(caretCols)*view.cellWidth, Y: y + 1, Width: 1.5, Height: max(2, view.rowHeight-2)}, colors.accent)
 		canvas.Unclip()
 		return
 	}

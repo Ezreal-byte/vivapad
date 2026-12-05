@@ -14,6 +14,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"vivapad/internal/document"
+	"vivapad/internal/drafttrash"
 	"vivapad/internal/foldertree"
 	"vivapad/internal/shortcuts"
 	"vivapad/internal/syntax"
@@ -35,6 +36,8 @@ var paletteCommands = [...]struct{ command, english, chinese string }{
 	{compareSplitCommand, "Compare with Other View (Active Tabs)", "对比两个视图的活动标签页"},
 	{compareSavedCommand, "Compare with Saved File on Disk", "与磁盘上的已保存文件对比"},
 	{compareClipboardCommand, "Compare with Clipboard", "与剪贴板对比"},
+	{highlightTokenAutoCommand, "Search: Highlight Selection (Multi-Color)", "搜索：多色标记选中词元"},
+	{extractStyledLinesCommand, "Search: Copy Marked Token Lines to New Tab", "搜索：提取全部高亮行到新标签页"},
 	{"Format JSON (2 Spaces)", "Format JSON (2 Spaces)", "格式化 JSON（2 个空格）"},
 	{"Format JSON (4 Spaces)", "Format JSON (4 Spaces)", "格式化 JSON（4 个空格）"},
 	{"Format XML", "Format XML", "格式化 XML"},
@@ -47,6 +50,7 @@ var paletteCommands = [...]struct{ command, english, chinese string }{
 	{"Show Line Numbers", "Toggle Line Numbers", "切换行号"},
 	{stickyScrollCommand, "View: Toggle Sticky Scroll", "视图：切换粘性吸顶上下文"},
 	{localHistoryCommand, "File: Local History", "文件：本地历史记录"},
+	{closedDraftsCommand, "File: Closed Scratch Drafts Trash", "文件：最近关闭的未保存草稿箱"},
 	{installCLICommand, "Settings: Install 'vp' CLI Command", "设置：安装 vp 命令行工具"},
 	{"Split View", "Toggle Split View", "切换分屏视图"},
 	{"Theme: Classic Light", "Switch Theme: Classic Light", "切换主题：经典浅色"},
@@ -223,7 +227,22 @@ func (state *model) openCommandPalette(mode string, returnFocus gfx.ID) {
 		}
 		seen := make(map[string]bool)
 		for _, doc := range state.space.Documents {
-			palette.entries = append(palette.entries, paletteEntry{label: doc.Name, detail: doc.Path, doc: doc})
+			detail := doc.Path
+			alt := ""
+			if doc.Path == "" {
+				excerpt := ""
+				if doc.LargeFile() == nil && doc.Editor != nil && doc.Editor.RuneCount() > 0 {
+					excerpt = drafttrash.DeriveExcerpt(doc.Editor.String(), 96)
+				}
+				if excerpt == "" {
+					excerpt = state.localizedUntitledName(doc)
+				}
+				if excerpt != "" && excerpt != doc.Name {
+					alt = excerpt
+					detail = excerpt
+				}
+			}
+			palette.entries = append(palette.entries, paletteEntry{label: doc.Name, alternate: alt, detail: detail, doc: doc})
 			if doc.Path != "" {
 				seen[doc.Path] = true
 			}

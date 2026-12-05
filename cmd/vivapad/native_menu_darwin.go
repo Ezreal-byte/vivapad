@@ -115,6 +115,9 @@ func (state *model) syncNativeMenuBar() {
 			},
 		})
 	}
+	if state.draftTrashCount() > 0 {
+		recentItems = append(recentItems, sep(), prefItem(closedDraftsCommand))
+	}
 	if len(state.recentEntries) > 0 || len(state.closedHistory) > 0 {
 		recentItems = append(recentItems, sep(), app.MenuBarItem{
 			Title: state.tr("Clear Recent Files", "清空最近打开列表"),

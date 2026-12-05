@@ -71,6 +71,7 @@ func (state *model) releaseDocument(doc *document.Document) {
 	delete(state.secondEditors, doc)
 	delete(state.paneOwner, doc)
 	delete(state.languages, doc)
+	delete(state.scratchTitleCache, doc)
 	delete(state.goHighlighters, doc)
 	delete(state.json5Highlighters, doc)
 	delete(state.innoHighlighters, doc)

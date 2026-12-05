@@ -94,7 +94,7 @@ jobs:
           fi
       - run: go mod verify
       - run: go vet ./...
-      - run: node --test tools/github/*.test.cjs
+      - run: node --test tools/github/*.test.cjs tools/pkgmanagers/*.test.cjs
       - name: Validate workflows
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color
 

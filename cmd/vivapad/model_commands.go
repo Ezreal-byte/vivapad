@@ -825,6 +825,12 @@ func (state *model) command(command string) {
 		state.savePreferences()
 	case localHistoryCommand:
 		state.openLocalHistoryDialog()
+	case closedDraftsCommand:
+		state.openDraftTrashDialog()
+	case highlightTokenAutoCommand:
+		state.styleTokenAuto()
+	case extractStyledLinesCommand:
+		state.extractStyledLines(state.space.Current())
 	case installCLICommand:
 		state.installCLICommandAction()
 	case "Word Wrap":

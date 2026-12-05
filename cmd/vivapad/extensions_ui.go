@@ -31,18 +31,19 @@ var chooseImportExtension = func(title string) (string, error) {
 }
 
 var (
-	extensionsPanelID   = tree.ID(page, "extensions-panel")
-	extensionsCloseID   = tree.ID(page, "extensions-close")
-	extReloadID         = tree.ID(page, "extensions-reload")
-	extOpenFolderID     = tree.ID(page, "extensions-open-folder")
-	extResetGrantsID    = tree.ID(page, "extensions-reset-grants")
-	extInstallSamplesID = tree.ID(page, "extensions-install-samples")
-	extImportID         = tree.ID(page, "extensions-import")
-	extRunScope         = tree.Sub(page, tree.Name("extensions-run"))
-	extRemoveScope      = tree.Sub(page, tree.Name("extensions-remove"))
-	extConsentOnceID    = tree.ID(page, "extensions-consent-once")
-	extConsentAlwaysID  = tree.ID(page, "extensions-consent-always")
-	extConsentDenyID    = tree.ID(page, "extensions-consent-deny")
+	extensionsPanelID       = tree.ID(page, "extensions-panel")
+	extensionsHeaderCloseID = tree.ID(page, "extensions-header-close")
+	extensionsCloseID       = tree.ID(page, "extensions-close")
+	extReloadID             = tree.ID(page, "extensions-reload")
+	extOpenFolderID         = tree.ID(page, "extensions-open-folder")
+	extResetGrantsID        = tree.ID(page, "extensions-reset-grants")
+	extInstallSamplesID     = tree.ID(page, "extensions-install-samples")
+	extImportID             = tree.ID(page, "extensions-import")
+	extRunScope             = tree.Sub(page, tree.Name("extensions-run"))
+	extRemoveScope          = tree.Sub(page, tree.Name("extensions-remove"))
+	extConsentOnceID        = tree.ID(page, "extensions-consent-once")
+	extConsentAlwaysID      = tree.ID(page, "extensions-consent-always")
+	extConsentDenyID        = tree.ID(page, "extensions-consent-deny")
 )
 
 type extConsentRequest struct {
@@ -453,7 +454,14 @@ func (state *model) paintExtensionsDialog(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.Elevate(shell, 10, gfx.ShadowLG)
 	canvas.RoundedBorder(shell, 10, 1, palette.border, palette.popup)
 
-	state.interfaceLabel(canvas, state.tr("External Extensions", "外部扩展管理"), gfx.Rect{X: x + 20, Y: y + 14, Width: width - 120, Height: 26}, palette.text, 15)
+	state.interfaceLabel(canvas, state.tr("External Extensions", "外部扩展管理"), gfx.Rect{X: x + 20, Y: y + 14, Width: width - 76, Height: 26}, palette.text, 15)
+	if state.paintDialogHeaderClose(canvas, extensionsHeaderCloseID, gfx.Rect{X: x + width - 44, Y: y + 13, Width: 26, Height: 26}, state.tr("Close", "关闭")) {
+		state.closeExtensionsDialog()
+		canvas.PopFocusScope()
+		canvas.PopLayer()
+		canvas.PopLayer()
+		return
+	}
 
 	rx := x + 20
 	reloadLabel := state.tr("Reload", "刷新")

@@ -148,6 +148,7 @@ var preferenceChinese = map[string]string{
 	"Go to Line...": "跳转到行…", "Go to Matching Brace": "跳转到匹配括号",
 	"Select All In-between {} [] or ()": "选中括号内全部内容", "Mark...": "标记…",
 	"Change History": "修改历史", "Style All Occurrences of Token": "高亮所有相同词元",
+	highlightTokenAutoCommand: "多色标记选中词", extractStyledLinesCommand: "提取全部高亮行",
 	"Style One Token": "高亮当前词元", "Clear Style": "清除高亮样式",
 	"Jump Up": "向上跳转", "Jump Down": "向下跳转", "Copy Styled Text": "复制高亮文本",
 	"Bookmark": "书签", "Find characters in range...": "按字符范围查找…",
@@ -204,7 +205,7 @@ var preferenceChinese = map[string]string{
 	"Change History: Margin": "修改历史：边栏显示", "Change History: Indicator": "修改历史：指示器显示",
 	"Change History: Both": "修改历史：全部显示", "Change History: Off": "修改历史：关闭",
 	shortcutMapperCommand: "快捷键管理…", styleConfiguratorCommand: "配色与样式配置…",
-	localHistoryCommand: "本地历史记录…", installCLICommand: "安装 vp 命令行工具",
+	localHistoryCommand: "本地历史记录…", closedDraftsCommand: "最近关闭的草稿…", installCLICommand: "安装 vp 命令行工具",
 	snippetsCommand: "代码片段库…", "Shortcuts": "键盘快捷键",
 
 	// Tools, Macro, Run, Window, Help menus

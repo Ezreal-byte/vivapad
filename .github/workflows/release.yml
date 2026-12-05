@@ -230,6 +230,7 @@ jobs:
           }
           NODE
           (cd "$current" && sha256sum --check SHA256SUMS)
+          node tools/pkgmanagers/generate.cjs --dir "$current" --version "$version" --repo "$GITHUB_REPOSITORY"
 
   publish:
     if: github.event_name == 'push'
@@ -317,6 +318,7 @@ jobs:
           bash scripts/build-update-feed.sh "$current" "${GITHUB_REF_NAME#v}" \
             "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME" "${sources[@]}"
           (cd "$current" && sha256sum --check SHA256SUMS)
+          node tools/pkgmanagers/generate.cjs --dir "$current" --version "${GITHUB_REF_NAME#v}" --repo "$GITHUB_REPOSITORY"
       - name: Publish immutable release assets
         env:
           GH_TOKEN: ${{ github.token }}

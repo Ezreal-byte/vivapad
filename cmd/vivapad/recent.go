@@ -72,7 +72,7 @@ func (state *model) clearRecent() {
 }
 
 func isRecentMenuItem(id gfx.ID) bool {
-	return id.Scope() == recentScope || id == recentRestoreID || id == recentClearID
+	return id.Scope() == recentScope || id == recentRestoreID || id == recentDraftTrashID || id == recentClearID
 }
 
 func (state *model) recentMenuKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
@@ -110,6 +110,9 @@ func (state *model) recentMenuKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	if len(state.closedHistory) > 0 {
 		items = append(items, recentRestoreID)
 	}
+	if state.draftTrashCount() > 0 {
+		items = append(items, recentDraftTrashID)
+	}
 	if len(items) == 0 {
 		return focus(parent)
 	}
@@ -119,6 +122,9 @@ func (state *model) recentMenuKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		switch event.Target {
 		case recentRestoreID:
 			state.restoreClosed()
+		case recentDraftTrashID:
+			state.openDraftTrashDialog()
+			return gfx.EventResult{Handled: true, Repaint: true}, true
 		case recentClearID:
 			state.clearRecent()
 		default:
@@ -152,7 +158,11 @@ func (state *model) paintRecentMenu(canvas *gfx.Canvas, size gfx.Size, parentRig
 	if rows == 0 {
 		rows = 1
 	}
+	draftCount := state.draftTrashCount()
 	if len(state.closedHistory) != 0 {
+		rows++
+	}
+	if draftCount > 0 {
 		rows++
 	}
 	if len(state.recentEntries) != 0 || len(state.closedHistory) != 0 {
@@ -200,6 +210,18 @@ func (state *model) paintRecentMenu(canvas *gfx.Canvas, size gfx.Size, parentRig
 		restore = canvas.Clicked(recentRestoreID)
 		row++
 	}
+	openDrafts := false
+	if draftCount > 0 {
+		item := gfx.Rect{X: x + 4, Y: y + 4 + float32(row)*27, Width: width - 8, Height: 27}
+		if hot == recentDraftTrashID {
+			canvas.Rounded(item, 5, palette.hover)
+		}
+		draftLabel := state.preferenceText(closedDraftsCommand)
+		smallLabel(canvas, draftLabel, gfx.Rect{X: item.X + 9, Y: item.Y, Width: item.Width - 18, Height: 27}, palette.text, 11)
+		canvas.HitWithOptions(recentDraftTrashID, item, closedDraftsCommand, gfx.HitOptions{Role: gfx.RoleMenuItem, Hint: draftLabel})
+		openDrafts = canvas.Clicked(recentDraftTrashID)
+		row++
+	}
 	clear := false
 	if len(state.recentEntries) != 0 || len(state.closedHistory) != 0 {
 		item := gfx.Rect{X: x + 4, Y: y + 4 + float32(row)*27, Width: width - 8, Height: 27}
@@ -217,6 +239,9 @@ func (state *model) paintRecentMenu(canvas *gfx.Canvas, size gfx.Size, parentRig
 		state.clearRecent()
 	case restore:
 		state.restoreClosed()
+	case openDrafts:
+		state.openDraftTrashDialog()
+		return
 	case selected >= 0:
 		state.openRecent(selected)
 	default:

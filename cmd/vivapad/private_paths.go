@@ -21,7 +21,7 @@ func (state *model) isPrivateDataPath(path string) bool {
 	target, _ := os.Stat(path)
 	for _, internal := range []string{
 		state.sessionPath, state.preferencesPath, state.recoveryPath, state.recentPath,
-		state.closedPath, state.macroPath, state.namedMacroPath, state.runPath,
+		state.closedPath, state.draftTrashPath, state.macroPath, state.namedMacroPath, state.runPath,
 		state.udlPath, state.projectsPath,
 	} {
 		if internal == "" {

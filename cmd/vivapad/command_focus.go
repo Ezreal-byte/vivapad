@@ -15,7 +15,7 @@ func (state *model) editorDialogOpen() bool {
 }
 
 func (state *model) otherDialogOpen() bool {
-	return state.overlayModal() || state.hexView != nil || state.mapper != nil || state.m5 != nil || state.batchConvert != nil || state.nppImport != nil || state.tabPicker.open || (state.extensions != nil && state.extensions.open) || (state.localHistoryUI != nil && state.localHistoryUI.open) || (state.snippetsUI != nil && state.snippetsUI.open) || state.saveSessionOptionsOpen || state.columnDialogOpen ||
+	return state.overlayModal() || state.hexView != nil || state.mapper != nil || state.m5 != nil || state.batchConvert != nil || state.nppImport != nil || state.tabPicker.open || (state.extensions != nil && state.extensions.open) || (state.localHistoryUI != nil && state.localHistoryUI.open) || (state.draftTrashUI != nil && state.draftTrashUI.open) || (state.snippetsUI != nil && state.snippetsUI.open) || state.saveSessionOptionsOpen || state.columnDialogOpen ||
 		state.preferencesOpen || state.runDialogOpen || state.summaryOpen || state.helpMode != noHelp || state.webSearchOpen || state.windowsDialogOpen ||
 		state.macroSaveOpen || state.macroRunOpen || state.hashDialogOpen || state.dateTimeDialogOpen ||
 		state.renameDoc != nil || state.renamePlan != nil || state.pendingTrash != nil ||
@@ -47,6 +47,7 @@ func (state *model) restoreEditorCommandFocus(command string) {
 		"Show Line Numbers", "Word Wrap", "Zoom In", "Zoom Out", "Restore Default Zoom", "Toggle Full Screen Mode", distractionFreeCommand,
 		"Split View", "Move to Other View", "Clone to Other View", "Focus on Another View",
 		"Fold All", "Unfold All", "Fold Current Level", "Unfold Current Level", "Hide Lines",
+		highlightTokenAutoCommand, extractStyledLinesCommand,
 		"Synchronize Vertical Scrolling", "Synchronize Horizontal Scrolling", "Synchronize Zoom Across Views":
 		returnsToEditor = true
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vivaui/viva/text"
 	"vivapad/internal/logfilter"
@@ -43,11 +44,13 @@ func TestLogWorkbenchStatusDeltaAndJSONLDrawer(t *testing.T) {
 	lf := state.ensureLogFilter()
 	lf.query.Insert("ERROR")
 	state.runLogFilter()
-	deadline := driver.Snapshot()
-	_ = deadline
-	for i := 0; i < 15 && lf.running; i++ {
+	waitUntil := time.Now().Add(2 * time.Second)
+	for lf.running && time.Now().Before(waitUntil) {
 		state.consumeLogFilter()
 		_ = driver.Pump()
+		if lf.running {
+			time.Sleep(5 * time.Millisecond)
+		}
 	}
 	state.invalidator.Invalidate()
 	if err := driver.Pump(); err != nil {

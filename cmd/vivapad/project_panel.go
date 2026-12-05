@@ -49,7 +49,7 @@ func (state *model) paintProjectName(canvas *gfx.Canvas, bounds gfx.Rect, dialog
 	if dialog.index >= 0 {
 		label = state.tr("Rename Project", "重命名工程")
 	}
-	smallLabel(canvas, label, gfx.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: 23}, palette.text, 15)
+	smallLabel(canvas, label, gfx.Rect{X: bounds.X, Y: bounds.Y, Width: max(60, bounds.Width-34), Height: 23}, palette.text, 15)
 	nameLabel := state.tr("Project name", "工程名称")
 	state.paintM5Field(canvas, gfx.Rect{X: bounds.X, Y: bounds.Y + 28, Width: bounds.Width, Height: 29}, 0, nameLabel, nameLabel, false)
 	smallLabel(canvas, canvas.FitLine(state.statusMessage(dialog.message), 11, gfx.WeightRegular, bounds.Width), gfx.Rect{X: bounds.X, Y: bounds.Y + 61, Width: bounds.Width, Height: 24}, palette.diff[0], 11)

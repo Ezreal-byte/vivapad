@@ -37,10 +37,10 @@ VivaPad 是一款采用 **Go 1.26** 与 **[Viva](https://github.com/vivaui/viva)
 
 | 模块 | 能力介绍 |
 | :--- | :--- |
-| **超大文件引擎与叠加搜索** | 200 MiB+ 日志与 >1 GiB 稀疏文件毫秒级首帧秒开（状态栏直观展示体积与首帧耗时，如 `512.0 MiB · 1.2 ms`），支持已编辑叠加层流式搜索、流式另存为、日志过滤工作台、Windows `FILE_SHARE_READ\|WRITE\|DELETE` 实时监控与 `\\?\` 长路径。 |
-| **快速开始、导航与 Git 对比** | 新建空标签页内置纯净 **快速开始面板**（中间省略路径保留父目录与快捷入口），状态栏左侧常驻 **Git 分支指示与一键对比 `HEAD`**，提供自适应文件名标签栏与 **标签页溢出快切器**、全局命令面板（`Primary+Shift+P`）、快速切文件（`Primary+P`）、带分类标签与二次点击直录的快捷键管理、行号严丝对齐的 Sticky Scroll 以及文档缩略图。 |
-| **代码片段、本地历史与即时解码** | 支持编辑器内敲击 **`触发词 + Tab` 即时展开代码片段**（自动继承缩进、解析 `$0` 光标落点与动态变量、支持自定义片段编辑），内置带 **内联增删行 Diff 预览** 的本地历史快照，配合无标题草稿自动语法识别、场景动作胶囊与 Base64 / URL / JWT / 时间戳 / `#Hex` 选区即时解码。 |
-| **结构化数据、Markdown 与工作区** | 顶部工具栏按文档类型智能呈现预览/大纲/表格快捷开关；JSON/XML/YAML 结构大纲支持 `JSONPath`/`XPath` 复制与 `$.path` 提取；**CSV/TSV 表格模式与公式栏编辑**（一键导出 JSON/Markdown/SQL）；**Markdown 实时预览**（双向滚动同步与独立 HTML 导出）；**文件夹工作区** 支持实时过滤与就地增删改；分屏对比支持忽略空白/大小写/换行及逐块合并。 |
+| **超大文件引擎与视口直编** | 200 MiB+ 日志与 >1 GiB 稀疏文件毫秒级首帧秒开（状态栏直观展示体积与首帧耗时，如 `512.0 MiB · 1.2 ms`），支持启用覆盖层视口直接键盘输入、中文/多语种输入法预编辑子句下划线与候选框精准跟随、崩溃编辑日志恢复、流式搜索替换与另存为，以及 Windows `FILE_SHARE_READ\|WRITE\|DELETE` 实时监控。 |
+| **快速开始、导航与 Git 对比** | 新建空标签页内置纯净 **快速开始面板**（中间省略路径与已关闭草稿快捷入口），状态栏左侧常驻 **Git 分支指示与一键对比 `HEAD`**，提供自适应文件名标签栏与 **标签页溢出快切器**、全局命令面板（`Primary+Shift+P`）、快速切文件（`Primary+P`）、快捷键分类直录与行号严丝对齐的 Sticky Scroll。 |
+| **零摩擦草稿本、片段与解码** | **未保存草稿智能标题推导**（从首段有效 SQL/JSON/Markdown 内容自动生成标签与 `Primary+P` 检索标题，不侵入底层名称）、**最近关闭草稿回收站**（放弃保存的非空草稿本地自动保留 7 天，支持双栏预览与一键恢复）、**`触发词 + Tab` 代码片段展开**、带内联 Diff 的本地历史及选区即时解码。 |
+| **结构化数据、多色日志与语义对比** | 编辑器顶部内置 **多色高亮词标记栏**（最多 5 组彩色胶囊、点击循环跳转与一键提取全部高亮行至新标签页）；右键一键 **与剪贴板对比**，分屏对比新增 **`JSON/XML` 语义归一化**（自动按键排序与缩进美化后仅高亮真实值差异）；内置结构大纲、CSV/TSV 表格模式、Markdown 实时预览与日志过滤工作台。 |
 | **多光标与列块编辑** | 支持 `Primary+Shift+D` 逐个选中同词、`Primary+Shift+L` 全选同词、`Primary+Shift+J` 跳过、`Alt+点击` 增删副光标、`Alt+拖动` 列块选择、按行分发粘贴及单步原子撤销/重做。 |
 | **`vp` 命令行与单实例路由** | 偏好设置一键安装 **`vp` CLI** 并跨平台自动配置用户 `PATH`（macOS / Linux / Windows），支持跨平台单实例 IPC 路由：`vp file:line[:col]`、`vp --diff a b`、`vp --json`、`vp --new-window` 及标准输入管道 `cmd \| vp -`。 |
 | **检索历史、主题与全量中文化** | 查找替换支持历史记录回溯与正则预设；内置经典浅色、现代深色、Monokai 与跟随系统四套主题及样式配置器、8 套内置 UDL 扩展语言包；完整简体中文界面与反馈提示（含 macOS 原生打印与文件选择对话框中文本地化）。 |
@@ -65,12 +65,20 @@ VivaPad 是一款采用 **Go 1.26** 与 **[Viva](https://github.com/vivaui/viva)
 
 当前预编译安装包暂未购买 Apple 公证或 Windows 代码签名证书，首次打开如遇系统拦截可按以下方式放行：
 
-- **macOS**：将 `VivaPad.app` 拖入「应用程序（`/Applications`）」后，如提示“已损坏，无法打开”或“无法验证开发者”，在终端执行以下快捷命令移除隔离属性即可正常打开：
+- **macOS（推荐 Homebrew Cask 一行安装，自动清理 Gatekeeper 隔离属性并配置 `vp` 命令）**：
+  ```sh
+  brew install --cask https://github.com/caichangqing1120/vivapad/releases/latest/download/vivapad.rb
+  ```
+  若手动下载 `.zip` 拖入「应用程序（`/Applications`）」后遇到系统拦截，在终端执行以下命令即可放行：
   ```sh
   xattr -dr com.apple.quarantine /Applications/VivaPad.app
   open /Applications/VivaPad.app
   ```
-- **Windows**：若 SmartScreen 弹出保护提示，点击 **更多信息** → **仍要运行**（也可直接解压使用便携版 `.zip`）。
+- **Windows（推荐 Scoop 一行安装，免 SmartScreen 弹窗且自动注册 `vivapad` / `vp` 命令）**：
+  ```powershell
+  scoop install https://github.com/caichangqing1120/vivapad/releases/latest/download/vivapad.json
+  ```
+  若直接运行 `-setup.exe` 安装包弹出 SmartScreen 保护提示，点击 **更多信息** → **仍要运行**。
 - **Linux**：使用以下命令安装 `.deb` 包：
   ```sh
   sudo apt install ./vivapad_*.deb

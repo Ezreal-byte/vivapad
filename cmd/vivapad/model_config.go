@@ -581,6 +581,15 @@ func newConfig(state *model) app.Config {
 			state.localHistoryUI.offset = min(max(0, state.localHistoryUI.offset+step), max(0, len(state.localHistoryUI.entries)-max(1, state.localHistoryUI.visible)))
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
+		if state.draftTrashUI != nil && state.draftTrashUI.open &&
+			(event.Target == draftTrashListID || event.Target.Scope() == draftTrashRowScope) {
+			step := 1
+			if event.StepY(44) < 0 {
+				step = -1
+			}
+			state.draftTrashUI.offset = min(max(0, state.draftTrashUI.offset+step), max(0, len(state.draftTrashUI.entries)-max(1, state.draftTrashUI.visible)))
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
 		if state.documentMapVisible && event.Target == documentMapID {
 			result := state.codeEditor().Scroll(event)
 			state.syncScrollFrom(state.activePane)
@@ -823,7 +832,7 @@ func newConfig(state *model) app.Config {
 			}
 			return gfx.EventResult{Handled: true}
 		}
-		if state.summaryOpen || state.helpMode != noHelp {
+		if state.summaryOpen || state.helpMode != noHelp || (state.localHistoryUI != nil && state.localHistoryUI.open) || (state.draftTrashUI != nil && state.draftTrashUI.open) {
 			return gfx.EventResult{Handled: true}
 		}
 		if state.webSearchOpen {
@@ -879,6 +888,9 @@ func newConfig(state *model) app.Config {
 		}
 		if state.filesDialogOpen {
 			if state.filesDialogField(event.Target) {
+				if res, ok := state.handleSearchFieldOptionChord(event); ok {
+					return res
+				}
 				plainText := event.Key == gfx.KeyUnknown && event.Text != "" && event.Modifiers&^gfx.ModifierShift == 0
 				// GTK offers the input-method toggle here before filtering it through the IME.
 				inputMethodToggle := event.Modifiers == gfx.ModifierControl &&
@@ -891,6 +903,9 @@ func newConfig(state *model) app.Config {
 		}
 		if state.pendingClose >= 0 || state.pendingReload >= 0 || state.replaceConfirmOpen || state.largeReplaceConfirmOpen {
 			return gfx.EventResult{Handled: true}
+		}
+		if res, ok := state.handleSearchFieldOptionChord(event); ok {
+			return res
 		}
 		return state.dispatchShortcut(event)
 	}
@@ -1081,6 +1096,17 @@ func newConfig(state *model) app.Config {
 		if state.localHistoryUI != nil && state.localHistoryUI.open {
 			if event.Key == gfx.KeyEscape && !event.Release {
 				state.closeLocalHistoryDialog()
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: state.commandEditorFocusID()}
+			}
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		if state.draftTrashUI != nil && state.draftTrashUI.open {
+			if event.Key == gfx.KeyEscape && !event.Release {
+				state.closeDraftTrashDialog()
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: state.commandEditorFocusID()}
+			}
+			if event.Key == gfx.KeyEnter && !event.Release && state.draftTrashUI.selected >= 0 {
+				state.restoreSelectedDraft()
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: state.commandEditorFocusID()}
 			}
 			return gfx.EventResult{Handled: true, Repaint: true}
@@ -1495,8 +1521,11 @@ func newConfig(state *model) app.Config {
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: resultsPaneID}
 			}
 		}
+		if res, ok := state.handleSearchFieldOptionChord(event); ok {
+			return res
+		}
 		if state.searchOpen && event.Target == queryID && event.Key == gfx.KeyEnter {
-			state.find(false)
+			state.find(event.Modifiers&gfx.ModifierShift != 0)
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 		if event.Target == goToFieldID && event.Key == gfx.KeyEnter {
@@ -1623,6 +1652,11 @@ func newConfig(state *model) app.Config {
 		}
 		if state.localHistoryUI != nil && state.localHistoryUI.open {
 			state.notice = state.tr("Close Local History before exiting", "请先关闭本地历史记录窗口后再退出")
+			state.invalidator.Invalidate()
+			return
+		}
+		if state.draftTrashUI != nil && state.draftTrashUI.open {
+			state.notice = state.tr("Close Closed Drafts before exiting", "请先关闭草稿回收站窗口后再退出")
 			state.invalidator.Invalidate()
 			return
 		}

@@ -129,7 +129,7 @@ func (state *model) paintUDLManager(canvas *gfx.Canvas, bounds gfx.Rect, dialog 
 		state.paintUDLActions(canvas, bounds, dialog)
 		return
 	}
-	state.interfaceLabel(canvas, state.tr("User Defined Language", "用户自定义语言"), gfx.Rect{X: left, Y: top, Width: width, Height: 24}, palette.text, 15)
+	state.interfaceLabel(canvas, state.tr("User Defined Language", "用户自定义语言"), gfx.Rect{X: left, Y: top, Width: max(60, width-34), Height: 24}, palette.text, 15)
 	row := gfx.Rect{X: left, Y: top + 31, Width: 30, Height: 26}
 	if palette.m5Button(canvas, udlPrevID, row, "<", len(state.udls) == 0 || dialog.index == 0) {
 		index := dialog.index - 1
@@ -217,7 +217,7 @@ func (state *model) paintUDLActions(canvas *gfx.Canvas, bounds gfx.Rect, dialog 
 	}
 	switch dialog.udl.action {
 	case udlAddPreset:
-		state.interfaceLabel(canvas, state.tr("Add Preset", "从预设添加"), row(0, 24), palette.text, 15)
+		state.interfaceLabel(canvas, state.tr("Add Preset", "从预设添加"), gfx.Rect{X: bounds.X, Y: bounds.Y, Width: max(60, bounds.Width-34), Height: 24}, palette.text, 15)
 		for index, preset := range udlPresets {
 			item := row(44+float32(index/2)*38, 30)
 			item.Width = (item.Width - 10) / 2
@@ -228,7 +228,7 @@ func (state *model) paintUDLActions(canvas *gfx.Canvas, bounds gfx.Rect, dialog 
 			}
 		}
 	case udlImport:
-		state.interfaceLabel(canvas, state.tr("Import JSON", "导入 JSON"), row(0, 24), palette.text, 15)
+		state.interfaceLabel(canvas, state.tr("Import JSON", "导入 JSON"), gfx.Rect{X: bounds.X, Y: bounds.Y, Width: max(60, bounds.Width-34), Height: 24}, palette.text, 15)
 		state.interfaceLabel(canvas, state.tr("Same-name languages", "同名语言"), row(40, 22), palette.muted, 12)
 		for index, label := range []string{state.tr("Skip", "跳过"), state.tr("Overwrite", "覆盖"), state.tr("Rename", "重命名")} {
 			item := row(66, 29)
@@ -246,7 +246,7 @@ func (state *model) paintUDLActions(canvas *gfx.Canvas, bounds gfx.Rect, dialog 
 			return
 		}
 	case udlExport:
-		state.interfaceLabel(canvas, state.tr("Export JSON", "导出 JSON"), row(0, 24), palette.text, 15)
+		state.interfaceLabel(canvas, state.tr("Export JSON", "导出 JSON"), gfx.Rect{X: bounds.X, Y: bounds.Y, Width: max(60, bounds.Width-34), Height: 24}, palette.text, 15)
 		for index, option := range []struct {
 			id       gfx.ID
 			label    string

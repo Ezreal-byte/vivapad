@@ -45,6 +45,9 @@ func (state *model) finishClose(discard bool) {
 		}
 		state.closingTabSettings[closed] = state.sessionSettingsForTab(closed)
 	}
+	if discard {
+		state.recordClosedDraft(closed)
+	}
 	state.recordClosed(closed)
 	state.releaseDocument(closed)
 	state.rebindClosedDocument(closed)

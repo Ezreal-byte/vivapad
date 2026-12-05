@@ -20,6 +20,7 @@ var (
 	batchPreviewID       = tree.ID(page, "batch-preview")
 	batchApplyID         = tree.ID(page, "batch-apply")
 	batchCloseID         = tree.ID(page, "batch-close")
+	batchHeaderCloseID   = tree.ID(page, "batch-header-close")
 	batchScopeChoices    = tree.Sub(page, tree.Name("batch-scope"))
 	batchEncodingChoices = tree.Sub(page, tree.Name("batch-encoding"))
 	batchEOLChoices      = tree.Sub(page, tree.Name("batch-eol"))
@@ -49,8 +50,14 @@ func (state *model) paintBatchConvert(canvas *gfx.Canvas, size gfx.Size) {
 	}()
 	inner := panel.Inset(gfx.All(14))
 	left, top, right := inner.X, inner.Y, inner.X+inner.Width
-	state.interfaceLabel(canvas, state.tr("Batch Convert", "批量转换"), gfx.Rect{X: left, Y: top, Width: inner.Width, Height: 23}, palette.text, 16)
 	busy := dialog.job != nil
+	state.interfaceLabel(canvas, state.tr("Batch Convert", "批量转换"), gfx.Rect{X: left, Y: top, Width: inner.Width - 34, Height: 23}, palette.text, 16)
+	if !(busy && dialog.job.applying) {
+		if state.paintDialogHeaderClose(canvas, batchHeaderCloseID, gfx.Rect{X: right - 26, Y: top - 2, Width: 26, Height: 26}, state.tr("Close", "关闭")) {
+			state.closeBatchConvertDialog()
+			return
+		}
+	}
 	selectedScope := 0
 	if dialog.inputs.directory {
 		selectedScope = 1

@@ -19,7 +19,7 @@ var (
 
 var editorContextCommands = [...]string{
 	"Undo", "Redo", "Cut", "Copy", "Paste", "Delete", "Select All",
-	"Select and Find Next", "Replace...", "Duplicate Line", formatDocumentCommand,
+	"Select and Find Next", highlightTokenAutoCommand, "Replace...", "Duplicate Line", formatDocumentCommand, compareClipboardCommand,
 }
 
 type editorContextMenu struct {
@@ -117,6 +117,12 @@ func (state *model) editorContextEnabled(command string, readonly, selected, rec
 		return doc.LargeFile() != nil || doc.Editor.RuneCount() != 0
 	case "Select and Find Next":
 		return query != ""
+	case highlightTokenAutoCommand:
+		if doc.LargeFile() != nil || rectangular || multiple {
+			return false
+		}
+		target, _ := doc.SelectedSearchTarget(true)
+		return target != ""
 	case "Replace...":
 		if doc.LargeFile() != nil {
 			writable, _ := state.largeReplaceWritable(doc)
@@ -127,6 +133,8 @@ func (state *model) editorContextEnabled(command string, readonly, selected, rec
 		return !readonly && !rectangular && !multiple && doc.Editor.RuneCount() != 0
 	case formatDocumentCommand:
 		return !readonly && !rectangular && !multiple && state.canFormatDocument(doc)
+	case compareClipboardCommand:
+		return canCompareDocument(doc)
 	}
 	return false
 }
@@ -157,7 +165,10 @@ func (state *model) paintEditorContextMenu(canvas *gfx.Canvas, size gfx.Size) {
 		extraItems = 1
 		menuWidth = 270
 	}
-	const rowHeight = float32(26)
+	rowHeight := float32(25)
+	if size.Height < 460 {
+		rowHeight = 22
+	}
 	menu := components.BeginContextMenu(canvas, state.uiTheme(), gfx.Rect{
 		X: context.point.X, Y: context.point.Y,
 		Width: menuWidth, Height: float32(len(editorContextCommands)+extraItems)*rowHeight + float32(2+extraItems)*9 + 8,

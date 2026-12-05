@@ -105,7 +105,7 @@ func (state *model) paintStyleConfigurator(canvas *gfx.Canvas, bounds gfx.Rect, 
 	}
 	styleZh := [...]string{"背景", "前景", "关键字", "字符串", "注释", "数字", "函数"}
 	left, top, width := bounds.X, bounds.Y, bounds.Width
-	smallLabel(canvas, state.tr("Style Configurator", "配色与样式配置")+"  /  "+label, gfx.Rect{X: left, Y: top, Width: width, Height: 24}, palette.text, 15)
+	smallLabel(canvas, state.tr("Style Configurator", "配色与样式配置")+"  /  "+label, gfx.Rect{X: left, Y: top, Width: max(60, width-34), Height: 24}, palette.text, 15)
 	smallLabel(canvas, fmt.Sprintf(state.tr("Editor font size: %d", "编辑器字号：%d"), dialog.size), gfx.Rect{X: left, Y: top + 31, Width: 122, Height: 25}, palette.text, 12)
 	if palette.m5Button(canvas, styleSizeDownID, gfx.Rect{X: left + 124, Y: top + 31, Width: 26, Height: 25}, "-", dialog.size <= 9) {
 		dialog.size--

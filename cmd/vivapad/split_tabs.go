@@ -9,23 +9,33 @@ import (
 	"vivapad/internal/document"
 )
 
+func isDefaultUntitledName(name string) bool {
+	if !strings.HasPrefix(name, "new ") {
+		return false
+	}
+	suffix := strings.TrimPrefix(name, "new ")
+	if suffix == "" {
+		return false
+	}
+	for i := 0; i < len(suffix); i++ {
+		if suffix[i] < '0' || suffix[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 func (state *model) localizedUntitledName(doc *document.Document) string {
 	if doc == nil {
 		return ""
 	}
-	if state.chineseUI && doc.Path == "" && strings.HasPrefix(doc.Name, "new ") {
-		suffix := strings.TrimPrefix(doc.Name, "new ")
-		if suffix != "" {
-			allDigits := true
-			for i := 0; i < len(suffix); i++ {
-				if suffix[i] < '0' || suffix[i] > '9' {
-					allDigits = false
-					break
-				}
-			}
-			if allDigits {
-				return "未命名 " + suffix
-			}
+	if doc.Path == "" && isDefaultUntitledName(doc.Name) {
+		num := strings.TrimPrefix(doc.Name, "new ")
+		if derived := state.cachedDerivedScratchTitle(doc); derived != "" {
+			return "#" + num + " · " + derived
+		}
+		if state.chineseUI {
+			return "未命名 " + num
 		}
 	}
 	return doc.Name
