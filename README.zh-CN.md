@@ -38,13 +38,13 @@ VivaPad 是一款采用 **Go 1.26** 与 **[Viva](https://github.com/vivaui/viva)
 | 模块 | 能力介绍 |
 | :--- | :--- |
 | **超大文件引擎与叠加搜索** | 200 MiB+ 日志与 >1 GiB 稀疏文件毫秒级首帧打开，支持已编辑叠加层流式搜索、流式另存为、日志过滤工作台、Windows `FILE_SHARE_READ\|WRITE\|DELETE` 实时监控与 `\\?\` 长路径。 |
-| **智能草稿纸与选区即时解码** | 无标题草稿自动识别 JSON/XML/YAML/SQL/Markdown/Shell，提供非侵入式场景动作胶囊（压缩 JSON 一键格式化、CSV 对齐/去重、GBK 疑难编码重开、Markdown 预览等），并在选中 Base64 / URL / JWT / 时间戳 / `#Hex` 颜色时弹出即时解码卡片。 |
+| **快速开始、导航与 Git 对比** | 新建空标签页内置 **快速开始面板**（快捷入口与最近文件），状态栏集成 **Git 分支指示与一键对比 `HEAD`**，提供可搜索的 **标签页溢出快切器**、全局命令面板（`Primary+Shift+P`）、快速切文件（`Primary+P`）、Sticky Scroll 与带搜索/书签/变更色带的文档缩略图。 |
+| **智能草稿纸与选区即时解码** | 无标题草稿自动识别 JSON/XML/YAML/SQL/Markdown/Shell，提供非侵入式场景动作胶囊（压缩 JSON/XML 格式化、CSV 对齐/去重、GBK 重开、Markdown 预览等），并在选中 Base64 / URL / JWT / 时间戳 / `#Hex` 颜色时弹出即时解码卡片。 |
+| **结构化数据、Markdown 与工作区** | JSON/XML/YAML 结构大纲支持 `JSONPath`/`XPath` 复制与 `$.path` 实时过滤提取；**CSV/TSV 表格模式与公式栏编辑**；**Markdown 实时预览**（双向滚动同步与独立 HTML 导出）；**文件夹工作区** 支持实时文件名过滤与右键文件/文件夹新建、重命名、删除；左右分屏对比支持忽略空白/大小写/换行及逐块合并。 |
 | **多光标与列块编辑** | 支持 `Primary+Shift+D` 逐个选中同词、`Primary+Shift+L` 全选同词、`Primary+Shift+J` 跳过、`Alt+点击` 增删副光标、`Alt+拖动` 列块选择、按行分发粘贴及单步原子撤销/重做。 |
-| **结构化数据工作台与对比** | 内置 JSON/XML 结构大纲树与 `JSONPath`/`XPath` 一键复制、Markdown 原生分屏预览、Rainbow CSV 列着色与列对齐/行去重、`.editorconfig` 每文件自动适配，以及 **增强版左右对比**（忽略空白/大小写/换行、逐块 `←/→` 合并并支持单步撤销、剪贴板对比、标签页右键对比）。 |
-| **多编码、扩展生态与三端集成** | 完整编码转换与带 Dry-run 预览的批量转换；外置进程扩展管理器内置零依赖 SQL/Cron/cURL 示例工具并支持导入/移除与运行日志；支持自定义等宽字体、**macOS 系统顶部原生菜单栏** 及 **Windows 资源管理器右键「Edit with VivaPad」**。 |
-| **多主题、配色定制与 UDL** | 内置经典浅色、现代深色、Monokai 与跟随系统主题；支持 **配色与样式配置器**；内置 8 套开箱即用 **用户自定义语言（UDL）**（`Nginx`、`Dockerfile`、`Log`、`GraphQL`、`Prisma`、`Protobuf`、`Makefile`、`Env`）与 v1 JSON 导入/导出。 |
-| **现代导航与工作流** | 全局双语 **命令面板（`Primary+Shift+P`）**、**快速切文件/标签（`Primary+P`）**、可搜索的 **快捷键管理**、项目面板、文件夹工作区、函数列表、文档缩略图、宏录制、分屏与外部文件变动提醒。 |
-| **多基线签名增量升级** | 基于 `viva/update` 实现 Ed25519 验签与 bsdiff 多基线增量补丁自动更新，自动回退全量包，升级重启前安全保护未保存标签页。 |
+| **`vp` 命令行与单实例路由** | 偏好设置一键安装 **`vp` CLI** 并跨平台自动配置用户 `PATH`（macOS / Linux / Windows），支持跨平台单实例 IPC 路由：`vp file:line[:col]`、`vp --diff a b`、`vp --json`、`vp --new-window` 及标准输入管道 `cmd \| vp -`。 |
+| **检索历史、主题与全量中文化** | 查找替换支持历史记录回溯与正则预设；内置经典浅色、现代深色、Monokai 与跟随系统四套主题及样式配置器、8 套内置 UDL 扩展语言包；完整简体中文界面与反馈提示（含 macOS 原生打印与文件选择对话框中文本地化）。 |
+| **多编码、扩展与签名增量升级** | 完整编码转换与带预览批量转换；外置进程扩展管理器与运行日志；自定义等宽字体、macOS 顶部原生菜单栏及 Windows 资源管理器右键集成；基于 `viva/update` 实现 Ed25519 验签与 bsdiff 增量自动升级。 |
 
 ## 常用快捷键
 
@@ -95,7 +95,15 @@ go tool viva package --no-sign
 go run ./tools/macfiletypes -app build/VivaPad.app # 签名前执行
 ```
 
-GitHub Actions 流水线原生构建三端安装包：**macOS**（`.app` / `.zip`）、**Windows**（NSIS `.exe` 安装程序与便携 `.zip`）与 **Linux**（`.deb` / `.tar.gz`）。
+```sh
+# 在「设置 → 通用 → 安装 vp」一键安装并自动配置用户 PATH
+vp main.go:42:10         # 在运行中的实例跳转到指定文件的第 42 行第 10 列
+vp --diff old.json new.json
+git status | vp -        # 从终端管道读取内容并在新标签打开
+vp --json payload.json   # 结构化预览/打开 JSON 文件
+```
+
+GitHub Actions 流水线通过 `ci.yml` 执行分片竞态测试、三端原生测试与无头 UI 预览自动截图验收（`VIVAPAD_UI_PREVIEW_DIR`），并由 `package-check.yml` 与 `release.yml` 原生构建三端安装包：**macOS**（`.app` / `.zip`）、**Windows**（NSIS `.exe` 安装程序与便携 `.zip`）与 **Linux**（`.deb` / `.tar.gz`）。
 
 每次发布都要在 `release-notes/<版本>.md` 写明实际更新内容（例如 `0.1.0-beta.5.md` 或 `v0.1.1.md`），中文在前、英文在后，按功能、优化、修复等适用类别分组；发布工作流会检查文件并用作 GitHub Release 说明。
 

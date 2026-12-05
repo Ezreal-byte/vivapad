@@ -38,13 +38,13 @@ VivaPad is a lightweight, local-first desktop text & code editor crafted in **Go
 | Category | Capabilities |
 | :--- | :--- |
 | **Blazing Large-File Engine** | Paged, bounded-memory viewer for 200 MiB+ logs and sparse files (>1 GiB) with sub-millisecond first-frame open, streaming regex/text search (including live unsaved overlay search & streaming Save As), Windows `FILE_SHARE_READ\|WRITE\|DELETE` live-tail compatibility, and Windows `\\?\` long paths. |
-| **Smart Scratchpad & Selection Decode** | Automatic syntax recognition for untitled buffers, subtle non-intrusive Contextual Action Pill (minified JSON format/YAML, CSV Align/Dedupe, GBK probe, Markdown preview, log filter), and inline selection decoding for Base64, URL, JWT, Unix timestamps, and `#Hex` colors. |
+| **Launchpad, Navigation & Git** | Quick **Empty-Tab Launchpad** with recent files & shortcut cards, Status Bar **Git branch** badge with one-click **Compare with Git HEAD**, searchable **Tab Overflow Quick Picker**, global **Command Palette** (`Primary+Shift+P`), **Quick Switcher** (`Primary+P`), searchable **Shortcut Mapper**, Sticky Scroll, and Document Map with search/bookmark/change marker bars. |
+| **Smart Scratchpad & Selection Decode** | Automatic syntax recognition for untitled buffers, subtle non-intrusive Contextual Action Pill (minified JSON/XML format, YAML convert, CSV Align/Dedupe, GBK probe, Markdown preview, log filter), and inline selection decoding for Base64, URL, JWT, Unix timestamps, and `#Hex` colors. |
+| **Structured Data, Markdown & Workbenches** | JSON/XML/YAML Outline with `JSONPath`/`XPath` copy & live path query (`$.path`), **CSV/TSV Table Mode** with Formula Bar inline editing, **Markdown Live Preview** with bidirectional scroll sync & standalone HTML export, **Folder as Workspace** live filename filter & file/folder CRUD, Log Workbench (`Δt` & JSONL drawer), and side-by-side **Compare** (`Space`/`Case`/`EOL` ignore + single-hunk apply). |
 | **Multi-Cursor & Column Editing** | `Primary+Shift+D` select next occurrence, `Primary+Shift+L` select all, `Primary+Shift+J` skip, `Alt+Click` add/remove carets, `Alt+Drag` rectangular column selection, per-line multi-cursor paste, and single-step atomic Undo/Redo. |
-| **Developer Workbenches & Compare** | JSON / XML Tree Outline with `JSONPath`/`XPath` copy, native Markdown split preview, Rainbow CSV highlighting with Align/Dedupe tools, `.editorconfig` auto-adaptation, and upgraded side-by-side **Compare** (`Space`/`Case`/`EOL` ignore toggles, Left↔Right single-hunk apply with Undo, Compare with Clipboard, Tab right-click Compare). |
-| **Encoding, Extensions & Fonts** | Full UTF-8 / UTF-16 / GB18030 / Windows-1252 & LF/CRLF/CR conversion with **Batch Convert** preview; sandboxed **External Extensions** with built-in SQL/Cron/cURL samples, import/remove & run logs; customizable monospace fonts and native **macOS menu bar** / **Windows Explorer "Edit with VivaPad"** integration. |
-| **Themes, Style & UDL Packs** | Classic Light, Modern Dark, Monokai, and Follow System themes; **Style Configurator** for per-token colors; **User Defined Languages (UDL)** with 8 built-in packs (`Nginx`, `Dockerfile`, `Log`, `GraphQL`, `Prisma`, `Protobuf`, `Makefile`, `Env`) and versioned JSON import/export. |
-| **Modern Navigation & Productivity** | Global **Command Palette** (`Primary+Shift+P`), **Quick File/Tab Switcher** (`Primary+P`), searchable **Shortcut Mapper**, Project Panels, Folder as Workspace, Function List, Document Map, Macros, Split View, and external file change notifications. |
-| **Signed Delta Auto-Updates** | Built-in Ed25519-verified incremental bsdiff auto-updates (`viva/update`) with multi-base release patches, automatic full-package fallback, and dirty-tab quit protection. |
+| **Companion `vp` CLI & Single-Instance IPC** | One-click **`vp` CLI** installation with automatic cross-platform user `PATH` setup (`macOS`/`Linux`/`Windows`) and cross-platform single-instance IPC routing supporting `vp file:line[:col]`, `vp --diff a b`, `vp --json`, `vp --new-window`, and piped stdin (`cmd \| vp -`). |
+| **Search History, Presets & Localization** | Search/replace history navigation with saved regex presets (`RE2`/`PCRE` indicator), Precision Atelier themes (`Classic Light`, `Modern Dark`, `Monokai`, `Follow System`), **Style Configurator**, 8 built-in **UDL** packs, and complete English / Simplified Chinese localization (including macOS `.app` native Print & file dialogs). |
+| **Encoding, Extensions & Delta Updates** | Full UTF-8 / UTF-16 / GB18030 / Windows-1252 & LF/CRLF/CR conversion with **Batch Convert** preview, sandboxed **External Extensions**, customizable fonts, Explorer/Finder integration, and Ed25519-signed incremental bsdiff auto-updates (`viva/update`). |
 
 ## Keyboard Shortcuts
 
@@ -95,7 +95,15 @@ go tool viva package --no-sign
 go run ./tools/macfiletypes -app build/VivaPad.app # before signing the bundle
 ```
 
-Cross-platform CI builds native artifacts for **macOS** (`.app` / `.zip`), **Windows** (`.exe` NSIS installer & portable `.zip`), and **Linux** (`.deb` / `.tar.gz`).
+```sh
+# Install vp from Settings → Preferences → General → Install vp (auto-configures PATH)
+vp main.go:42:10         # Open file at line 42, column 10 in running instance
+vp --diff old.json new.json
+git status | vp -        # Open piped stdin in a new tab
+vp --json payload.json   # Pretty-open structured JSON
+```
+
+Cross-platform CI (`ci.yml`) runs fast sharded race tests, native platform checks, and headless UI preview verification (`VIVAPAD_UI_PREVIEW_DIR`), while `package-check.yml` and `release.yml` build signed-feed desktop packages for **macOS** (`.app` / `.zip`), **Windows** (`.exe` NSIS installer & portable `.zip`), and **Linux** (`.deb` / `.tar.gz`).
 
 Each published build must include its actual changes in `release-notes/<version>.md` (for example `0.1.0-beta.5.md` or `v0.1.1.md`), with Chinese first and English second and changes grouped under Features, Improvements, Fixes, or other applicable categories. The release workflows validate this file and use it as the GitHub release description.
 
