@@ -66,13 +66,13 @@ func (state *model) paintStatusAction(canvas *gfx.Canvas, id gfx.ID, bounds gfx.
 		}
 		switch id {
 		case statusGoToID:
-			hint = "Go to Line"
+			hint = state.preferenceText("Go to Line")
 		case statusEOLID:
-			hint = "Change line endings"
+			hint = state.preferenceText("Change line endings")
 		case statusEncodingID:
-			hint = "Change encoding"
+			hint = state.preferenceText("Change encoding")
 		case statusLanguageID:
-			hint = "Change language"
+			hint = state.preferenceText("Change language")
 		case statusGitBranchID:
 			hint = state.tr("Compare with Git HEAD", "与 Git HEAD 对比")
 		case statusLargeEditID:
@@ -171,11 +171,11 @@ func (state *model) paintStatusPopup(canvas *gfx.Canvas, size gfx.Size) {
 	palette := state.palette()
 	canvas.SetEscapeTarget(statusDismissID)
 	canvas.PushLayer(3)
-	canvas.HitWithOptions(statusDismissID, gfx.Rect{Width: size.Width, Height: size.Height - statusHeight}, "Dismiss status menu", gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+	canvas.HitWithOptions(statusDismissID, gfx.Rect{Width: size.Width, Height: size.Height - statusHeight}, state.preferenceText("Dismiss status menu"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 	canvas.PushLayer(4)
 	panel := gfx.Rect{X: x, Y: y, Width: width, Height: height}
 	state.paintElevatedSurface(canvas, panel, 8)
-	canvas.HitWithOptions(statusMenuID, panel, title, gfx.HitOptions{Role: gfx.RoleMenu, SkipFocus: true})
+	canvas.HitWithOptions(statusMenuID, panel, state.preferenceText(title), gfx.HitOptions{Role: gfx.RoleMenu, SkipFocus: true})
 	if controls != 0 {
 		for _, control := range []struct {
 			id    gfx.ID
@@ -183,7 +183,7 @@ func (state *model) paintStatusPopup(canvas *gfx.Canvas, size gfx.Size) {
 			icon  gfx.Icon
 			y     float32
 			step  int
-		}{{statusPreviousID, "Previous choices", upIcon, y + 4, -1}, {statusNextID, "More choices", downIcon, y + height - rowHeight - 4, 1}} {
+		}{{statusPreviousID, state.preferenceText("Previous choices"), upIcon, y + 4, -1}, {statusNextID, state.preferenceText("More choices"), downIcon, y + height - rowHeight - 4, 1}} {
 			bounds := gfx.Rect{X: x + 4, Y: control.y, Width: width - 8, Height: rowHeight}
 			if canvas.Hovered() == control.id {
 				canvas.Rounded(bounds, 5, palette.hover)
@@ -206,8 +206,12 @@ func (state *model) paintStatusPopup(canvas *gfx.Canvas, size gfx.Size) {
 		if checked {
 			canvas.DrawIcon(checkIcon, gfx.Rect{X: x + 9, Y: bounds.Y + 4, Width: 14, Height: 14}, palette.accent)
 		}
-		smallLabel(canvas, canvas.FitLine(command, 11, gfx.WeightRegular, width-36), gfx.Rect{X: x + 27, Y: bounds.Y, Width: width - 33, Height: rowHeight}, palette.text, 11)
-		canvas.HitWithOptions(id, bounds, command, gfx.HitOptions{Role: gfx.RoleMenuItem, Checked: checked})
+		display := state.preferenceText(command)
+		if popup.kind == statusLanguageID {
+			display = state.displayLanguageLabel(command)
+		}
+		smallLabel(canvas, canvas.FitLine(display, 11, gfx.WeightRegular, width-36), gfx.Rect{X: x + 27, Y: bounds.Y, Width: width - 33, Height: rowHeight}, palette.text, 11)
+		canvas.HitWithOptions(id, bounds, command, gfx.HitOptions{Role: gfx.RoleMenuItem, Checked: checked, Hint: display})
 		if canvas.Clicked(id) {
 			selected = command
 		}

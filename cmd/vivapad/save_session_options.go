@@ -15,8 +15,8 @@ func (state *model) openSaveSessionOptions() {
 	if state.saveSessionPicker != nil {
 		defer state.requestNativeChooserFocus()
 		selection, err := state.saveSessionPicker(
-			app.SaveFileOptions{Title: "Save Session", SuggestedName: "session.xml", DefaultExtension: "xml"},
-			app.SaveFileCheckbox{Label: "Save Folder as Workspace", Checked: state.folderVisible},
+			app.SaveFileOptions{Title: state.tr("Save Session", "保存会话"), SuggestedName: "session.xml", DefaultExtension: "xml"},
+			app.SaveFileCheckbox{Label: state.tr("Save Folder as Workspace", "同时保存文件夹工作区"), Checked: state.folderVisible},
 		)
 		if err == nil {
 			state.saveNPPSessionSelection(selection)

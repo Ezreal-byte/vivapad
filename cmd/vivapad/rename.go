@@ -28,7 +28,7 @@ func (state *model) requestRename() {
 	}
 	extension := strings.TrimPrefix(filepath.Ext(doc.Name), ".")
 	defer state.requestNativeChooserFocus()
-	path, err := app.SaveFile(app.SaveFileOptions{Title: "Rename", SuggestedName: doc.Name, DefaultExtension: extension})
+	path, err := app.SaveFile(app.SaveFileOptions{Title: state.tr("Rename", "重命名"), SuggestedName: doc.Name, DefaultExtension: extension})
 	if err != nil {
 		if !errors.Is(err, app.ErrCanceled) {
 			state.notice = err.Error()

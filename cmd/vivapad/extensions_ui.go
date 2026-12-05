@@ -19,8 +19,8 @@ import (
 
 const extensionsCommand = "Extensions..."
 
-var chooseImportExtension = func() (string, error) {
-	paths, err := app.OpenFiles(app.OpenFileOptions{Title: "Select manifest.json or extension folder", AllowMultiple: false})
+var chooseImportExtension = func(title string) (string, error) {
+	paths, err := app.OpenFiles(app.OpenFileOptions{Title: title, AllowMultiple: false})
 	if err != nil {
 		return "", err
 	}
@@ -500,7 +500,7 @@ func (state *model) paintExtensionsDialog(canvas *gfx.Canvas, size gfx.Size) {
 	importW := state.settingsButtonWidth(canvas, importLabel)
 	if rx+importW <= x+width-20 {
 		if state.settingsButton(canvas, extImportID, gfx.Rect{X: rx, Y: y + 48, Width: importW, Height: 26}, importLabel, false) {
-			chosen, err := chooseImportExtension()
+			chosen, err := chooseImportExtension(state.tr("Select manifest.json or extension folder", "选择 manifest.json 或扩展目录"))
 			if err != nil {
 				if !errors.Is(err, app.ErrCanceled) {
 					es.notice = err.Error()

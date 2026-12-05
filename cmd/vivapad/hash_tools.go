@@ -106,7 +106,7 @@ func (state *model) refreshTextHash(input string) {
 }
 
 func (state *model) chooseHashFiles() {
-	paths, err := app.OpenFiles(app.OpenFileOptions{Title: "Choose files to hash", AllowMultiple: true})
+	paths, err := app.OpenFiles(app.OpenFileOptions{Title: state.tr("Choose files to hash", "选择要计算哈希的文件"), AllowMultiple: true})
 	if errors.Is(err, app.ErrCanceled) {
 		return
 	}

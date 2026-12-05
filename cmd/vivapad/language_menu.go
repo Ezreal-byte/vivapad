@@ -52,7 +52,7 @@ func (state *model) paintLanguageMenu(canvas *gfx.Canvas, size gfx.Size, origin 
 	canvas.PushOverlayClip(gfx.Rect{Width: size.Width, Height: size.Height})
 	panel := gfx.Rect{X: x, Y: y, Width: width, Height: height}
 	state.paintElevatedSurface(canvas, panel, 8)
-	canvas.HitWithOptions(languagePanelID, panel, "Languages", gfx.HitOptions{Role: gfx.RoleMenu})
+	canvas.HitWithOptions(languagePanelID, panel, state.preferenceText("Languages"), gfx.HitOptions{Role: gfx.RoleMenu})
 	manager := gfx.Rect{X: x + 4, Y: y + 4, Width: width - 8, Height: rowHeight}
 	if canvas.Hovered() == udlManagerID {
 		canvas.Rounded(manager, 5, palette.hover)
@@ -71,8 +71,8 @@ func (state *model) paintLanguageMenu(canvas *gfx.Canvas, size gfx.Size, origin 
 			y     float32
 			step  int
 		}{
-			{languagePrevID, upIcon, "Previous languages", y + 4 + rowHeight, -1},
-			{languageNextID, downIcon, "Next languages", y + height - 26, 1},
+			{languagePrevID, upIcon, state.preferenceText("Previous languages"), y + 4 + rowHeight, -1},
+			{languageNextID, downIcon, state.preferenceText("Next languages"), y + height - 26, 1},
 		} {
 			bounds := gfx.Rect{X: x + 4, Y: control.y, Width: width - 8, Height: 22}
 			if canvas.Hovered() == control.id {
@@ -98,7 +98,7 @@ func (state *model) paintLanguageMenu(canvas *gfx.Canvas, size gfx.Size, origin 
 		if checked {
 			canvas.DrawIcon(checkIcon, gfx.Rect{X: item.X + 5, Y: item.Y + 4, Width: 14, Height: 14}, palette.accent)
 		}
-		display := state.preferenceText(spec.Label)
+		display := state.displayLanguageLabel(spec.Label)
 		label := canvas.FitLine(display, 11, gfx.WeightRegular, item.Width-36)
 		smallLabel(canvas, label, gfx.Rect{X: item.X + 26, Y: item.Y, Width: item.Width - 32, Height: item.Height}, palette.text, 11)
 		canvas.HitWithOptions(id, item, spec.Label, gfx.HitOptions{Role: gfx.RoleMenuItem, Checked: checked, Hint: display})

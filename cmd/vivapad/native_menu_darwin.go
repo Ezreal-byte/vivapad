@@ -153,7 +153,7 @@ func (state *model) syncNativeMenuBar() {
 	langItems := make([]app.MenuBarItem, 0, len(langs)+2)
 	langItems = append(langItems, prefItem(udlManagerCommand), sep())
 	for _, lang := range langs {
-		langItems = append(langItems, action(lang.Label, state.preferenceText(lang.Label), state.menuSelected(lang.Label)))
+		langItems = append(langItems, action(lang.Label, state.displayLanguageLabel(lang.Label), state.menuSelected(lang.Label)))
 	}
 
 	// Macros submenu

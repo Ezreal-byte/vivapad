@@ -151,7 +151,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, width, y float32) {
 		statusCell{statusGoToID, fmt.Sprintf(state.tr("Ln: %d  Col: %d", "行：%d 列：%d"), line, column), lnColWidth},
 		statusCell{statusEncodingID, encoding, encWidth},
 		statusCell{statusEOLID, doc.NewlineLabel(), eolWidth},
-		statusCell{statusLanguageID, state.languageLabel(doc), langWidth},
+		statusCell{statusLanguageID, state.displayLanguageLabel(state.languageLabel(doc)), langWidth},
 		statusCell{modeID, state.statusMessage(mode), modeWidth},
 	)
 	total := float32(0)

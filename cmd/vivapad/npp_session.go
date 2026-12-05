@@ -169,7 +169,7 @@ func (state *model) saveNPPSession(includeWorkspace bool) {
 	}
 	state.saveSessionOptionsOpen = false
 	defer state.requestNativeChooserFocus()
-	path, err := app.SaveFile(app.SaveFileOptions{Title: "Save Session", SuggestedName: "session.xml", DefaultExtension: "xml"})
+	path, err := app.SaveFile(app.SaveFileOptions{Title: state.tr("Save Session", "保存会话"), SuggestedName: "session.xml", DefaultExtension: "xml"})
 	if err != nil {
 		if !errors.Is(err, app.ErrCanceled) {
 			state.notice = err.Error()
@@ -271,7 +271,7 @@ func (paths nppSessionPaths) resolve(path string) (string, error) {
 
 func (state *model) loadNPPSession() {
 	defer state.requestNativeChooserFocus()
-	paths, err := app.OpenFiles(app.OpenFileOptions{Title: "Load Session"})
+	paths, err := app.OpenFiles(app.OpenFileOptions{Title: state.tr("Load Session", "加载会话")})
 	if err != nil {
 		if !errors.Is(err, app.ErrCanceled) {
 			state.notice = err.Error()

@@ -124,10 +124,10 @@ func (state *model) paintViewTabMenu(canvas *gfx.Canvas, size gfx.Size, parentRi
 		next := gfx.Rect{X: x + 4, Y: y + height - 26, Width: width - 8, Height: 22}
 		canvas.DrawIcon(upIcon, gfx.Rect{X: previous.X + previous.Width/2 - 8, Y: previous.Y + 3, Width: 16, Height: 16}, palette.muted)
 		canvas.DrawIcon(downIcon, gfx.Rect{X: next.X + next.Width/2 - 8, Y: next.Y + 3, Width: 16, Height: 16}, palette.muted)
-		if hitButton(canvas, viewTabPreviousID, previous, "Previous tab commands") {
+		if hitButton(canvas, viewTabPreviousID, previous, state.preferenceText("Previous tab commands")) {
 			state.viewTabOffset = max(0, state.viewTabOffset-1)
 		}
-		if hitButton(canvas, viewTabNextID, next, "Next tab commands") {
+		if hitButton(canvas, viewTabNextID, next, state.preferenceText("Next tab commands")) {
 			state.viewTabOffset = min(len(viewTabCommands)-visible, state.viewTabOffset+1)
 		}
 	}

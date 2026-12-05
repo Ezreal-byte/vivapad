@@ -152,7 +152,7 @@ func (state *model) paintPaneTabs(canvas *gfx.Canvas, pane int, bounds gfx.Rect)
 		backID, nextID = rightTabsBackID, rightTabsNextID
 		pinScope = rightPinScope
 	}
-	canvas.HitWithOptions(paneID, bounds, "Activate editor view", gfx.HitOptions{Role: gfx.RoleGroup})
+	canvas.HitWithOptions(paneID, bounds, state.preferenceText("Activate editor view"), gfx.HitOptions{Role: gfx.RoleGroup})
 	if canvas.Clicked(paneID) {
 		state.activatePane(pane)
 	}
@@ -245,7 +245,7 @@ func (state *model) paintPaneTabs(canvas *gfx.Canvas, pane int, bounds gfx.Rect)
 			}
 			canvas.DrawIcon(closeIcon, centeredIconBounds(closeRect, 13), palette.muted)
 		}
-		if hitButton(canvas, closeID, closeRect, "Close "+doc.Name) {
+		if hitButton(canvas, closeID, closeRect, state.preferenceText("Close "+doc.Name)) {
 			closing = global
 		}
 	}
@@ -272,10 +272,10 @@ func (state *model) paintPaneTabs(canvas *gfx.Canvas, pane int, bounds gfx.Rect)
 		canvas.Border(right, 1, palette.border, palette.toolbar)
 		canvas.DrawIcon(leftIcon, controlIconBounds(left), palette.text)
 		canvas.DrawIcon(rightIcon, controlIconBounds(right), palette.text)
-		if hitButton(canvas, backID, left, "Previous view tabs") {
+		if hitButton(canvas, backID, left, state.preferenceText("Previous view tabs")) {
 			state.paneTabOffset[pane] = max(0, state.paneTabOffset[pane]-1)
 		}
-		if hitButton(canvas, nextID, right, "Next view tabs") {
+		if hitButton(canvas, nextID, right, state.preferenceText("Next view tabs")) {
 			state.paneTabOffset[pane] = min(len(docs)-visible, state.paneTabOffset[pane]+1)
 		}
 	}

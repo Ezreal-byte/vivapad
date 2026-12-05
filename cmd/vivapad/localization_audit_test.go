@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/text"
@@ -76,23 +77,24 @@ func modalSnapshotStrings(snapshot app.Snapshot) []string {
 	return out
 }
 
-func TestAllDialogsAndPanelsLocalizedInChinese(t *testing.T) {
-	assertLocalized := func(t *testing.T, rendered []string, wantChinese []string, forbidEnglish []string) {
-		t.Helper()
-		joined := strings.Join(rendered, "\n")
-		for _, want := range wantChinese {
-			if !strings.Contains(joined, want) {
-				t.Errorf("missing expected Chinese text %q in rendered snapshot:\n%s", want, joined)
-			}
+func assertLocalized(t *testing.T, rendered, wantChinese, forbidEnglish []string) {
+	t.Helper()
+	joined := strings.Join(rendered, "\n")
+	for _, want := range wantChinese {
+		if !strings.Contains(joined, want) {
+			t.Errorf("missing expected Chinese text %q in rendered snapshot:\n%s", want, joined)
 		}
-		for _, bad := range forbidEnglish {
-			for _, item := range rendered {
-				if item == bad || strings.Contains(item, bad) {
-					t.Errorf("leaked untranslated English %q (inside %q)", bad, item)
-				}
+	}
+	for _, bad := range forbidEnglish {
+		for _, item := range rendered {
+			if item == bad || strings.Contains(item, bad) {
+				t.Errorf("leaked untranslated English %q (inside %q)", bad, item)
 			}
 		}
 	}
+}
+
+func TestAllDialogsAndPanelsLocalizedInChinese(t *testing.T) {
 
 	cases := []struct {
 		name   string
@@ -326,5 +328,124 @@ func TestAllDialogsAndPanelsLocalizedInChinese(t *testing.T) {
 			}
 			assertLocalized(t, allStrings(driver.Snapshot()), tc.want, tc.forbid)
 		})
+	}
+}
+
+func containsHan(s string) bool {
+	for _, r := range s {
+		if unicode.Is(unicode.Han, r) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestChineseLocalizationAuditCompleteness(t *testing.T) {
+	zh := &model{chineseUI: true}
+	en := &model{chineseUI: false}
+
+	// 1. All menu bar titles (except "?") and extra command-palette / menu entries must translate to Chinese.
+	for _, title := range menuLabels {
+		if title == "?" {
+			continue
+		}
+		if got := zh.preferenceText(title); !containsHan(got) {
+			t.Errorf("menu label %q -> %q has no Chinese translation", title, got)
+		}
+	}
+	for _, cmd := range []string{
+		udlManagerCommand,
+		tabOverflowPickerCommand,
+		exportMarkdownHTMLCommand,
+		"Fold Level 1", "Fold Level 8",
+		"Unfold Level 1", "Unfold Level 8",
+		"Line endings", "Encodings", "Languages",
+		"Go to Line", "Change line endings", "Change encoding", "Change language",
+		"Normal text file", "INS", "READ ONLY", "Lightweight Edit", "Lightweight · Read-Only",
+		"Previous tabs", "Next tabs", "Previous view tabs", "Next view tabs",
+		"Save changes dialog", "Activate editor view", "Close menu", "Apply Diff Hunk",
+	} {
+		got := zh.preferenceText(cmd)
+		if !containsHan(got) {
+			t.Errorf("command/label %q -> %q missing Chinese translation", cmd, got)
+		}
+		if gotEn := en.preferenceText(cmd); gotEn != cmd {
+			t.Errorf("English mode mutated %q -> %q", cmd, gotEn)
+		}
+	}
+
+	// 2. Live status bar in Simplified Chinese mode must not leak "Normal text file" or "INS".
+	state, driver := startDriver(t)
+	state.chineseUI = true
+	if err := driver.Resize(1280, 800); err != nil {
+		t.Fatal(err)
+	}
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	snap := driver.Snapshot()
+	var texts []string
+	for _, txt := range snap.Texts {
+		texts = append(texts, txt.Value)
+	}
+	assertLocalized(t, texts, []string{"纯文本", "插入", "行：1 列：1"}, []string{"Normal text file", "INS", "Ln: 1  Col: 1"})
+	driver.Close()
+
+	// 2b. Programming language names that collide with action words ("Go", "PowerShell") must stay unmangled.
+	if got := zh.displayLanguageLabel("Go"); got != "Go" {
+		t.Errorf("displayLanguageLabel(Go) = %q, want Go", got)
+	}
+	if got := zh.displayLanguageLabel("PowerShell"); got != "PowerShell" {
+		t.Errorf("displayLanguageLabel(PowerShell) = %q, want PowerShell", got)
+	}
+	if got := zh.displayLanguageLabel("Normal text file"); got != "纯文本" {
+		t.Errorf("displayLanguageLabel(Normal text file) = %q, want 纯文本", got)
+	}
+
+	// 3. Exact & dynamic notice templates must translate in Chinese mode while staying raw English in English mode.
+	noticeCases := []struct {
+		raw       string
+		wantSub   string
+		forbidSub string
+	}{
+		{"Recording macro (4 steps)", "正在录制宏（4 步）", "Recording macro"},
+		{"Large File (Read-Only)   Lines indexed: 100   Ln: 1   Col: 1   Index stopped: EOF", "索引已停止：", "Index stopped:"},
+		{"Opened /tmp/demo.txt", "已打开 /tmp/demo.txt", "Opened "},
+		{"Cannot open /tmp/missing.txt", "无法打开 /tmp/missing.txt", "Cannot open"},
+		{"Renamed to notes.md", "已重命名为 notes.md", "Renamed to"},
+		{"Renamed tab to notes.md", "已重命名标签为 notes.md", "Renamed tab to"},
+		{"Moved to Recycle Bin old.txt", "已移到回收站 old.txt", "Moved to Recycle Bin"},
+		{"Restored closed.txt", "已恢复 closed.txt", "Restored "},
+		{"Launched python3", "已启动 python3", "Launched "},
+		{"Saved Run command Build", "已保存运行命令 Build", "Saved Run command"},
+		{"Completed helloWorld", "已补全 helloWorld", "Completed "},
+		{"Folder unavailable: permission denied", "文件夹不可用：permission denied", "Folder unavailable:"},
+		{"Rename failed: permission denied", "重命名失败：permission denied", "Rename failed:"},
+		{"Move to Recycle Bin failed: denied", "移到回收站失败：denied", "Move to Recycle Bin failed:"},
+		{"Replaced 12 matches in 3 files", "已在 3 个文件中替换 12 处", "matches in"},
+		{"Preview: 5 matches in 2 files", "预览：将在 2 个文件中替换 5 处", "Preview:"},
+		{"7 matches in 2 files (1 skipped)", "在 2 个文件中找到 7 条匹配（跳过 1 个）", "skipped)"},
+		{"Replaced 9 occurrence(s)", "已替换 9 处", "occurrence(s)"},
+		{"3 occurrence(s) styled", "已高亮 3 处", "styled"},
+		{"4 duplicate line(s) removed", "已删除 4 个重复行", "duplicate line(s)"},
+		{"Enter a line from 1 to 500", "请输入 1 到 500 之间的行号", "Enter a line"},
+		{"Batch close canceled after 2 tab(s)", "已取消批量关闭（此前已关闭 2 个标签页）", "Batch close"},
+		{"Monitoring stopped: file missing or renamed", "已停止监视：文件已被移除或重命名", "Monitoring stopped"},
+		{"Fold state skipped: corrupt json", "跳过折叠状态恢复：corrupt json", "Fold state skipped:"},
+		{"Fold state skipped for changed file: main.go", "文件内容已变更，跳过折叠状态恢复：main.go", "Fold state skipped"},
+		{"SHA-256 copied", "已复制 SHA-256 哈希值", "copied"},
+		{"Save the document before opening it in the default viewer", "请先保存文档，再在默认查看器中打开", "Save the document"},
+		{"No recently closed file", "没有可恢复的最近关闭文件", "No recently closed file"},
+		{"Function completion limited to 2000 suggestions", "函数补全已限制为前 2000 项", "suggestions"},
+	}
+	for _, tc := range noticeCases {
+		gotZh := zh.statusMessage(tc.raw)
+		if !containsHan(gotZh) || !strings.Contains(gotZh, tc.wantSub) || strings.Contains(gotZh, tc.forbidSub) {
+			t.Errorf("zh.statusMessage(%q) = %q, want substring %q without %q", tc.raw, gotZh, tc.wantSub, tc.forbidSub)
+		}
+		if gotEn := en.statusMessage(tc.raw); gotEn != tc.raw {
+			t.Errorf("en.statusMessage(%q) = %q, want untouched English", tc.raw, gotEn)
+		}
 	}
 }

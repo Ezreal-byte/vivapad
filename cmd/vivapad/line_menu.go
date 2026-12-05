@@ -76,10 +76,10 @@ func (state *model) paintLineMenu(canvas *gfx.Canvas, size gfx.Size, parentRight
 		}
 		canvas.DrawIcon(upIcon, gfx.Rect{X: previous.X + previous.Width/2 - 8, Y: previous.Y + 3, Width: 16, Height: 16}, palette.muted)
 		canvas.DrawIcon(downIcon, gfx.Rect{X: next.X + next.Width/2 - 8, Y: next.Y + 3, Width: 16, Height: 16}, palette.muted)
-		if hitButton(canvas, linePrevID, previous, "Previous line operations") {
+		if hitButton(canvas, linePrevID, previous, state.preferenceText("Previous line operations")) {
 			state.lineMenuOffset = max(0, state.lineMenuOffset-1)
 		}
-		if hitButton(canvas, lineNextID, next, "Next line operations") {
+		if hitButton(canvas, lineNextID, next, state.preferenceText("Next line operations")) {
 			state.lineMenuOffset = min(len(lineCommands)-visible, state.lineMenuOffset+1)
 		}
 	}

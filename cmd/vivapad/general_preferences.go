@@ -598,6 +598,9 @@ func (state *model) preferenceText(label string) string {
 		if translated := preferenceChinese[label]; translated != "" {
 			return translated
 		}
+		if translated, ok := state.translateExtraPreference(label); ok {
+			return translated
+		}
 	}
 	return label
 }
@@ -641,6 +644,9 @@ func (state *model) statusMessage(message string) string {
 		}
 		if detail, ok := strings.CutPrefix(message, "File replaced on disk, but a tab failed to reload: "); ok {
 			return "已写入磁盘，但标签页重新加载失败：" + state.statusMessage(detail)
+		}
+		if translated, ok := state.translateExtraStatusMessage(message); ok {
+			return translated
 		}
 		if path, ok := strings.CutPrefix(message, "Saved "); ok {
 			return "已保存 " + path
@@ -757,6 +763,7 @@ func (state *model) statusMessage(message string) string {
 			message = strings.Replace(message, "Large File (Read-Only)", "大文件（只读）", 1)
 			message = strings.Replace(message, "Large File (Overlay Edit)", "大文件（编辑模式）", 1)
 			message = strings.Replace(message, "Lines indexed:", "已索引行数：", 1)
+			message = strings.Replace(message, "Index stopped:", "索引已停止：", 1)
 			message = strings.Replace(message, "Ln:", "行：", 1)
 			message = strings.Replace(message, "Col:", "列：", 1)
 			message = strings.Replace(message, "Long line clipped", "长行显示已截断", 1)

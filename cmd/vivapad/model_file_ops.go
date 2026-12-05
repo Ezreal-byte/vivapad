@@ -32,7 +32,7 @@ func (state *model) openRemembered(path string, encodings map[string]string) err
 func (state *model) openFiles() {
 	state.cancelFileCommandComposition(state.space.Current())
 	defer state.requestNativeChooserFocus()
-	paths, err := app.OpenFiles(app.OpenFileOptions{Title: "Open", AllowMultiple: true})
+	paths, err := app.OpenFiles(app.OpenFileOptions{Title: state.tr("Open", "打开文件"), AllowMultiple: true})
 	if err != nil {
 		if !errors.Is(err, app.ErrCanceled) {
 			state.notice = err.Error()
@@ -74,7 +74,7 @@ func (state *model) openFilesWithEncoding(encoding document.Encoding) {
 	state.cancelFileCommandComposition(state.space.Current())
 	defer state.requestNativeChooserFocus()
 	spec, _ := encoding.LegacySpec()
-	title := "Open as " + spec.Label
+	title := state.tr("Open as ", "指定编码打开：") + spec.Label
 	paths, err := app.OpenFiles(app.OpenFileOptions{Title: title, AllowMultiple: true})
 	if err != nil {
 		if !errors.Is(err, app.ErrCanceled) {
@@ -102,7 +102,7 @@ func (state *model) save(index int, saveAs bool) bool {
 	choosingPath := saveAs || path == ""
 	if choosingPath {
 		defer state.requestNativeChooserFocus()
-		chosen, err := app.SaveFile(app.SaveFileOptions{Title: "Save As", SuggestedName: doc.Name, DefaultExtension: "txt"})
+		chosen, err := app.SaveFile(app.SaveFileOptions{Title: state.tr("Save As", "另存为"), SuggestedName: doc.Name, DefaultExtension: "txt"})
 		if err != nil {
 			if !errors.Is(err, app.ErrCanceled) {
 				state.notice = err.Error()
@@ -161,7 +161,7 @@ func (state *model) saveCopy(index int) bool {
 	}
 	state.cancelFileCommandComposition(doc)
 	defer state.requestNativeChooserFocus()
-	path, err := app.SaveFile(app.SaveFileOptions{Title: "Save a Copy As", SuggestedName: doc.Name, DefaultExtension: "txt"})
+	path, err := app.SaveFile(app.SaveFileOptions{Title: state.tr("Save a Copy As", "保存副本为"), SuggestedName: doc.Name, DefaultExtension: "txt"})
 	if err != nil {
 		if !errors.Is(err, app.ErrCanceled) {
 			state.notice = err.Error()

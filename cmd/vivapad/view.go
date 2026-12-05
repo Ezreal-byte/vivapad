@@ -833,7 +833,7 @@ func (state *model) paintTabs(canvas *gfx.Canvas, width float32) {
 			}
 			canvas.DrawIcon(closeIcon, centeredIconBounds(closeRect, 13), closeColor)
 		}
-		if hitButton(canvas, closeID, closeRect, "Close "+doc.Name) {
+		if hitButton(canvas, closeID, closeRect, state.preferenceText("Close "+doc.Name)) {
 			closed = index
 		}
 	}
@@ -883,10 +883,10 @@ func (state *model) paintTabs(canvas *gfx.Canvas, width float32) {
 		canvas.RoundedBorder(right, 5, 1, palette.border, palette.toolbar)
 		canvas.DrawIcon(leftIcon, controlIconBounds(left), palette.text)
 		canvas.DrawIcon(rightIcon, controlIconBounds(right), palette.text)
-		if hitButton(canvas, tabLeftID, left, "Previous tabs") {
+		if hitButton(canvas, tabLeftID, left, state.preferenceText("Previous tabs")) {
 			state.tabOffset = max(0, state.tabOffset-1)
 		}
-		if hitButton(canvas, tabRightID, right, "Next tabs") {
+		if hitButton(canvas, tabRightID, right, state.preferenceText("Next tabs")) {
 			state.tabOffset = min(len(state.space.Documents)-visible, state.tabOffset+1)
 		}
 	}
@@ -1950,7 +1950,7 @@ func (state *model) paintOpenMenu(canvas *gfx.Canvas, size gfx.Size) {
 	}
 	canvas.SetEscapeTarget(menuDismissID)
 	canvas.PushLayer(1)
-	canvas.HitWithOptions(menuDismissID, gfx.Rect{Y: menuHeight, Width: size.Width, Height: size.Height - menuHeight}, "Close menu", gfx.HitOptions{Role: gfx.RoleButton})
+	canvas.HitWithOptions(menuDismissID, gfx.Rect{Y: menuHeight, Width: size.Width, Height: size.Height - menuHeight}, state.preferenceText("Close menu"), gfx.HitOptions{Role: gfx.RoleButton})
 	if canvas.Clicked(menuDismissID) {
 		state.pasteSpecialOpen = false
 		state.menuOpen, state.recentOpen, state.lineMenuOpen, state.caseMenuOpen, state.sessionMenuOpen, state.bookmarkMenuOpen, state.changeHistoryMenuOpen, state.closeMultipleMenuOpen, state.containingMenuOpen, state.autoMenuOpen, state.selectedSearchMenuOpen, state.blankMenuOpen, state.copyPathsMenuOpen, state.readOnlyMenuOpen, state.onSelectionMenuOpen, state.multiAllMenuOpen, state.multiNextMenuOpen = -1, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false
@@ -2425,7 +2425,7 @@ func (state *model) paintCloseDialog(canvas *gfx.Canvas, size gfx.Size) {
 	}
 	canvas.PushLayer(3)
 	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(0, 0, 0, 0.25))
-	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, "Save changes dialog", gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, state.preferenceText("Save changes dialog"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 	canvas.PushLayer(4)
 	width := float32(388)
 	x, y := (size.Width-width)/2, (size.Height-158)/2
