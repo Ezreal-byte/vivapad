@@ -2329,7 +2329,7 @@ func (state *model) paintOpenMenu(canvas *gfx.Canvas, size gfx.Size) {
 		state.paintInsertDateMenu(canvas, size, x+width)
 	}
 	if state.hashMenuOpen && state.menuOpen == 7 {
-		state.paintHashMenu(canvas, size, x, x+width)
+		state.paintHashMenu(canvas, size, x, x+width, rows.Y+float32(state.hashMenuIndex)*rowHeight)
 	}
 	if state.productivityMenu != "" && state.menuOpen == 7 {
 		index := slices.Index(commands, state.productivityMenu)

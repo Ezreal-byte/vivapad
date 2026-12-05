@@ -131,7 +131,7 @@ func (state *model) copyHashResult() {
 	state.hashError = ""
 }
 
-func (state *model) paintHashMenu(canvas *gfx.Canvas, size gfx.Size, parentLeft, parentRight float32) {
+func (state *model) paintHashMenu(canvas *gfx.Canvas, size gfx.Size, parentLeft, parentRight, rowY float32) {
 	palette := state.palette()
 	width := min(float32(252), size.Width-8)
 	height := float32(len(hashCommands))*27 + 8
@@ -139,7 +139,7 @@ func (state *model) paintHashMenu(canvas *gfx.Canvas, size gfx.Size, parentLeft,
 	if x+width > size.Width-2 {
 		x = max(2, parentLeft-width)
 	}
-	y := min(menuHeight+4+float32(state.hashMenuIndex)*27, max(menuHeight, size.Height-statusHeight-height-4))
+	y := min(rowY-4, max(menuHeight, size.Height-statusHeight-height-4))
 	canvas.PushLayer(3)
 	state.paintElevatedSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: height}, 8)
 	selected := -1
