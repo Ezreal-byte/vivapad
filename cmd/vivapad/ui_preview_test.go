@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -258,6 +259,122 @@ func TestGenerateUIPreviewSuite(t *testing.T) {
 			t.Fatal(err)
 		}
 		clickID(t, session.Driver(), csvCellScope.At(2))
+		return state, session
+	})
+
+	// 7: Markdown Live Preview + Bidirectional Sync + HTML Export (Dark)
+	captureScene("markdown-sync-preview-dark", "Markdown Preview Sync & HTML Export", "Modern Dark", "07-markdown-sync-preview-dark.png", func(t *testing.T) (*model, *headless.Session) {
+		dir := t.TempDir()
+		mdPath := filepath.Join(dir, "RELEASE_PLAN.md")
+		mdContent := strings.Join([]string{
+			"# VivaPad v0.7.0",
+			"",
+			"Lightweight cross-platform editor engineered in Go.",
+			"",
+			"## Highlights",
+			"- Single-instance CLI IPC across macOS, Linux & Windows",
+			"- Modular Tab Overflow Picker & Workspace Filter/CRUD",
+			"- Document Map highlight & bookmark tracks",
+			"",
+			"> Clean modular architecture with zero bloat.",
+			"",
+			"```go",
+			"func renderPreview() { syncScroll(true) }",
+			"```",
+			"",
+			"| Platform | Architecture | Package |",
+			"| -------- | ------------ | ------- |",
+			"| macOS | arm64 / amd64 | .app / .zip |",
+			"| Windows | amd64 | .exe / .zip |",
+			"| Linux | amd64 | .deb / .tar.gz |",
+		}, "\n")
+		if err := os.WriteFile(mdPath, []byte(mdContent), 0600); err != nil {
+			t.Fatal(err)
+		}
+		state := newStartupModel([]string{mdPath}, filepath.Join(dir, "session.json"))
+		state.chineseUI = true
+		state.themeChoice = preferences.ModernDark
+		state.command(markdownPreviewCommand)
+		session, err := headless.Open(newConfig(state), nil, headless.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := session.Resize(1280, 800); err != nil {
+			session.Close()
+			t.Fatal(err)
+		}
+		state.invalidator.Invalidate()
+		if err := session.Driver().Pump(); err != nil {
+			session.Close()
+			t.Fatal(err)
+		}
+		return state, session
+	})
+
+	// 8: Workspace Filter & CRUD + Document Map Markers + Tab Overflow Picker (Light)
+	captureScene("workspace-docmap-tabs-light", "Workspace Filter, DocMap Markers & Tab Picker", "Classic Light", "08-workspace-docmap-tabs-light.png", func(t *testing.T) (*model, *headless.Session) {
+		dir := t.TempDir()
+		srcDir := filepath.Join(dir, "cmd", "vivapad")
+		if err := os.MkdirAll(srcDir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		var code strings.Builder
+		for i := 1; i <= 50; i++ {
+			if i == 12 || i == 34 {
+				fmt.Fprintf(&code, "func handleRequest%d() error { return syncMarker() }\n", i)
+			} else {
+				fmt.Fprintf(&code, "func step%d() int { return %d }\n", i, i)
+			}
+		}
+		mainGo := filepath.Join(srcDir, "main.go")
+		if err := os.WriteFile(mainGo, []byte(code.String()), 0600); err != nil {
+			t.Fatal(err)
+		}
+		pickerGo := filepath.Join(srcDir, "tab_picker.go")
+		if err := os.WriteFile(pickerGo, []byte("package main\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		state := newStartupModel([]string{mainGo, pickerGo}, filepath.Join(dir, "session.json"))
+		state.chineseUI = true
+		state.themeChoice = preferences.ClassicLight
+		for i := 1; i <= 6; i++ {
+			extra := state.space.NewDocument()
+			extra.Name = fmt.Sprintf("module_%02d.go", i)
+		}
+		state.space.Select(0)
+		state.showInActivePane(state.space.Current())
+
+		doc := state.space.Current()
+		doc.GoToLine(8)
+		state.command("Toggle Bookmark")
+		doc.GoToLine(40)
+		state.command("Toggle Bookmark")
+		doc.GoToLine(12)
+
+		state.documentMapVisible = true
+		state.searchOpen = true
+		state.query.Insert("syncMarker")
+		if err := state.addFolderRoot(dir); err != nil {
+			t.Fatal(err)
+		}
+		state.setFolderExpanded(state.folderRoots[0], true)
+		state.setFolderExpanded(filepath.Join(state.folderRoots[0], "cmd"), true)
+		state.setFolderExpanded(filepath.Join(state.folderRoots[0], "cmd", "vivapad"), true)
+
+		session, err := headless.Open(newConfig(state), nil, headless.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := session.Resize(1280, 800); err != nil {
+			session.Close()
+			t.Fatal(err)
+		}
+		state.invalidator.Invalidate()
+		if err := session.Driver().Pump(); err != nil {
+			session.Close()
+			t.Fatal(err)
+		}
+		clickID(t, session.Driver(), tabPickerBtnID)
 		return state, session
 	})
 
