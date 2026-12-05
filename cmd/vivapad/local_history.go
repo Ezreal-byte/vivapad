@@ -9,6 +9,7 @@ import (
 	"vivapad/internal/compare"
 	"vivapad/internal/document"
 	"vivapad/internal/localhistory"
+	"vivapad/internal/syntax"
 )
 
 const localHistoryCommand = "Local History..."
@@ -229,7 +230,11 @@ func (state *model) paintLocalHistoryDialog(canvas *gfx.Canvas, size gfx.Size) {
 				marker = "-"
 			case 1:
 				canvas.Fill(rowRect, gfx.RGBA(34, 197, 94, 0.13))
-				fg = surface.accent
+				if state.renderTheme == syntax.ClassicLight {
+					fg = gfx.RGB24(0x15803d)
+				} else {
+					fg = gfx.RGB24(0x4ade80)
+				}
 				marker = "+"
 			}
 			gutterRect := gfx.Rect{X: rowRect.X + 6, Y: rowRect.Y, Width: 36, Height: lineH}
@@ -343,7 +348,7 @@ func buildLocalHistoryDiffRows(snapshotText, currentText string) ([]historyDiffR
 	rows := make([]historyDiffRow, 0, len(leftLines)+len(rightLines))
 	removed, added := 0, 0
 	lPos := 0
-	for _, h := range diff.Hunks {
+	for idx, h := range diff.Hunks {
 		ctxStart := max(lPos, h.LeftStart-2)
 		if ctxStart > lPos && len(rows) > 0 {
 			rows = append(rows, historyDiffRow{lineNo: " ...", text: "···", kind: 0})
@@ -360,7 +365,11 @@ func buildLocalHistoryDiffRows(snapshotText, currentText string) ([]historyDiffR
 			added++
 		}
 		lPos = h.LeftEnd
-		afterEnd := min(len(leftLines), lPos+2)
+		nextLimit := len(leftLines)
+		if idx+1 < len(diff.Hunks) {
+			nextLimit = min(nextLimit, diff.Hunks[idx+1].LeftStart)
+		}
+		afterEnd := min(nextLimit, lPos+2)
 		for i := lPos; i < afterEnd; i++ {
 			rows = append(rows, historyDiffRow{lineNo: fmt.Sprintf("%4d", i+1), text: leftLines[i], kind: 0})
 		}

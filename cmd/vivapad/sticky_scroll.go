@@ -253,7 +253,9 @@ func (state *model) paintStickyScroll(canvas *gfx.Canvas, bounds gfx.Rect, pane 
 				Size: editorFont * 0.88, Color: palette.gutterForeground, Mono: true,
 			})
 		}
-		textRect := gfx.Rect{X: contentX, Y: row.Y, Width: max(20, row.X+row.Width-contentX-12), Height: rowH}
+		indentOffset := cellW + float32(min(scope.indent, 12))*cellW*0.55
+		textX := contentX + indentOffset
+		textRect := gfx.Rect{X: textX, Y: row.Y, Width: max(20, row.X+row.Width-textX-12), Height: rowH}
 		label := canvas.FitLine(scope.label, editorFont*0.92, gfx.WeightMedium, textRect.Width)
 		canvas.Label(label, textRect, gfx.TextStyle{Size: editorFont * 0.92, Weight: gfx.WeightMedium, Color: palette.text, Mono: true})
 		canvas.HitWithOptions(id, row, scope.label, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})

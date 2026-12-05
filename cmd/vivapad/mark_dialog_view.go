@@ -21,6 +21,9 @@ func (state *model) paintMarkDialog(canvas *gfx.Canvas, size gfx.Size) {
 	state.settingsLabel(canvas, state.preferenceText("Mark"), gfx.Rect{X: x + 18, Y: y + 9, Width: width - 68, Height: 28}, palette.text, 15, gfx.WeightSemibold)
 	if state.paintDialogHeaderClose(canvas, markHeaderCloseID, gfx.Rect{X: x + width - 42, Y: y + 9, Width: 26, Height: 26}, state.tr("Close Mark Dialog", "关闭标记对话框")) {
 		state.markDialogOpen = false
+		state.requestEditorCommandFocus()
+		canvas.PopLayer()
+		return
 	}
 	canvas.Fill(gfx.Rect{X: x + 1, Y: y + 42, Width: width - 2, Height: 1}, surface.divider)
 

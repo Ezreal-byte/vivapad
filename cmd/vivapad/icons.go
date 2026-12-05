@@ -90,7 +90,8 @@ var (
 		gfx.MoveTo(7, 15), gfx.LineTo(12, 20), gfx.LineTo(17, 15),
 	}}
 	collapseAllIcon = gfx.Icon{ViewBox: 24, Stroke: 2, Cap: gfx.CapRound, Join: gfx.JoinRound, Commands: []gfx.PathCommand{
-		gfx.MoveTo(7, 4), gfx.LineTo(12, 9), gfx.LineTo(17, 4),
-		gfx.MoveTo(7, 20), gfx.LineTo(12, 15), gfx.LineTo(17, 20),
+		gfx.MoveTo(8, 3), gfx.LineTo(12, 7.5), gfx.LineTo(16, 3),
+		gfx.MoveTo(5, 12), gfx.LineTo(19, 12),
+		gfx.MoveTo(8, 21), gfx.LineTo(12, 16.5), gfx.LineTo(16, 21),
 	}}
 )

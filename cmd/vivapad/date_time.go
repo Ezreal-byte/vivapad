@@ -109,6 +109,10 @@ func (state *model) paintDateTimeDialog(canvas *gfx.Canvas, size gfx.Size) {
 	state.settingsLabel(canvas, state.tr("Date Time Format", "日期时间格式"), gfx.Rect{X: x + 20, Y: y + 13, Width: width - 72, Height: 26}, palette.text, 15, gfx.WeightSemibold)
 	if state.paintDialogHeaderClose(canvas, dateTimeHeaderCloseID, gfx.Rect{X: x + width - 42, Y: y + 12, Width: 26, Height: 26}, state.tr("Close", "关闭")) {
 		state.closeDateTimeDialog()
+		state.requestEditorCommandFocus()
+		canvas.PopLayer()
+		canvas.PopLayer()
+		return
 	}
 	theme := state.uiTheme()
 	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 30, 12, 6

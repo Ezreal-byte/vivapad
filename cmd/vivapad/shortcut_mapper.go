@@ -26,6 +26,7 @@ var (
 	mapperApplyID       = tree.ID(page, "shortcut-apply")
 	mapperReplaceID     = tree.ID(page, "shortcut-replace-conflict")
 	mapperCloseID       = tree.ID(page, "shortcut-close")
+	mapperHeaderCloseID = tree.ID(page, "shortcut-header-close")
 	mapperPrevID        = tree.ID(page, "shortcut-previous")
 	mapperNextID        = tree.ID(page, "shortcut-next")
 	mapperPanelID       = tree.ID(page, "shortcut-list")
@@ -182,6 +183,18 @@ func (state *model) shortcutCategoryLabel(id string) string {
 		if slices.Contains(menuCommands[mc.idx], id) {
 			return state.tr(mc.en, mc.zh)
 		}
+	}
+	for _, lang := range languageCommands {
+		if lang.Label == id {
+			return state.tr("Language", "语言")
+		}
+	}
+	switch id {
+	case shortcuts.CommandPalette, shortcuts.QuickSwitcher:
+		return state.tr("Navigate", "导航")
+	}
+	if strings.Contains(id, "Multi-Select") || strings.Contains(id, "Multi-select") || strings.Contains(id, "Duplicate Line") || strings.Contains(id, "Move Line") {
+		return state.tr("Edit", "编辑")
 	}
 	switch {
 	case slices.Contains(sessionCommands[:], id) || slices.Contains(closeMultipleCommands[:], id):
@@ -407,7 +420,15 @@ func (state *model) paintShortcutMapper(canvas *gfx.Canvas, size gfx.Size) {
 	panel := gfx.Rect{X: x, Y: y, Width: width, Height: height}
 	state.paintElevatedSurface(canvas, panel, 10)
 	left, inner := x+18, width-36
-	smallLabel(canvas, state.tr("Shortcut Mapper", "快捷键管理"), gfx.Rect{X: left, Y: y + 12, Width: inner, Height: 24}, palette.text, 15)
+	smallLabel(canvas, state.tr("Shortcut Mapper", "快捷键管理"), gfx.Rect{X: left, Y: y + 12, Width: inner - 36, Height: 24}, palette.text, 15)
+	if state.paintDialogHeaderClose(canvas, mapperHeaderCloseID, gfx.Rect{X: x + width - 42, Y: y + 11, Width: 26, Height: 26}, state.tr("Close", "关闭")) {
+		state.closeShortcutMapper()
+		canvas.RequestFocusOnce(state.commandEditorFocusID())
+		canvas.PopLayer()
+		canvas.PopLayer()
+		canvas.PopFocusScope()
+		return
+	}
 	theme := state.uiTheme()
 	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 30, 12, 6
 	components.PaintInput(canvas, theme, gfx.Rect{X: left, Y: y + 42, Width: inner, Height: 30}, components.InputSnapshot{

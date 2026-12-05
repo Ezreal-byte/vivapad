@@ -81,8 +81,8 @@ func (state *model) paintDocumentList(canvas *gfx.Canvas, bounds gfx.Rect) {
 	palette := state.palette()
 	canvas.Fill(bounds, palette.dock)
 	canvas.Fill(gfx.Rect{X: bounds.Width - 1, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
-	canvas.Fill(gfx.Rect{Y: bounds.Y + 33, Width: bounds.Width, Height: 1}, palette.border)
-	state.interfaceLabel(canvas, state.preferenceText("Document List"), gfx.Rect{X: 9, Y: bounds.Y + 3, Width: bounds.Width - 39, Height: 27}, palette.text, 11)
+	canvas.Fill(gfx.Rect{Y: bounds.Y + tabHeight - 1, Width: bounds.Width, Height: 1}, palette.border)
+	state.interfaceLabel(canvas, state.preferenceText("Document List"), gfx.Rect{X: 9, Y: bounds.Y + 3, Width: bounds.Width - 39, Height: 26}, palette.text, 11)
 	closeBounds := gfx.Rect{X: bounds.Width - 26, Y: bounds.Y + 7, Width: 18, Height: 18}
 	if canvas.Hovered() == documentListCloseID {
 		canvas.Rounded(closeBounds, 5, palette.hover)
@@ -163,7 +163,7 @@ func (state *model) paintDocumentList(canvas *gfx.Canvas, bounds gfx.Rect) {
 		} else if color := state.tabColors[row.doc]; color >= 1 && color <= 5 {
 			canvas.Rounded(gfx.Rect{X: item.X + 2, Y: item.Y + 4, Width: 2, Height: item.Height - 8}, 1, tabColorPastels[color-1])
 		}
-		name := row.doc.Name
+		name := state.localizedUntitledName(row.doc)
 		if row.doc.Dirty() {
 			name = "* " + name
 		}
@@ -174,7 +174,9 @@ func (state *model) paintDocumentList(canvas *gfx.Canvas, bounds gfx.Rect) {
 		if state.isPinned(row.doc) {
 			nameX += 16
 		}
-		state.interfaceLabel(canvas, name, gfx.Rect{X: nameX, Y: item.Y, Width: max(12, item.X+item.Width-nameX-27), Height: item.Height}, palette.text, 11)
+		nameW := max(12, item.X+item.Width-nameX-27)
+		fittedName := canvas.FitLine(name, state.interfaceSize(11), gfx.WeightRegular, nameW)
+		state.interfaceLabel(canvas, fittedName, gfx.Rect{X: nameX, Y: item.Y, Width: nameW, Height: item.Height}, palette.text, 11)
 		hint := []string{row.doc.Path}
 		if row.doc.Dirty() {
 			hint = append(hint, state.tr("Modified", "已修改"))

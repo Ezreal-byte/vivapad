@@ -20,6 +20,9 @@ func (state *model) paintByteRangeDialog(canvas *gfx.Canvas, size gfx.Size) {
 	state.settingsLabel(canvas, state.tr("Find Characters in Range", "查找字符范围"), gfx.Rect{X: x + 20, Y: y + 13, Width: width - 72, Height: 27}, palette.text, 15, gfx.WeightSemibold)
 	if state.paintDialogHeaderClose(canvas, byteRangeHeaderCloseID, gfx.Rect{X: x + width - 42, Y: y + 12, Width: 26, Height: 26}, state.tr("Close", "关闭")) {
 		state.byteRangeOpen = false
+		state.requestEditorCommandFocus()
+		canvas.PopLayer()
+		return
 	}
 	canvas.Fill(gfx.Rect{X: x + 1, Y: y + 48, Width: width - 2, Height: 1}, surface.divider)
 	for index, label := range []string{state.tr("Non-ASCII", "非 ASCII"), "ASCII", state.tr("Custom range", "自定义范围")} {

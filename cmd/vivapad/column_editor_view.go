@@ -28,6 +28,10 @@ func (state *model) paintColumnDialog(canvas *gfx.Canvas, size gfx.Size) {
 	state.settingsLabel(canvas, state.tr("Column / Multi-Selection Editor", "列块 / 多选区编辑器"), gfx.Rect{X: x + 20, Y: y + 13, Width: width - 72, Height: 27}, palette.text, 15, gfx.WeightSemibold)
 	if state.paintDialogHeaderClose(canvas, columnHeaderCloseID, gfx.Rect{X: x + width - 44, Y: y + 11, Width: 28, Height: 28}, state.tr("Close Column Editor", "关闭列块编辑器")) {
 		state.columnDialogOpen = false
+		state.requestEditorCommandFocus()
+		canvas.PopLayer()
+		canvas.PopLayer()
+		return
 	}
 	for _, mode := range []struct {
 		id     gfx.ID
