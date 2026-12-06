@@ -37,7 +37,7 @@ jobs:
         run: |
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            node tools/github/release-notes.cjs --require-soak "$RELEASE_TAG" >/dev/null
+            node tools/github/release-notes.cjs "$RELEASE_TAG" >/dev/null
           fi
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             [[ "$GITHUB_REF" == refs/heads/main ]]

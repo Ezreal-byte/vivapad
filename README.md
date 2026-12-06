@@ -37,15 +37,15 @@ English | [简体中文](README.zh-CN.md)
 
 ### 1. Instant Scratchpad (Zero Friction, Zero Loss)
 - **Crash-guarded drafts**: Unsaved drafts auto-title and snapshot in ≤ 1 s; top-level panic protection synchronously flushes recovery data and presents a one-click restore & sanitized report banner on relaunch.
-- **Smart Paste**: Pasting JSON, escaped log JSON, XML, Base64, JWT, or URL-encoded text offers a non-blocking one-click format/decode action with single-step undo.
-- **Global Hotkey & In-Memory Clipboard Ring**: Bring up a scratchpad anytime with a customizable global shortcut; `Primary + Shift + V` keeps clipboard history strictly in RAM.
+- **Smart Paste & Scratch Diff**: Pasting JSON, escaped log JSON, XML, Base64, JWT, or URL-encoded text offers a non-blocking one-click format/decode action with single-step undo; launch **New Scratch Diff** from the empty state or command palette for instant dual-pane editable comparison (up to 64 MiB with unified hunk copy & atomic apply-all).
+- **3-OS Global Hotkey, Tab Tear-Off & Clipboard Ring**: Summon a scratchpad anytime on macOS (Carbon), Windows (`RegisterHotKey`), and Linux (pure-Go X11); drag any tab outside the window or choose **Move Tab to New Window** for lossless handoff (preserving unsaved edits, encoding, BOM, and line endings); `Primary + Shift + V` keeps clipboard history strictly in RAM.
 
 ### 2. Giant Text & Log Workbench
-- **One consistent editor at every file size**: Non-blocking async incremental syntax highlighting for 16–64 MiB files, viewport soft-wrap for > 64 MiB files, line-oriented PCRE regex, and a transparent status-bar mode indicator.
-- **Multi-core parallel search**: Chunked multi-worker literal & prefiltered regex search across giant files and directories (`.gitignore`-aware, streaming first hits).
-- **Log Mode 2.0**: Auto-detects logback/nginx/syslog/k8s JSON; **timeline density histogram** colored by severity; **multi-file timestamp merge** (`vp --merge a.log b.log.gz`) keeping multi-line stack traces attached; shareable JSON filter rule sets.
+- **Native chrome & one consistent editor at every file size**: Cross-platform custom titlebar (merged macOS tab bar + Windows/Linux integrated menu controls), smooth discrete-wheel damping, font ligatures toggle, non-blocking async incremental highlighting for 16–64 MiB files, viewport soft-wrap for > 64 MiB files, line-oriented PCRE regex, and a transparent status-bar mode indicator.
+- **Streaming multi-core search & Search Results 2.0**: Chunked parallel search across giant open `> 64 MiB` tabs and up to `2 GiB` disk files (`.gitignore`-aware); results panel features collapsible file-grouped tree mode, inline match-span highlights, live secondary filtering, and 1-click copy lines/paths.
+- **Log Mode 2.0 & Archive Explorer**: Auto-detects logback/nginx/syslog/k8s JSON; **timeline density histogram** with drag-brush time-range extraction; **Archive Explorer** for multi-entry `.zip` / `.tar.gz` diagnostic bundles; **multi-file timestamp merge** (`vp --merge a.log b.log.gz`) keeping multi-line stack traces attached; shareable JSON filter rule sets.
 - **Live Text Pipeline (`Primary + \`)**: Pure-Go `grep | jq | cut | extract | replace | sort | uniq -c | unescape | pretty` with instant preview and single-step undo writeback.
-- **Structured Data**: CSV/TSV & **NDJSON table view**, streaming column statistics (count, approximate distinct via HyperLogLog, min/max, null rate), and a **streaming JSON tree outline** for large files.
+- **Streaming Virtual Structured Data**: `O(viewport)` virtual CSV/TSV & **NDJSON table view** for `16–64 MiB` and `> 64 MiB` files with draggable column resize (East-Asian CJK display-width aware), **Freeze 1st Column**, right-side **Record Inspector** drawer (nested JSON pretty-print & field copy), HyperLogLog column statistics, and a **streaming JSON tree outline** with JSONPath & subtree copy.
 - **Live stdin follow**: `kubectl logs -f <pod> | vp -` streams live chunks straight into an auto-following read-only tab.
 
 ### 3. Smooth Migration & Sharing
