@@ -66,6 +66,9 @@ func TestV20FourStepP0ToP3HeadlessE2E(t *testing.T) {
 		t.Cleanup(func() { crashguard.SetExitFunc(prevExit) })
 
 		st1 := newStartupModelMode(nil, sessionPath, false)
+		if st1.recoveryWriter != nil {
+			_ = st1.recoveryWriter.Wait()
+		}
 		want := "package main\n\nimport \"fmt\"\n\nfunc main() {\n\t// Unsaved incident notes recovered after crash\n\tfmt.Println(\"trace_id=9f8a7b6c\")\n}\n"
 		st1.space.Current().Name = "incident.go"
 		st1.space.Current().Editor.Insert(want)

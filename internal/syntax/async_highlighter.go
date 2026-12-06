@@ -119,7 +119,7 @@ func (a *AsyncLineHighlighter) startWorkerLocked(targetLine int) {
 	rev := a.revision
 	mode := a.mode
 	text := a.text
-	shared := a.shared
+	hasHighlighter := a.shared != nil
 	onReady := a.onReady
 	ch := make(chan struct{})
 	a.cancelCh = ch
@@ -175,8 +175,11 @@ func (a *AsyncLineHighlighter) startWorkerLocked(targetLine int) {
 			lineIdx++
 		}
 
-		// Highlight the visible window lines outside the mutex.
+		// Highlight the visible window lines outside the mutex using a worker-local
+		// Highlighter so concurrent revisions and UI-thread paints never race on
+		// Highlighter's internal lexer/line maps.
 		computed := make(map[int][]components.CodeEditorRun, len(windowLines))
+		var workerHighlighter Highlighter
 		var scratch []components.CodeEditorRun
 		for _, wl := range windowLines {
 			select {
@@ -185,8 +188,8 @@ func (a *AsyncLineHighlighter) startWorkerLocked(targetLine int) {
 			default:
 			}
 			scratch = scratch[:0]
-			if shared != nil {
-				scratch = shared.Highlight(mode, wl.text, scratch)
+			if hasHighlighter {
+				scratch = workerHighlighter.Highlight(mode, wl.text, scratch)
 			}
 			cp := make([]components.CodeEditorRun, len(scratch))
 			copy(cp, scratch)

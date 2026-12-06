@@ -62,6 +62,9 @@ func TestCustomTitlebarConfigAndWindowControlsStyle(t *testing.T) {
 }
 
 func TestCustomTitlebarMacOSMergedTabsHeadlessE2E(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS merged titlebar tabs with left traffic-light insets apply on darwin; Windows/Linux custom titlebar is covered below")
+	}
 	shotDir := os.Getenv("VIVAPAD_TITLEBAR_SHOTS")
 	saveShot := func(session *headless.Session, name string) {
 		t.Helper()

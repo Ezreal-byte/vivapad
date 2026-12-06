@@ -15,7 +15,7 @@ import (
 
 const (
 	maxLogEntries      = 200
-	defaultHookTimeout = 500 * time.Millisecond
+	defaultHookTimeout = 2 * time.Second
 	reportFilePrefix   = "crash-"
 	reportFileSuffix   = ".txt"
 	seenIndexFileName  = "seen.json"
