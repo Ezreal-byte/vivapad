@@ -57,6 +57,9 @@ func FoldRegions(mode, value string) []FoldRegion {
 	if !braceFoldMode(mode) {
 		return nil
 	}
+	if useFastBraceFold(mode, len(value)) {
+		return fastBraceFoldRegions(mode, value)
+	}
 	spec, ok := LanguageByMode(mode)
 	if !ok {
 		return nil
@@ -165,6 +168,243 @@ func braceFoldMode(mode string) bool {
 		return true
 	}
 	return false
+}
+
+const fastBraceFoldFallbackBytes = 64 << 10
+
+func useFastBraceFold(mode string, size int) bool {
+	switch mode {
+	case ".go", ".json", ".c", ".java", ".css", ".m":
+		return true
+	case ".js", ".ts", ".cpp", ".cs", ".rs", ".swift", ".php":
+		return size > fastBraceFoldFallbackBytes
+	}
+	return false
+}
+
+// fastBraceFoldRegions scans brace-delimited fold regions in a single linear
+// byte pass, skipping comments and string literals without invoking regexp2.
+func fastBraceFoldRegions(mode, value string) []FoldRegion {
+	isJSON := mode == ".json"
+	isCSS := mode == ".css"
+	isGo := mode == ".go"
+	isRust := mode == ".rs"
+	isSwift := mode == ".swift"
+	isPHP := mode == ".php"
+	isCS := mode == ".cs"
+	hasSlashLineComment := !isJSON && !isCSS
+	hasBlockComment := !isJSON
+	nestedBlockComment := isRust || isSwift
+	hasSingleQuote := !isJSON
+	hasBacktick := isGo || mode == ".js" || mode == ".ts"
+	backtickEscapes := mode == ".js" || mode == ".ts"
+
+	var starts []foldStart
+	var regions []FoldRegion
+	line := 0
+	n := len(value)
+	for i := 0; i < n; i++ {
+		c := value[i]
+		switch c {
+		case '\n':
+			line++
+		case '/':
+			if i+1 < n {
+				next := value[i+1]
+				if hasSlashLineComment && next == '/' {
+					i += 2
+					if nl := strings.IndexByte(value[i:], '\n'); nl >= 0 {
+						i += nl
+						line++
+					} else {
+						i = n
+					}
+					continue
+				}
+				if hasBlockComment && next == '*' {
+					i += 2
+					depth := 1
+					for i < n && depth > 0 {
+						if value[i] == '\n' {
+							line++
+							i++
+						} else if nestedBlockComment && value[i] == '/' && i+1 < n && value[i+1] == '*' {
+							depth++
+							i += 2
+						} else if value[i] == '*' && i+1 < n && value[i+1] == '/' {
+							depth--
+							i += 2
+						} else {
+							i++
+						}
+					}
+					i--
+					continue
+				}
+			}
+		case '#':
+			if isPHP {
+				i++
+				if nl := strings.IndexByte(value[i:], '\n'); nl >= 0 {
+					i += nl
+					line++
+				} else {
+					i = n
+				}
+				continue
+			}
+		case '@':
+			if isCS && i+1 < n && value[i+1] == '"' {
+				i += 2
+				for i < n {
+					if value[i] == '\n' {
+						line++
+					} else if value[i] == '"' {
+						if i+1 < n && value[i+1] == '"' {
+							i += 2
+							continue
+						}
+						break
+					}
+					i++
+				}
+				continue
+			}
+		case 'r':
+			if isRust && i+1 < n && (value[i+1] == '#' || value[i+1] == '"') {
+				hashes := 0
+				j := i + 1
+				for j < n && value[j] == '#' {
+					hashes++
+					j++
+				}
+				if j < n && value[j] == '"' {
+					i = j + 1
+					for i < n {
+						if value[i] == '\n' {
+							line++
+							i++
+							continue
+						}
+						if value[i] == '"' {
+							k := 0
+							for k < hashes && i+1+k < n && value[i+1+k] == '#' {
+								k++
+							}
+							if k == hashes {
+								i += hashes
+								break
+							}
+						}
+						i++
+					}
+					continue
+				}
+			}
+		case '"':
+			if (mode == ".java" || isCS || isSwift) && i+2 < n && value[i+1] == '"' && value[i+2] == '"' {
+				i += 3
+				for i < n {
+					if value[i] == '\n' {
+						line++
+						i++
+					} else if value[i] == '\\' {
+						i += 2
+					} else if value[i] == '"' && i+2 < n && value[i+1] == '"' && value[i+2] == '"' {
+						i += 2
+						break
+					} else {
+						i++
+					}
+				}
+				continue
+			}
+			i++
+			for i < n {
+				ch := value[i]
+				if ch == '\\' {
+					if i+1 < n && value[i+1] == '\n' {
+						line++
+					}
+					i += 2
+					continue
+				}
+				if ch == '"' {
+					break
+				}
+				if ch == '\n' {
+					line++
+				}
+				i++
+			}
+		case '\'':
+			if !hasSingleQuote {
+				continue
+			}
+			// Ignore Rust lifetime annotations like 'a or 'static.
+			if isRust && !(i+1 < n && (value[i+1] == '\\' || (i+2 < n && value[i+2] == '\''))) {
+				continue
+			}
+			i++
+			for i < n {
+				ch := value[i]
+				if ch == '\\' {
+					if i+1 < n && value[i+1] == '\n' {
+						line++
+					}
+					i += 2
+					continue
+				}
+				if ch == '\'' {
+					break
+				}
+				if ch == '\n' {
+					line++
+					if isGo || mode == ".c" || mode == ".cpp" || mode == ".java" || isCS || isRust || isSwift || mode == ".m" {
+						break
+					}
+				}
+				i++
+			}
+		case '`':
+			if !hasBacktick {
+				continue
+			}
+			i++
+			for i < n {
+				ch := value[i]
+				if backtickEscapes && ch == '\\' {
+					if i+1 < n && value[i+1] == '\n' {
+						line++
+					}
+					i += 2
+					continue
+				}
+				if ch == '`' {
+					break
+				}
+				if ch == '\n' {
+					line++
+				}
+				i++
+			}
+		case '{':
+			starts = append(starts, foldStart{line: line, level: len(starts) + 1, closer: '}'})
+		case '[':
+			if isJSON {
+				starts = append(starts, foldStart{line: line, level: len(starts) + 1, closer: ']'})
+			}
+		case '}', ']':
+			if len(starts) != 0 && rune(c) == starts[len(starts)-1].closer {
+				start := starts[len(starts)-1]
+				starts = starts[:len(starts)-1]
+				if line > start.line {
+					regions = append(regions, FoldRegion{Header: start.line, LastLine: line, Level: start.level})
+				}
+			}
+		}
+	}
+	return sortedFoldRegions(regions)
 }
 
 type indentStart struct {

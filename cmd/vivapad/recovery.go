@@ -171,7 +171,7 @@ func (state *model) recoveryTab(doc *document.Document) recovery.Tab {
 	}
 	mode, selected := state.languages[doc]
 	return recovery.Tab{
-		Path: doc.Path, Name: doc.Name, Content: doc.Editor.String(),
+		Path: doc.Path, Name: doc.Name, Content: state.cachedDocText(doc),
 		Language: mode, LanguageSelected: selected, FoldedHeaders: state.foldHeaders(doc),
 		Encoding: doc.Encoding(), DiskEncoding: doc.SavedEncoding(), LineEnding: doc.LineEnding(), LineEndings: doc.EOLSequence(), DiskDigest: doc.DiskDigest(),
 		SelectionStart: selection.Start, SelectionEnd: selection.End,

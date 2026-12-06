@@ -17,6 +17,14 @@ func TestFoldRegionsIgnoreBracesInsideStringsAndComments(t *testing.T) {
 	if got := FoldRegions(".go", value); !reflect.DeepEqual(got, want) {
 		t.Fatalf("Go fold regions = %+v, want %+v", got, want)
 	}
+	rawStr := "func raw() {\n\ts := `{\n\t\tnot a block\n\t}`\n\t/* }\n\t*/\n\tch := '}'\n\t_ = s; _ = ch\n}\n"
+	if got := FoldRegions(".go", rawStr); !reflect.DeepEqual(got, []FoldRegion{{Header: 0, LastLine: 8, Level: 1}}) {
+		t.Fatalf("Go raw string/comment/char fold regions = %+v", got)
+	}
+	rustSrc := "fn f<'a>(x: &'a str) {\n    /* outer /* } */ */\n    let s = r#\"}\" \"#;\n    let _ = (x, s);\n}\n"
+	if got := fastBraceFoldRegions(".rs", rustSrc); !reflect.DeepEqual(got, []FoldRegion{{Header: 0, LastLine: 4, Level: 1}}) {
+		t.Fatalf("Rust fast brace fold regions = %+v", got)
+	}
 	if got := FoldRegions(".go", "func main() {}\ntail"); len(got) != 0 {
 		t.Fatalf("single-line braces folded: %+v", got)
 	}

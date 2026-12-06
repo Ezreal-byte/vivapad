@@ -29,6 +29,25 @@ func (state *model) foldRegions(doc *document.Document) []syntax.FoldRegion {
 }
 
 func (state *model) foldRanges(doc *document.Document) []components.CodeEditorFoldRange {
+	if len(state.folded[doc]) == 0 {
+		return nil
+	}
+	value, mode := state.cachedDocText(doc), state.languageFor(doc)
+	if cached, ok := state.foldCache[doc]; ok {
+		if cached.value != value || cached.mode != mode {
+			delete(state.folded, doc)
+			return nil
+		}
+		var ranges []components.CodeEditorFoldRange
+		lastEnd := -1
+		for _, region := range cached.regions {
+			if state.folded[doc][region.Header] && region.Header > lastEnd {
+				ranges = append(ranges, components.CodeEditorFoldRange{Header: region.Header, LastLine: region.LastLine})
+				lastEnd = region.LastLine
+			}
+		}
+		return ranges
+	}
 	var ranges []components.CodeEditorFoldRange
 	lastEnd := -1
 	for _, region := range state.foldRegions(doc) {
@@ -41,6 +60,23 @@ func (state *model) foldRanges(doc *document.Document) []components.CodeEditorFo
 }
 
 func (state *model) foldHeaders(doc *document.Document) []int {
+	if len(state.folded[doc]) == 0 {
+		return nil
+	}
+	value, mode := state.cachedDocText(doc), state.languageFor(doc)
+	if cached, ok := state.foldCache[doc]; ok {
+		if cached.value != value || cached.mode != mode {
+			delete(state.folded, doc)
+			return nil
+		}
+		var headers []int
+		for _, region := range cached.regions {
+			if state.folded[doc][region.Header] {
+				headers = append(headers, region.Header)
+			}
+		}
+		return headers
+	}
 	var headers []int
 	for _, region := range state.foldRegions(doc) {
 		if state.folded[doc][region.Header] {
@@ -51,6 +87,9 @@ func (state *model) foldHeaders(doc *document.Document) []int {
 }
 
 func (state *model) applyFoldHeaders(doc *document.Document, headers []int) error {
+	if len(headers) == 0 {
+		return nil
+	}
 	regions := state.foldRegions(doc)
 	valid := make(map[int]bool, len(regions))
 	for _, region := range regions {
@@ -90,7 +129,12 @@ func (state *model) restoreSessionFolds(flags map[string]session.FoldState) {
 }
 
 func (state *model) foldLine(doc *document.Document) int {
-	return foldLineAt(doc, doc.Editor.Caret())
+	return state.foldLineAt(doc, doc.Editor.Caret())
+}
+
+func (state *model) foldLineAt(doc *document.Document, index int) int {
+	value := state.cachedDocText(doc)
+	return strings.Count(value[:doc.Editor.ByteOffset(index)], "\n")
 }
 
 func foldLineAt(doc *document.Document, index int) int {
@@ -99,6 +143,9 @@ func foldLineAt(doc *document.Document, index int) int {
 }
 
 func (state *model) moveCaretOutOfFold(doc *document.Document) {
+	if len(state.folded[doc]) == 0 {
+		return
+	}
 	line := state.foldLine(doc)
 	for _, fold := range state.foldRanges(doc) {
 		if line > fold.Header && line <= fold.LastLine {
@@ -109,13 +156,23 @@ func (state *model) moveCaretOutOfFold(doc *document.Document) {
 }
 
 func (state *model) revealHiddenCaret(doc *document.Document) {
-	selection := doc.Editor.Selection()
-	first, last := state.foldLine(doc), state.foldLine(doc)
-	if selection.Start != selection.End {
-		first = foldLineAt(doc, selection.Start)
-		last = foldLineAt(doc, selection.End-1)
+	if len(state.folded[doc]) == 0 {
+		return
 	}
-	for _, fold := range state.foldRanges(doc) {
+	ranges := state.foldRanges(doc)
+	if len(ranges) == 0 {
+		return
+	}
+	selection := doc.Editor.Selection()
+	var first, last int
+	if selection.Start != selection.End {
+		first = state.foldLineAt(doc, selection.Start)
+		last = state.foldLineAt(doc, selection.End-1)
+	} else {
+		first = state.foldLine(doc)
+		last = first
+	}
+	for _, fold := range ranges {
 		if first <= fold.LastLine && last > fold.Header {
 			delete(state.folded[doc], fold.Header)
 		}

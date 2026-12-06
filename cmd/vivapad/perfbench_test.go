@@ -35,7 +35,7 @@ func TestPerfBenchSuite(t *testing.T) {
 
 	// 1. Cold start to first paint
 	t0 := time.Now()
-	st := newStartupModelMode(nil, filepath.Join(dir, "cold-session.json"), false)
+	st := newStartupModelMode(nil, filepath.Join(dir, "step-cold", "session.json"), false)
 	sess, err := headless.Open(newConfig(st), nil, headless.Options{Scale: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -49,11 +49,9 @@ func TestPerfBenchSuite(t *testing.T) {
 	runtime.ReadMemStats(&mem)
 	metrics["idle_rss_mb"] = float64(mem.Sys) / (1024 * 1024)
 	sess.Close()
-	if st.unregisterCrashHook != nil {
-		st.unregisterCrashHook()
-	}
+	closeBenchModel(st)
 
-	// 2. Keypress-to-repaint p99 on 10 MB Go file (scaled in quick mode to 2 MB / 40 keys)
+	// 2. Keypress-to-repaint p99 on 10 MB Go file (scaled in quick mode to 2 MB / 30 keys)
 	size10 := 10 << 20
 	keyIters := 120
 	if mode == "quick" {
@@ -62,7 +60,7 @@ func TestPerfBenchSuite(t *testing.T) {
 	}
 	goFile := filepath.Join(dir, "bench.go")
 	writeRepeatingFixture(t, goFile, "package bench\n// sample line for syntax highlight and edit latency\nfunc Handle(x int) int { return x + 1 }\n", size10)
-	metrics["key_10mb_p99_ms"] = measureKeypressP99(t, goFile, filepath.Join(dir, "s10.json"), keyIters)
+	metrics["key_10mb_p99_ms"] = measureKeypressP99(t, goFile, filepath.Join(dir, "step-10mb", "session.json"), keyIters)
 
 	// 3. Keypress-to-repaint p99 on 30 MB JSON (lightweight 16-64 MiB tier; 18 MB / 20 keys in quick mode)
 	size30 := 30 << 20
@@ -73,7 +71,7 @@ func TestPerfBenchSuite(t *testing.T) {
 	}
 	jsonFile := filepath.Join(dir, "bench30.json")
 	writeRepeatingFixture(t, jsonFile, `{"ts":"2026-12-06T08:00:00Z","level":"INFO","service":"gateway","latency_ms":12}`+"\n", size30)
-	metrics["key_30mb_p99_ms"] = measureKeypressP99(t, jsonFile, filepath.Join(dir, "s30.json"), key30)
+	metrics["key_30mb_p99_ms"] = measureKeypressP99(t, jsonFile, filepath.Join(dir, "step-30mb", "session.json"), key30)
 
 	// 4. 1 GB sparse file first paint
 	sparsePath := filepath.Join(dir, "sparse-1gb.log")
@@ -90,7 +88,7 @@ func TestPerfBenchSuite(t *testing.T) {
 	}
 	_ = sf.Close()
 	tSparse := time.Now()
-	stLarge := newStartupModelMode([]string{sparsePath}, filepath.Join(dir, "slarge.json"), false)
+	stLarge := newStartupModelMode([]string{sparsePath}, filepath.Join(dir, "step-sparse", "session.json"), false)
 	sessLarge, err := headless.Open(newConfig(stLarge), nil, headless.Options{Scale: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -100,9 +98,7 @@ func TestPerfBenchSuite(t *testing.T) {
 	}
 	metrics["open_1gb_sparse_ms"] = float64(time.Since(tSparse).Microseconds()) / 1000.0
 	sessLarge.Close()
-	if stLarge.unregisterCrashHook != nil {
-		stLarge.unregisterCrashHook()
-	}
+	closeBenchModel(stLarge)
 
 	// 5. Large log scroll frame p95 (100k lines quick, 1M lines full)
 	lineCount := 1_000_000
@@ -117,7 +113,7 @@ func TestPerfBenchSuite(t *testing.T) {
 	if mode == "quick" {
 		document.LargeFileThreshold = 1 << 20
 	}
-	stScroll := newStartupModelMode([]string{logPath}, filepath.Join(dir, "sscroll.json"), false)
+	stScroll := newStartupModelMode([]string{logPath}, filepath.Join(dir, "step-scroll", "session.json"), false)
 	document.LargeFileThreshold = oldThr
 	sessScroll, err := headless.Open(newConfig(stScroll), nil, headless.Options{Scale: 1})
 	if err != nil {
@@ -134,9 +130,7 @@ func TestPerfBenchSuite(t *testing.T) {
 	sort.Float64s(scrollTimes)
 	metrics["scroll_1m_p95_ms"] = benchPct(scrollTimes, 0.95)
 	sessScroll.Close()
-	if stScroll.unregisterCrashHook != nil {
-		stScroll.unregisterCrashHook()
-	}
+	closeBenchModel(stScroll)
 
 	// 6. Large literal search (64 MB quick, 256 MB full)
 	searchBytes := 256 << 20
@@ -161,7 +155,7 @@ func TestPerfBenchSuite(t *testing.T) {
 	_ = lf.Close()
 
 	// 7. Crash recovery flush latency
-	stRec := newStartupModelMode(nil, filepath.Join(dir, "srec.json"), false)
+	stRec := newStartupModelMode(nil, filepath.Join(dir, "step-recovery", "session.json"), false)
 	stRec.space.Current().Editor.Insert(string(bytes.Repeat([]byte("recovery payload line\n"), 2048)))
 	tRec := time.Now()
 	stRec.queueRecovery(false)
@@ -169,9 +163,7 @@ func TestPerfBenchSuite(t *testing.T) {
 		t.Fatal(err)
 	}
 	metrics["recovery_flush_ms"] = float64(time.Since(tRec).Microseconds()) / 1000.0
-	if stRec.unregisterCrashHook != nil {
-		stRec.unregisterCrashHook()
-	}
+	closeBenchModel(stRec)
 
 	encoded, err := json.Marshal(metrics)
 	if err != nil {
@@ -182,14 +174,32 @@ func TestPerfBenchSuite(t *testing.T) {
 	}
 }
 
+func closeBenchModel(st *model) {
+	if st == nil {
+		return
+	}
+	for _, doc := range st.space.Documents {
+		st.dropDocPerfCaches(doc)
+		if async := st.asyncHighlighters[doc]; async != nil {
+			async.Close()
+			delete(st.asyncHighlighters, doc)
+		}
+		if lf := doc.LargeFile(); lf != nil {
+			_ = lf.Close()
+		}
+	}
+	if st.recoveryWriter != nil {
+		_ = st.recoveryWriter.Wait()
+	}
+	if st.unregisterCrashHook != nil {
+		st.unregisterCrashHook()
+	}
+}
+
 func measureKeypressP99(t *testing.T, filePath, sessionPath string, iters int) float64 {
 	t.Helper()
 	st := newStartupModelMode([]string{filePath}, sessionPath, false)
-	defer func() {
-		if st.unregisterCrashHook != nil {
-			st.unregisterCrashHook()
-		}
-	}()
+	defer closeBenchModel(st)
 	sess, err := headless.Open(newConfig(st), nil, headless.Options{Scale: 1})
 	if err != nil {
 		t.Fatal(err)

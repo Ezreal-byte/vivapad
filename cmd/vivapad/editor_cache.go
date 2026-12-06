@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/vivaui/viva/gfx"
 	"vivapad/internal/crashguard"
@@ -33,11 +34,19 @@ type docTextCacheEntry struct {
 	value    string
 }
 
+const asyncFoldDebounce = 120 * time.Millisecond
+
 type asyncFoldEntry struct {
 	mu       sync.Mutex
-	revision uint64
-	mode     string
-	pending  bool
+	doneRev  uint64
+	doneMode string
+	hasDone  bool
+	wantRev  uint64
+	wantMode string
+	wantText string
+	hasWant  bool
+	running  bool
+	closed   bool
 	regions  []syntax.FoldRegion
 }
 
@@ -63,7 +72,14 @@ func (state *model) cachedDocText(doc *document.Document) string {
 
 func (state *model) dropDocPerfCaches(doc *document.Document) {
 	delete(state.docTextCache, doc)
-	delete(state.asyncFoldCache, doc)
+	if entry := state.asyncFoldCache[doc]; entry != nil {
+		entry.mu.Lock()
+		entry.closed = true
+		entry.wantText = ""
+		entry.hasWant = false
+		entry.mu.Unlock()
+		delete(state.asyncFoldCache, doc)
+	}
 }
 
 func (state *model) asyncFoldRegions(doc *document.Document, mode, value string) []syntax.FoldRegion {
@@ -77,29 +93,68 @@ func (state *model) asyncFoldRegions(doc *document.Document, mode, value string)
 		state.asyncFoldCache[doc] = entry
 	}
 	entry.mu.Lock()
-	if entry.revision == rev && entry.mode == mode && !entry.pending {
+	if entry.hasDone && entry.doneRev == rev && entry.doneMode == mode {
 		regions := entry.regions
 		entry.mu.Unlock()
 		return regions
 	}
 	existing := entry.regions
-	if !entry.pending || entry.revision != rev || entry.mode != mode {
-		entry.pending = true
-		entry.revision = rev
-		entry.mode = mode
-		targetRev := rev
-		targetMode := mode
-		snapshot := value
+	if !entry.hasWant || entry.wantRev != rev || entry.wantMode != mode {
+		entry.wantRev = rev
+		entry.wantMode = mode
+		entry.wantText = value
+		entry.hasWant = true
+	}
+	if !entry.running && !entry.closed {
+		entry.running = true
+		delay := time.Duration(0)
+		if entry.hasDone {
+			delay = asyncFoldDebounce
+		}
 		inv := &state.invalidator
 		crashguard.Go(func() {
-			computed := syntax.FoldRegions(targetMode, snapshot)
-			entry.mu.Lock()
-			if entry.revision == targetRev && entry.mode == targetMode {
+			for {
+				if delay > 0 {
+					time.Sleep(delay)
+				}
+				entry.mu.Lock()
+				if entry.closed || !entry.hasWant || (entry.hasDone && entry.wantRev == entry.doneRev && entry.wantMode == entry.doneMode) {
+					entry.wantText = ""
+					entry.hasWant = false
+					entry.running = false
+					entry.mu.Unlock()
+					return
+				}
+				targetRev := entry.wantRev
+				targetMode := entry.wantMode
+				snapshot := entry.wantText
+				entry.wantText = ""
+				entry.hasWant = false
+				entry.mu.Unlock()
+
+				computed := syntax.FoldRegions(targetMode, snapshot)
+
+				entry.mu.Lock()
+				if entry.closed {
+					entry.running = false
+					entry.mu.Unlock()
+					return
+				}
 				entry.regions = computed
-				entry.pending = false
+				entry.doneRev = targetRev
+				entry.doneMode = targetMode
+				entry.hasDone = true
+				more := entry.hasWant && (entry.wantRev != entry.doneRev || entry.wantMode != entry.doneMode)
+				if !more {
+					entry.running = false
+				}
+				entry.mu.Unlock()
+				inv.Invalidate()
+				if !more {
+					return
+				}
+				delay = asyncFoldDebounce
 			}
-			entry.mu.Unlock()
-			inv.Invalidate()
 		})
 	}
 	entry.mu.Unlock()
