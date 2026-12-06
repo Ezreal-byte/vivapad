@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/text"
+	"vivapad/internal/crashguard"
 	"vivapad/internal/datetime"
 	"vivapad/internal/document"
 	"vivapad/internal/external"
@@ -14,6 +15,31 @@ import (
 )
 
 func (state *model) command(command string) {
+	crashguard.Log("cmd:%s", command)
+	if state.handleDebugCrashCommand(command) {
+		return
+	}
+	// Submenu-bridge entries switch active popup without canceling IME composition or macro focus.
+	switch command {
+	case encodingSubmenuCommand:
+		state.selectTopMenu(4)
+		return
+	case languageSubmenuCommand:
+		state.selectTopMenu(5)
+		return
+	case settingsSubmenuCommand:
+		state.selectTopMenu(6)
+		return
+	case macroSubmenuCommand:
+		state.selectTopMenu(8)
+		return
+	case runSubmenuCommand:
+		state.selectTopMenu(9)
+		return
+	case windowSubmenuCommand:
+		state.selectTopMenu(11)
+		return
+	}
 	if doc := state.space.Current(); doc.LargeFile() != nil {
 		if view := state.largeView(doc, state.activePane); view.preedit != nil {
 			switch command {
@@ -345,6 +371,8 @@ func (state *model) command(command string) {
 		state.startUpdate(false)
 	case debugHelpCommand:
 		state.openHelp(debugHelp)
+	case feedbackHelpCommand:
+		state.openFeedbackDialog()
 	case projectPageHelpCommand, userGuideHelpCommand, commandLineHelpCommand, columnModeHelpCommand:
 		state.openHelpLink(command, app.OpenURL)
 	case "Monitoring (tail -f)":
@@ -1090,5 +1118,7 @@ func (state *model) command(command string) {
 		doc.SetEncoding(document.GB18030)
 	case "Windows-1252":
 		doc.SetEncoding(document.Windows1252)
+	default:
+		state.ensureWorkbench().Execute(command, modelCommandContext{state: state})
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"vivapad/internal/recovery"
 	"vivapad/internal/runcommand"
 	"vivapad/internal/session"
+	"vivapad/internal/sharepack"
 	"vivapad/internal/shortcuts"
 	"vivapad/internal/syntax"
 )
@@ -29,6 +30,7 @@ func newStartupModelMode(paths []string, sessionPath string, independent bool) *
 	state := newModel()
 	state.sessionPath = sessionPath
 	state.overlaySessionRequired = true
+	defer state.initCrashGuard()
 	defer state.scanLargeRecovery()
 	state.independentWindow = independent
 	if sessionPath != "" {
@@ -38,6 +40,9 @@ func newStartupModelMode(paths []string, sessionPath string, independent bool) *
 		} else {
 			state.notice = "User languages not restored: " + err.Error()
 		}
+		_, _ = syntax.LoadLanguagePacks(filepath.Join(filepath.Dir(sessionPath), "langpacks"))
+		state.loadSavedCustomThemes()
+		state.loadSavedLogRuleSets()
 		state.projectsPath = filepath.Join(filepath.Dir(sessionPath), "projects.json")
 		if groups, err := projects.Load(state.projectsPath); err == nil {
 			state.projects.groups = groups
@@ -193,7 +198,8 @@ func defaultSessionPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(root, "VivaPad", "session.json"), nil
+	dir := sharepack.ResolveConfigDir(filepath.Join(root, "VivaPad"))
+	return filepath.Join(dir, "session.json"), nil
 }
 
 func (state *model) restoreStartupDraftsOrRecovery(explicitActive *document.Document, storedPaths []string) {

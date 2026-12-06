@@ -75,8 +75,15 @@ func RunSampleCommand(overrideCmd string, in io.Reader, out io.Writer) error {
 			res.Message = "Formatted cURL command"
 		}
 	default:
-		res.Status = "error"
-		res.Message = fmt.Sprintf("unknown sample command %q", cmdID)
+		if exRes, handled := RunOfficialExample(cmdID, req.Input.Text); handled {
+			exRes.V = ProtocolVersion
+			exRes.Type = "result"
+			exRes.ID = req.ID
+			res = exRes
+		} else {
+			res.Status = "error"
+			res.Message = fmt.Sprintf("unknown sample command %q", cmdID)
+		}
 	}
 	encoded, err := json.Marshal(res)
 	if err != nil {

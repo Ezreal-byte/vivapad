@@ -18,7 +18,7 @@ type foldCache struct {
 }
 
 func (state *model) foldRegions(doc *document.Document) []syntax.FoldRegion {
-	value, mode := doc.Editor.String(), state.languageFor(doc)
+	value, mode := state.cachedDocText(doc), state.languageFor(doc)
 	if cached, ok := state.foldCache[doc]; ok && cached.value == value && cached.mode == mode {
 		return cached.regions
 	}

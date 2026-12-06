@@ -1,34 +1,20 @@
 package main
 
 import (
-	"context"
-	"os"
-	"runtime"
-	"time"
-
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+	"os"
+	"runtime"
+	"time"
 	"vivapad/internal/datetime"
 	"vivapad/internal/document"
-	"vivapad/internal/drafttrash"
-	"vivapad/internal/editorconfig"
 	"vivapad/internal/external"
 	"vivapad/internal/foldertree"
-	"vivapad/internal/hashops"
-	"vivapad/internal/localhistory"
-	"vivapad/internal/macro"
-	"vivapad/internal/outline"
-	"vivapad/internal/preferences"
 	"vivapad/internal/printing"
-	"vivapad/internal/recent"
 	"vivapad/internal/recovery"
 	"vivapad/internal/runcommand"
-	"vivapad/internal/searchfiles"
 	"vivapad/internal/shortcuts"
-	"vivapad/internal/syntax"
-	"vivapad/internal/websearch"
 	"vivapad/internal/workspace"
 )
 
@@ -395,607 +381,94 @@ type lightweightPlainCacheEntry struct {
 }
 
 type model struct {
-	m5                            *m5Dialog
-	hexView                       *hexDialog
-	hexOffer                      *hexOffer
-	batchConvert                  *batchConvertDialog
-	nppImport                     *nppImportDialog
-	commandPalette                *commandPalette
-	paletteMRU                    []string
-	lastMenuHover                 gfx.ID
-	tabDragDoc                    *document.Document
-	tabDragPane                   int
-	tabDragStartX, tabDragX       float32
-	tabDragStartY, tabDragY       float32
-	tabDropSplitZone              int
-	tabCloseLockedWidth           float32
-	tabDragging                   bool
-	tabDragTarget                 int
-	leftDockCustomWidth           float32
-	leftDockResizing              bool
-	leftDockResizeStartX          float32
-	leftDockResizeStartW          float32
-	resultCustomHeight            float32
-	resultResizing                bool
-	resultResizeStartY            float32
-	resultResizeStartH            float32
-	monitorPaused                 map[*document.Document]bool
-	editorContext                 editorContextMenu
-	tabContext                    tabContextMenu
-	toast                         toastState
-	styles                        preferences.Styles
-	editorStyle                   *editorStyleCache
-	udlPath                       string
-	udls                          []syntax.UDL
-	udlHighlights                 map[*document.Document]udlHighlightCache
-	projectsPath                  string
-	projects                      projectPanel
-	externalWatcher               *externalWatcher
-	externalBindings              map[*document.Document]externalBinding
-	externalChanges               map[*document.Document]string
-	externalWatchFailed           bool
-	launchWindow                  func(...string) error
-	independentWindow             bool
-	shortcuts                     *shortcuts.Registry
-	mapper                        *shortcutMapper
-	prefMapper                    *shortcutMapper
-	statusPopup                   statusPopup
-	invalidator                   app.Invalidator
-	application                   *app.Application
-	largeViews                    map[*document.Document][2]*largeView
-	largeDragDoc                  *document.Document
-	largeDrag, largeDragPane      int
-	largeSearch                   *largeSearchJob
-	largeEnd                      *largeEndJob
-	largeCopy                     *largeCopyJob
-	largeNoticeDoc                *document.Document
-	largeNoticeText               string
-	largeReplace                  *largeReplaceRequest
-	largeReplaceConfirmOpen       bool
-	overlayEnableDoc              *document.Document
-	largeSave                     *overlaySaveJob
-	overlayJournals               map[*document.Document]*overlayJournal
-	overlaySessionRequired        bool
-	largeRecovery                 []largeRecoveryCandidate
-	largeResultRevision           uint64
-	largeResultOverlayVersion     uint64
-	largeResultOverlay            bool
-	outlineFilter                 *text.Editor
-	outlineFilterFocus            bool
-	outlineExpanded               map[string]bool
-	outlineSelectedPath           string
-	outlineSelectedLine           int
-	outlineOffset                 int
-	outlinePageRows               int
-	outlineCacheDoc               *document.Document
-	outlineCacheLen               int
-	outlineCacheHash              uint64
-	outlineCacheMode              string
-	outlineNodes                  []outline.Node
-	outlineErr                    error
-	outlineFlat                   []outline.FlatNode
-	outlineCopyFn                 func(string) error
-	markdownScrollY               float32
-	markdownMaxScroll             float32
-	space                         *workspace.Workspace
-	editors                       map[*document.Document]*components.CodeEditor
-	secondEditors                 map[*document.Document]*components.CodeEditor
-	eolLabels                     [2][]string
-	paneDocs                      [2]*document.Document
-	paneOwner                     map[*document.Document]int
-	paneTabOffset                 [2]int
-	paneTabVisible                [2]int
-	paneTabIndex                  [2]int
-	paneTabAnchor                 [2]*document.Document
-	paneTabScratch                [2][]*document.Document
-	splitEnabled                  bool
-	splitHorizontal               bool
-	focusViewRequested            bool
-	focusViewArmed                bool
-	activePane                    int
-	compositionOwner              compositionOwner
-	compositionGeneration         uint64
-	provisional                   provisionalComposition
-	legacyRecovery                map[*document.Document]*recovery.Tab // nil tab means clean before preedit
-	compositionFallback           map[*text.Editor]bool
-	requestLinuxComposition       bool
-	splitRatio                    float32
-	splitDragging                 bool
-	splitWidth                    float32
-	splitHeight                   float32
-	activeBottomDock              string
-	pipelineUI                    *pipelineUIState
-	replaceExcluded               map[string]bool
-	liveSearchDoc                 *document.Document
-	liveSearchMark                text.Span
-	detectedLangs                 map[*document.Document]detectedLangEntry
-	gbkProbeCache                 map[*document.Document]gbkProbeEntry
-	editorConfigs                 map[*document.Document]editorconfig.Properties
-	dismissedSmartPill            map[*document.Document]string
-	dismissedDecodeText           string
-	outlineVisible                bool
-	markdownPreviewOpen           bool
-	markdownSync                  markdownPreviewSyncState
-	saveHTMLPicker                func(app.SaveFileOptions) (string, error)
-	saveLargeFilePicker           func(app.SaveFileOptions) (string, error)
-	languages                     map[*document.Document]string
-	languageFilter                *text.Editor
-	syntax                        syntax.Highlighter
-	multilineHighlighters         map[*document.Document]*syntax.MultilineHighlighter
-	goHighlighters                map[*document.Document]*syntax.GoHighlighter
-	json5Highlighters             map[*document.Document]*syntax.JSON5Highlighter
-	innoHighlighters              map[*document.Document]*syntax.InnoHighlighter
-	asn1Highlighters              map[*document.Document]*syntax.ASN1Highlighter
-	kixHighlighters               map[*document.Document]*syntax.KixHighlighter
-	csoundHighlighters            map[*document.Document]*syntax.CSoundHighlighter
-	rebolHighlighters             map[*document.Document]*syntax.REBOLHighlighter
-	avsHighlighters               map[*document.Document]*syntax.AviSynthHighlighter
-	freeBasicHighlighters         map[*document.Document]*syntax.FreeBasicHighlighter
-	oscriptHighlighters           map[*document.Document]*syntax.OScriptHighlighter
-	pureBasicHighlighters         map[*document.Document]*syntax.PureBasicHighlighter
-	gui4CliHighlighters           map[*document.Document]*syntax.Gui4CliHighlighter
-	txt2tagsHighlighters          map[*document.Document]*syntax.Txt2tagsHighlighter
-	hollywoodHighlighters         map[*document.Document]*syntax.HollywoodHighlighter
-	visualPrologHighlighters      map[*document.Document]*syntax.VisualPrologHighlighter
-	escriptHighlighters           map[*document.Document]*syntax.ESCRIPTHighlighter
-	baanHighlighters              map[*document.Document]*syntax.BaanCHighlighter
-	serverPageHighlighters        map[*document.Document]*syntax.ServerPageHighlighter
-	resourceHighlighters          map[*document.Document]*syntax.ResourceHighlighter
-	ansiBackgrounds               map[*document.Document]*syntax.ANSIBackground
-	query                         *text.Editor
-	incrementQuery                *text.Editor
-	incrementOpen                 bool
-	incrementMatchCase            bool
-	incrementHighlight            bool
-	incrementCount                bool
-	incrementStatus               string
-	incrementMatches              []text.Span
-	incrementFocusPending         bool
-	incrementReturnFocusRequested bool
-	incrementReturnFocusArmed     bool
-	incrementDocument             *document.Document
-	incrementValue                string
-	replacement                   *text.Editor
-	goToField                     *text.Editor
-	filesRoot                     *text.Editor
-	filesPattern                  *text.Editor
-	searchOptions                 document.SearchOptions
-	searchInSelection             bool
-	searchEngineCache             searchEngineCache
-	marks                         searchMarkCache
-	markedDocument                *document.Document
-	markedValue                   string
-	markedSpans                   []text.Span
-	markedTracking                indicatorTracker
-	styledMarks                   map[*document.Document]*styleMarkState
-	largeStyledTokens             map[*document.Document][tokenStyleCount]string
-	markDialogOpen                bool
-	markFocusPending              bool
-	markBookmarkLine              bool
-	markPurge                     bool
-	markInSelection               bool
-	markWrap                      bool
-	markMode                      string
-	markDotAll                    bool
-	bookmarks                     map[*document.Document]*bookmarkState
-	folded                        map[*document.Document]map[int]bool
-	foldCache                     map[*document.Document]foldCache
-	hiddenLines                   map[*document.Document][]hiddenLineRange
-	hiddenValue                   map[*document.Document]string
-	readOnly                      map[*document.Document]bool
-	pinned                        map[*document.Document]bool
-	tabColors                     map[*document.Document]uint8
-	folderRoots                   []string
-	folderVisible                 bool
-	documentMapVisible            bool
-	documentMapDragging           bool
-	documentMapContent            gfx.Rect
-	documentMapViewHeight         float32
-	syncVertical                  bool
-	syncHorizontal                bool
-	syncNeedsCapture              bool
-	syncScrollOffsetY             float32
-	syncScrollOffsetX             float32
-	syncScrollSeenY               [2]float32
-	syncScrollSeenX               [2]float32
-	syncScrollDocs                [2]*document.Document
-	summaryOpen                   bool
-	helpMode                      uint8
-	helpDetails                   buildDetails
-	helpCopyStatus                string
-	summary                       documentSummary
-	monitors                      map[*document.Document]*fileMonitor
-	closeWindow                   func()
-	requestFullscreen             func(bool) error
-	fullscreen                    bool
-	distractionFree               bool
-	distractionFreeEntering       bool
-	requestAlwaysOnTop            func(bool) error
-	alwaysOnTop                   bool
-	requestDecoration             func(bool, func(error)) error
-	postIt                        postItMode
-	functionListVisible           bool
-	documentListVisible           bool
-	documentListRows              []documentListRow
-	documentListRowIDs            [2]map[*document.Document]int
-	documentListNextRowID         int
-	documentListOffset            int
-	documentListVisibleRows       int
-	documentListAnchor            *document.Document
-	documentListAnchorPane        int
-	documentListFocusRequested    bool
-	activeLeftDock                string
-	characterVisible              bool
-	characterHTML                 bool
-	characterOffset               int
-	characterPageRows             int
-	characterTable                *characterTable
-	functionFilter                *text.Editor
-	functionFilterFocus           bool
-	functionSymbols               map[*document.Document]functionSymbolCache
-	functionMatches               []int
-	functionRowIDBase             int
-	functionOffset                int
-	functionSelected              int
-	functionPageRows              int
-	functionLastQuery             string
-	functionPaintDoc              *document.Document
-	functionPaintValue            string
-	functionPaintMode             string
-	folderExpanded                map[string]bool
-	folderCache                   map[string][]foldertree.Entry
-	folderRowsSnapshot            []folderRow
-	folderSelected                string
-	folderOffset                  int
-	folderRowHits                 []folderRowHit
-	folderNextRowID               int
-	folderOps                     folderWorkspaceOps
-	folderFocusPath               string
-	folderWatchRefreshPending     bool
-	folderWatcher                 *foldertree.Watcher
-	folderWatching                map[string]os.FileInfo
-	folderWatchUnavailable        bool
-	revealPath                    func(string) error
-	openConsole                   func(external.ConsoleKind, string) error
-	launchSelectedFile            func(string) error
-	revealSelectedPath            func(string) error
-	trashPath                     func(string) error
-	pendingTrash                  *trashRequest
-	readOnlyDragDoc               *document.Document
-	readOnlyDragPane              int
-	selectAnchors                 [2]selectAnchor
-	rectangles                    [2]rectangleSelection
-	multiSelections               [2]multiSelectionState
-	multiSelectOptions            document.SearchOptions
-	multiSelectionHistory         [2][]multiSelectionTransition
-	multiSelectionHistoryIndex    [2]int
-	rectangleHistory              [2][]rectangleTransition
-	rectangleHistoryIndex         [2]int
-	altEditorGesture              altEditorGesture
-	searchOpen                    bool
-	searchFocusPending            bool
-	goToOpen                      bool
-	filesDialogOpen               bool
-	filesReplaceMode              bool
-	filesRecursive                bool
-	filesEncoding                 document.Encoding
-	filesSearching                bool
-	filesMessage                  string
-	filesApplying                 bool
-	replaceConfirmOpen            bool
-	replacePlan                   *searchfiles.ReplacePlan
-	resultsOpen                   bool
-	fileResults                   searchfiles.Result
-	logFilter                     *logFilterState
-	timeSliceUI                   *timeSliceUIState
-	csvTables                     map[*document.Document]*csvTableState
-	largeOpenDuration             map[*document.Document]time.Duration
-	compressedArchives            map[*document.Document]*compressedDocMeta
-	localHistoryStore             *localhistory.Store
-	localHistoryUI                *localHistoryUIState
-	draftTrashStore               *drafttrash.Store
-	draftTrashUI                  *draftTrashUIState
-	clipboardRing                 []clipboardRingEntry
-	clipboardRingUI               *clipboardRingUIState
-	largeTypingRuns               map[*document.Document]*largeTypingTracker
-	groupLargeTypingUndo          bool
-	scratchTitleCache             map[*document.Document]scratchTitleCacheEntry
-	nextAutoTokenStyle            int
-	snippetsUI                    *snippetsUIState
-	extensions                    *extensionUIState
-	resultRowIDs                  []gfx.ID
-	resultNextRowID               int
-	resultDocument                *document.Document
-	resultDocuments               []*document.Document
-	resultOpenDocuments           bool
-	resultQuery                   string
-	resultOffset                  int
-	resultSelected                int
-	resultVisible                 int
-	resultScrolled                bool
-	resultFocusRequested          bool
-	resultFocusArmed              bool
-	resultFocusMode               bool
-	resultReturnToEditor          bool
-	searchCancel                  context.CancelFunc
-	searchReplies                 fileSearchMailbox
-	menuOpen                      int
-	fileMenuOffset                int
-	fileMenuVisible               int
-	printJob                      func(printing.Job) (int, error)
-	menuOverflowOpen              bool
-	menuFirstHidden               int
-	windowSortMenuOpen            bool
-	windowRecentOffset            int
-	windowRecentVisible           int
-	windowsDialogOpen             bool
-	windowsDialogPane             int
-	windowsRows                   []*document.Document
-	windowsRowIDs                 map[*document.Document]gfx.ID
-	windowsNextRowID              int
-	windowsSelected               map[*document.Document]bool
-	windowsFocused                *document.Document
-	windowsOffset                 int
-	windowsVisible                int
-	windowsSort                   windowSortCommand
-	windowsHasSort                bool
-	windowsMessage                string
-	languageOffset                int
-	languageVisible               int
-	nativeMenuBar                 bool
-	recentOpen                    bool
-	charsetMenuOpen               bool
-	charsetOffset                 int
-	charsetVisible                int
-	savedMacroMenuOpen            bool
-	savedMacroOffset              int
-	savedMacroVisible             int
-	lineMenuOpen                  bool
-	insertDateOpen                bool
-	hashMenuOpen                  bool
-	productivityMenu              string
-	comparison                    *compareView
-	symbolMenuOpen                bool
-	viewTabMenuOpen               bool
-	namedBrowserMenuOpen          bool
-	openNamedBrowser              func(external.NamedBrowser, string) error
-	postBrowserResult             func(func())
-	namedBrowserRequest           uint64
-	foldMenuOpen                  bool
-	foldMenuUnfold                bool
-	viewTabOffset                 int
-	viewTabVisible                int
-	viewMenuOffset                int
-	viewMenuVisible               int
-	editMenuOffset                int
-	editMenuVisible               int
-	searchMenuOffset              int
-	searchMenuVisible             int
-	hashMenuIndex                 int
-	hashAlgorithm                 hashops.Algorithm
-	hashDialogOpen                bool
-	hashMode                      hashDialogMode
-	hashInput                     *text.Editor
-	hashInputLayout               components.TextareaLayout
-	hashResultLayout              components.TextareaLayout
-	hashResult                    string
-	hashTextKey                   hashTextKey
-	hashError                     string
-	hashEachLine                  bool
-	hashFocus                     bool
-	lineMenuOffset                int
-	lineMenuVisible               int
-	caseMenuOpen                  bool
-	commentMenuOpen               bool
-	eolMenuOpen                   bool
-	sessionMenuOpen               bool
-	bookmarkMenuOpen              bool
-	changeHistoryMenuOpen         bool
-	markJumpMenuOpen              bool
-	markJumpPrevious              bool
-	styleMenuMode                 string
-	closeMultipleMenuOpen         bool
-	containingMenuOpen            bool
-	autoMenuOpen                  bool
-	selectedSearchMenuOpen        bool
-	wordCompletion                *wordCompletionState
-	calltip                       *calltipState
-	wordFocusPending              bool
-	blankMenuOpen                 bool
-	copyPathsMenuOpen             bool
-	pasteSpecialOpen              bool
-	onSelectionMenuOpen           bool
-	multiAllMenuOpen              bool
-	multiNextMenuOpen             bool
-	menuPointerShift              bool
-	readOnlyMenuOpen              bool
-	dateTimeDialogOpen            bool
-	webSearch                     websearch.Config
-	webSearchOpen                 bool
-	webSearchChoice               string
-	webSearchDraft                *text.Editor
-	webSearchError                string
-	webSearchErrorTemplate        string
-	dateTimeFocus                 bool
-	dateTimeDraft                 *text.Editor
-	dateTimeDraftReverse          bool
-	dateTimeError                 string
-	dateTimeFormat                string
-	dateTimeReverse               bool
-	clock                         func() time.Time
-	recentPath                    string
-	recentEntries                 []recent.Entry
-	closedPath                    string
-	closedHistory                 []recent.Entry
-	draftTrashPath                string
-	pendingSystemDocuments        []string
-	pendingClose                  int
-	batchActive                   bool
-	batchQueue                    []closeTarget
-	batchKeep                     *document.Document
-	batchClosed                   int
-	pendingReload                 int
-	renameDoc                     *document.Document
-	renameSource                  *document.Document
-	renameField                   *text.Editor
-	renamePlan                    *document.RenamePlan
-	renameFocus                   bool
-	notice                        string
-	noChangeNoticeDoc             *document.Document
-	noChangeNoticeRevision        uint64
-	showLineNumbers               bool
-	stickyScroll                  bool
-	changeHistoryView             string
-	showWhitespace                bool
-	showEOL                       bool
-	showIndentGuides              bool
-	showWrapSymbol                bool
-	showNonPrinting               bool
-	showControls                  bool
-	npcMode                       string
-	npcIncludeControls            bool
-	representations               []components.CodeRepresentation
-	representationsReady          bool
-	lightweightPlainCache         map[*document.Document]lightweightPlainCacheEntry
-	fontSize                      int
-	subFontSize                   int
-	zoomSync                      bool
-	wrap                          bool
-	tabWidth                      int
-	indentMode                    string
-	autoIndent                    bool
-	autoClose                     bool
-	preferencesPath               string
-	themeChoice                   preferences.Theme
-	nativeThemeChoice             preferences.Theme
-	renderTheme                   syntax.Theme
-	stopAppearanceWatch           func()
-	themeMenuOpen                 bool
-	printSettings                 printing.Settings
-	preferencesOpen               bool
-	preferencesPage               int
-	preferencesSearch             *text.Editor
-	preferencesScrollY            float32
-	preferencesMaxScroll          float32
-	prefsCustomWidth              float32
-	prefsCustomHeight             float32
-	prefsResizeMode               int
-	prefsResizeStartX             float32
-	prefsResizeStartY             float32
-	prefsResizeStartW             float32
-	prefsResizeStartH             float32
-	language                      string
-	uiTextSize                    string
-	showTabNumbers                bool
-	restorePreviousSession        bool
-	restoreUnsavedChanges         bool
-	restoreTemporaryFiles         bool
-	adminSaveCacheMinutes         int
-	adminSaveCacheDraft           *text.Editor
-	editorFontFamily              string
-	rainbowCSV                    bool
-	autoDetectLanguage            bool
-	editorConfigEnabled           bool
-	autoCheckUpdates              bool
-	autoUpdate                    bool
-	updateChannel                 string
-	chineseUI                     bool
-	systemLanguages               func() []string
-	resetPreferencesPending       bool
-	preferencesNotice             string
-	updates                       updateUI
-	searchAssist                  searchAssistState
-	autoSave                      autoSaveState
-	gitStatus                     gitStatusState
-	printFields                   [6]*text.Editor
-	printFieldSelected            int
-	printVariableIndex            int
-	printVariableOpen             bool
-	columnDialogOpen              bool
-	columnFocus                   bool
-	columnNumber                  bool
-	columnText                    *text.Editor
-	columnInitial                 *text.Editor
-	columnIncrement               *text.Editor
-	columnRepeat                  *text.Editor
-	columnBase                    int
-	columnUppercase               bool
-	columnLeading                 document.ColumnLeading
-	columnError                   string
-	byteRangeOpen                 bool
-	byteRangeInitialized          bool
-	byteRangeMode                 int
-	byteRangeStart                *text.Editor
-	byteRangeEnd                  *text.Editor
-	byteRangeUp                   bool
-	byteRangeWrap                 bool
-	byteRangeError                string
-	byteRangeFocus                bool
-	saveSessionOptionsOpen        bool
-	saveSessionIncludeWorkspace   bool
-	saveSessionError              string
-	saveSessionPicker             func(app.SaveFileOptions, app.SaveFileCheckbox) (app.SaveFileSelection, error)
-	authorizeSave                 func(string, []byte, []byte) error
-	launchAdministrator           func(string) error
-	tabOffset                     int
-	tabActive                     int
-	tabVisible                    int
-	tabHitIndices                 map[*document.Document]int
-	tabNextHitIndex               int
-	tabPicker                     tabOverflowPickerState
-	allowClose                    func()
-	sessionPath                   string
-	sessionDraftsPath             string
-	unrestoredDrafts              bool
-	removeRecovery                func(string) error
-	preserveDraftsBackup          func(string) (string, error)
-	closingDocs                   []*document.Document
-	closingTabSettings            map[*document.Document]sessionTabSettings
-	closingActive                 *document.Document
-	closingPaneDocs               [2]*document.Document
-	closingOwners                 map[*document.Document]int
-	closingSplit                  bool
-	closingActivePane             int
-	closingDivider                float32
-	recoveryPath                  string
-	recoveryWriter                *recovery.Writer
-	lastRecovery                  recovery.State
-	closingAccepted               bool
-	macroPath                     string
-	macroLast                     []macro.Step
-	namedMacroPath                string
-	namedMacros                   []macro.Named
-	macroSaveOpen                 bool
-	macroRunOpen                  bool
-	macroSourceOpen               bool
-	macroDialogFocus              bool
-	macroDialogError              string
-	macroName                     *text.Editor
-	macroCount                    *text.Editor
-	macroRunIndex                 int
-	macroUntilEOF                 bool
-	macroSourceOffset             int
-	macroSourceVisible            int
-	macroSteps                    []macro.Step
-	macroRecording                bool
-	macroSource                   *document.Document
-	macroTextBytes                int
-	runPath                       string
-	namedRuns                     []runcommand.Named
-	runLauncher                   func(runcommand.Prepared) error
-	runLast                       string
-	runDialogOpen                 bool
-	runSaveMode                   bool
-	runVariablesOpen              bool
-	runDialogFocus                bool
-	runDialogError                string
-	runInput                      *text.Editor
-	runName                       *text.Editor
-	runMenuOffset                 int
-	runMenuVisible                int
+	// Domain-grouped embedded sub-structs (P1-2 modularization).
+	modelLargeFileState
+	modelSyntaxThemeState
+	modelSearchReplaceState
+	modelMenuOverlayState
+	modelMacroRunState
+	modelTabDockState
+	modelDialogUIState
+	modelSessionSyncState
+	modelEditorAuxState
 
-	// changeView caches the change-margin decorations per document.
-	changeView map[*document.Document]*changeViewCache
+	// Direct core/literal-initialized fields.
+	udlHighlights          map[*document.Document]udlHighlightCache
+	projects               projectPanel
+	externalBindings       map[*document.Document]externalBinding
+	externalChanges        map[*document.Document]string
+	launchWindow           func(...string) error
+	space                  *workspace.Workspace
+	editors                map[*document.Document]*components.CodeEditor
+	secondEditors          map[*document.Document]*components.CodeEditor
+	paneDocs               [2]*document.Document
+	paneOwner              map[*document.Document]int
+	splitRatio             float32
+	languages              map[*document.Document]string
+	query                  *text.Editor
+	incrementQuery         *text.Editor
+	incrementCount         bool
+	replacement            *text.Editor
+	goToField              *text.Editor
+	filesRoot              *text.Editor
+	filesPattern           *text.Editor
+	markWrap               bool
+	markMode               string
+	bookmarks              map[*document.Document]*bookmarkState
+	folded                 map[*document.Document]map[int]bool
+	foldCache              map[*document.Document]foldCache
+	hiddenLines            map[*document.Document][]hiddenLineRange
+	hiddenValue            map[*document.Document]string
+	readOnly               map[*document.Document]bool
+	pinned                 map[*document.Document]bool
+	tabColors              map[*document.Document]uint8
+	folderRoots            []string
+	functionFilter         *text.Editor
+	functionSymbols        map[*document.Document]functionSymbolCache
+	functionSelected       int
+	folderExpanded         map[string]bool
+	folderCache            map[string][]foldertree.Entry
+	folderWatching         map[string]os.FileInfo
+	revealPath             func(string) error
+	openConsole            func(external.ConsoleKind, string) error
+	launchSelectedFile     func(string) error
+	revealSelectedPath     func(string) error
+	trashPath              func(string) error
+	multiSelectOptions     document.SearchOptions
+	filesRecursive         bool
+	resultSelected         int
+	menuOpen               int
+	openNamedBrowser       func(external.NamedBrowser, string) error
+	dateTimeFormat         string
+	clock                  func() time.Time
+	pendingClose           int
+	pendingReload          int
+	showLineNumbers        bool
+	stickyScroll           bool
+	changeHistoryView      string
+	showIndentGuides       bool
+	showControls           bool
+	npcMode                string
+	fontSize               int
+	subFontSize            int
+	tabWidth               int
+	indentMode             string
+	autoIndent             bool
+	autoClose              bool
+	printSettings          printing.Settings
+	language               string
+	uiTextSize             string
+	restorePreviousSession bool
+	adminSaveCacheMinutes  int
+	adminSaveCacheDraft    *text.Editor
+	rainbowCSV             bool
+	autoDetectLanguage     bool
+	editorConfigEnabled    bool
+	updateChannel          string
+	chineseUI              bool
+	lastRecovery           recovery.State
+	runLauncher            func(runcommand.Prepared) error
+	changeView             map[*document.Document]*changeViewCache
 }
 
 func newModel() *model {

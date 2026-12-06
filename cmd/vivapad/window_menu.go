@@ -132,7 +132,8 @@ func (state *model) paintOverflowMenu(canvas *gfx.Canvas, size gfx.Size) {
 	width := min(float32(180), size.Width-8)
 	x := size.Width - width - 4
 	count := 0
-	for index := state.menuFirstHidden; index < len(menuLabels); index++ {
+	for pos := state.menuFirstHidden; pos < len(topMenuBarOrder); pos++ {
+		index := topMenuBarOrder[pos]
 		if !menuHidden(index) {
 			count++
 		}
@@ -144,7 +145,8 @@ func (state *model) paintOverflowMenu(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.PushLayer(2)
 	state.paintElevatedSurface(canvas, gfx.Rect{X: x, Y: menuHeight, Width: width, Height: height}, 8)
 	row := 0
-	for index := state.menuFirstHidden; index < len(menuLabels); index++ {
+	for pos := state.menuFirstHidden; pos < len(topMenuBarOrder); pos++ {
+		index := topMenuBarOrder[pos]
 		if menuHidden(index) {
 			continue
 		}

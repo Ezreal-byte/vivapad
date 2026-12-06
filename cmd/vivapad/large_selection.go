@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 	"unicode/utf8"
+	"vivapad/internal/crashguard"
 
 	"vivapad/internal/document"
 	"vivapad/internal/largefile"
@@ -199,7 +200,7 @@ func (state *model) startLargeCopy(doc *document.Document, cut bool) {
 	state.largeCopy = job
 	state.notice = state.tr("Copying... (Esc to cancel)", "正在复制…（Esc 取消）")
 	readAt, wake := largeCopyReadAt, state.invalidator.Invalidate
-	go func() {
+	crashguard.Go(func() {
 		defer func() { close(job.done); wake() }()
 		if job.err = ctx.Err(); job.err != nil {
 			return
@@ -232,7 +233,7 @@ func (state *model) startLargeCopy(doc *document.Document, cut bool) {
 		} else if job.err = ctx.Err(); job.err == nil {
 			job.value = value.String()
 		}
-	}()
+	})
 }
 
 func (state *model) consumeLargeCopy() {

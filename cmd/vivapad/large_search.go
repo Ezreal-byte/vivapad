@@ -3,8 +3,11 @@ package main
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"vivapad/internal/crashguard"
 
 	"vivapad/internal/document"
+	"vivapad/internal/fastsearch"
 	"vivapad/internal/largefile"
 	"vivapad/internal/searchfiles"
 )
@@ -89,7 +92,7 @@ func (state *model) startLargeSearchWith(doc *document.Document, query string, o
 	}
 	state.notice = "Searching large file..."
 	wake := state.invalidator.Invalidate
-	go func() {
+	crashguard.Go(func() {
 		options := largefile.SearchOptions(job.options)
 		var reply largeSearchReply
 		if overlayMode {
@@ -100,14 +103,80 @@ func (state *model) startLargeSearchWith(doc *document.Document, query string, o
 			}
 		} else {
 			if all {
-				reply.result, reply.err = file.Search(ctx, query, options, largefile.MaxMatches)
+				if options.Regex && largefile.IsLineScopedPCRE(query) {
+					if _, re2Err := regexp.Compile(query); re2Err != nil {
+						reply.result, reply.err = file.SearchLinePCRE(ctx, query, options, largefile.MaxMatches)
+					} else {
+						reply.result, reply.err = searchLargeFast(ctx, file, query, options, largefile.MaxMatches)
+					}
+				} else {
+					reply.result, reply.err = searchLargeFast(ctx, file, query, options, largefile.MaxMatches)
+				}
 			} else {
-				reply.hit, reply.found, reply.err = file.Find(ctx, query, options, boundary, backward)
+				if options.Regex && largefile.IsLineScopedPCRE(query) {
+					if _, re2Err := regexp.Compile(query); re2Err != nil {
+						res, pErr := file.SearchLinePCRE(ctx, query, options, largefile.MaxMatches)
+						reply.err = pErr
+						if pErr == nil && len(res.Matches) > 0 {
+							reply.hit, reply.found = pickDirectionalMatch(res.Matches, boundary, backward)
+						}
+					} else {
+						reply.hit, reply.found, reply.err = file.Find(ctx, query, options, boundary, backward)
+					}
+				} else {
+					reply.hit, reply.found, reply.err = file.Find(ctx, query, options, boundary, backward)
+				}
 			}
 		}
 		job.reply <- reply
 		wake()
-	}()
+	})
+}
+
+func searchLargeFast(ctx context.Context, file *largefile.File, query string, opts largefile.SearchOptions, limit int) (largefile.SearchResult, error) {
+	if file.Progress().Size < 2<<20 {
+		return file.Search(ctx, query, opts, limit)
+	}
+	fres, err := fastsearch.SearchReaderAt(ctx, file, file.Progress().Size, query, fastsearch.Options{
+		MatchCase:  opts.MatchCase,
+		WholeWord:  opts.WholeWord,
+		Regex:      opts.Regex,
+		MaxMatches: limit,
+	}, nil)
+	if err != nil {
+		return largefile.SearchResult{}, err
+	}
+	out := largefile.SearchResult{Truncated: fres.Truncated, Matches: make([]largefile.Match, len(fres.Matches))}
+	for i, m := range fres.Matches {
+		out.Matches[i] = largefile.Match{
+			Line:    m.Line,
+			Column:  m.Column,
+			Offset:  m.Offset,
+			End:     m.End,
+			Preview: m.Preview,
+		}
+	}
+	return out, nil
+}
+
+func pickDirectionalMatch(matches []largefile.Match, boundary int64, backward bool) (largefile.Match, bool) {
+	if len(matches) == 0 {
+		return largefile.Match{}, false
+	}
+	if backward {
+		for i := len(matches) - 1; i >= 0; i-- {
+			if matches[i].Offset < boundary {
+				return matches[i], true
+			}
+		}
+		return matches[len(matches)-1], true
+	}
+	for _, m := range matches {
+		if m.Offset >= boundary {
+			return m, true
+		}
+	}
+	return matches[0], true
 }
 
 func (state *model) consumeLargeSearch() {

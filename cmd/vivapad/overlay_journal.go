@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+	"vivapad/internal/crashguard"
 
 	"vivapad/internal/document"
 	"vivapad/internal/overlaylog"
@@ -96,7 +97,7 @@ func (j *overlayJournal) flush(ctx context.Context) error {
 }
 func (j *overlayJournal) stop(discard ...bool) {
 	j.stopOnce.Do(func() {
-		go func() {
+		crashguard.Go(func() {
 			j.gate.Lock()
 			defer j.gate.Unlock()
 			if !j.closed {
@@ -106,7 +107,7 @@ func (j *overlayJournal) stop(discard ...bool) {
 				}
 				close(j.queue)
 			}
-		}()
+		})
 	})
 }
 func (j *overlayJournal) run() {
@@ -215,7 +216,7 @@ func (state *model) removeOverlayJournal(doc *document.Document) error {
 		// A prior shutdown may already have closed this worker. Retire that closed
 		// generation off-thread as well, under the same bounded wait.
 		reply := make(chan error, 1)
-		go func() { reply <- j.writer.Remove() }()
+		crashguard.Go(func() { reply <- j.writer.Remove() })
 		select {
 		case err = <-reply:
 		case <-ctx.Done():

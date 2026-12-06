@@ -112,7 +112,9 @@ func TestUTFConversionMenuLiteralSave(t *testing.T) {
 						t.Fatalf("encoding menu did not expose %s", candidate.label)
 					}
 				}
-				clickID(t, driver, menuScope.At(4))
+				if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+					t.Fatal(err)
+				}
 				clickID(t, driver, saveID)
 				if disk, err := os.ReadFile(file); err != nil || !bytes.Equal(disk, utfConversionMenuBytes(t, target.data)) || doc.Dirty() || doc.SavedEncoding() != target.format {
 					t.Fatalf("menu Save produced %x, %v, dirty=%t", disk, err, doc.Dirty())

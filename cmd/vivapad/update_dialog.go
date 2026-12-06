@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"vivapad/internal/crashguard"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -201,7 +202,7 @@ func (state *model) beginUpdate(download, quiet, automatic bool) {
 	job := &updateOperation{cancel: cancel, download: download, quiet: quiet, automatic: automatic}
 	panel.operation = job
 	engine, candidate := panel.engine, panel.candidate
-	go func() {
+	crashguard.Go(func() {
 		var result updateResult
 		if download {
 			result.prepared, result.err = engine.Prepare(ctx, candidate, func(progress updater.Progress) {
@@ -225,7 +226,7 @@ func (state *model) beginUpdate(download, quiet, automatic bool) {
 		}
 		job.mutex.Unlock()
 		state.invalidator.Invalidate()
-	}()
+	})
 }
 
 func (state *model) consumeUpdate() {

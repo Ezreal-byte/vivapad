@@ -76,6 +76,9 @@ func TestPreferencesShortcutOpensDialogAndShowsInPalette(t *testing.T) {
 	}
 	clickID(t, driver, preferencesCloseID)
 	pressPaletteShortcut(t, driver, gfx.ModifierShift)
+	if err := driver.Type("preferences"); err != nil {
+		t.Fatal(err)
+	}
 	wantBadge := formatShortcut(state.shortcuts.Binding("Preferences..."))
 	if wantBadge == "" {
 		t.Fatal("Preferences... shortcut badge is empty")

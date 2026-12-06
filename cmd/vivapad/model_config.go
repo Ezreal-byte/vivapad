@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"vivapad/assets"
+	"vivapad/internal/crashguard"
 	"vivapad/internal/document"
 	"vivapad/internal/macro"
 )
@@ -512,7 +513,7 @@ func newConfig(state *model) app.Config {
 			state.viewMenuOffset = min(max(0, state.viewMenuOffset+step), max(0, len(menuCommands[3])-state.viewMenuVisible))
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
-		if state.summaryOpen || state.helpMode != noHelp || state.webSearchOpen {
+		if state.summaryOpen || state.helpMode != noHelp || state.webSearchOpen || state.feedback.open || state.onboarding.open {
 			return gfx.EventResult{Handled: true}
 		}
 		if state.activeDock() == "characters" && (event.Target == characterPanelID || event.Target.Scope() == characterCellScope) {
@@ -761,7 +762,7 @@ func newConfig(state *model) app.Config {
 		if state.hexView != nil || state.mapper != nil || state.m5 != nil || state.batchConvert != nil || state.nppImport != nil || state.commandPalette != nil {
 			return gfx.EventResult{}
 		}
-		if state.saveSessionOptionsOpen || state.columnDialogOpen || state.preferencesOpen || state.runDialogOpen || state.summaryOpen || state.helpMode != noHelp || state.webSearchOpen || state.pendingClose >= 0 || state.pendingReload >= 0 || state.filesDialogOpen || state.replaceConfirmOpen || state.largeReplaceConfirmOpen || state.renameDoc != nil || state.renamePlan != nil || state.pendingTrash != nil || state.dateTimeDialogOpen || state.hashDialogOpen || state.windowsDialogOpen {
+		if state.saveSessionOptionsOpen || state.columnDialogOpen || state.preferencesOpen || state.runDialogOpen || state.summaryOpen || state.helpMode != noHelp || state.feedback.open || state.onboarding.open || state.webSearchOpen || state.pendingClose >= 0 || state.pendingReload >= 0 || state.filesDialogOpen || state.replaceConfirmOpen || state.largeReplaceConfirmOpen || state.renameDoc != nil || state.renamePlan != nil || state.pendingTrash != nil || state.dateTimeDialogOpen || state.hashDialogOpen || state.windowsDialogOpen {
 			return gfx.EventResult{}
 		}
 		if event.Phase == gfx.FileDropDrop {
@@ -871,7 +872,7 @@ func newConfig(state *model) app.Config {
 			}
 			return gfx.EventResult{Handled: true}
 		}
-		if state.summaryOpen || state.helpMode != noHelp || (state.localHistoryUI != nil && state.localHistoryUI.open) || (state.draftTrashUI != nil && state.draftTrashUI.open) {
+		if state.summaryOpen || state.helpMode != noHelp || state.feedback.open || state.onboarding.open || (state.localHistoryUI != nil && state.localHistoryUI.open) || (state.draftTrashUI != nil && state.draftTrashUI.open) {
 			return gfx.EventResult{Handled: true}
 		}
 		if state.webSearchOpen {
@@ -1104,6 +1105,34 @@ func newConfig(state *model) app.Config {
 				return gfx.EventResult{}
 			}
 			return gfx.EventResult{Handled: true}
+		}
+		if state.sharePackUI.open {
+			if event.Key == gfx.KeyEscape {
+				state.closeSharePackDialog()
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
+			return gfx.EventResult{}
+		}
+		if state.logMergeUI != nil && state.logMergeUI.open {
+			if event.Key == gfx.KeyEscape {
+				state.closeLogMergeDialog()
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
+			return gfx.EventResult{}
+		}
+		if state.onboarding.open {
+			if event.Key == gfx.KeyEscape {
+				state.closeOnboardingDialog()
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
+			return gfx.EventResult{}
+		}
+		if state.feedback.open {
+			if event.Key == gfx.KeyEscape {
+				state.closeFeedbackDialog()
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
+			return gfx.EventResult{}
 		}
 		if state.helpMode != noHelp {
 			if event.Key == gfx.KeyEscape {
@@ -1820,6 +1849,14 @@ func newConfig(state *model) app.Config {
 		state.consumeUpdate()
 	}
 	config.OnClosed = func() {
+		if state.globalHotkeyHandle != nil {
+			_ = state.globalHotkeyHandle.Close()
+			state.globalHotkeyHandle = nil
+		}
+		if state.unregisterCrashHook != nil {
+			state.unregisterCrashHook()
+			state.unregisterCrashHook = nil
+		}
 		state.cancelLogFilterJob()
 		state.cancelTimeSliceJob()
 		state.closeExtensionsRuntime()
@@ -1828,11 +1865,11 @@ func newConfig(state *model) app.Config {
 		state.largeSave, state.overlayEnableDoc = nil, nil
 		if closingSave != nil {
 			closingSave.cancel()
-			go func() {
+			crashguard.Go(func() {
 				<-closingSave.done
 				_ = closingSave.doc.FinishOverlaySave(closingSave.work)
 				_ = closingSave.doc.Close()
-			}()
+			})
 		}
 		if state.hexView != nil {
 			state.hexView.dispose()
@@ -1841,12 +1878,12 @@ func newConfig(state *model) app.Config {
 		if dialog := state.nppImport; dialog != nil && dialog.job != nil {
 			job := dialog.job
 			state.nppImport = nil
-			go func() {
+			crashguard.Go(func() {
 				<-job.done
 				if job.reply.writer != nil {
 					job.reply.writer.close()
 				}
-			}()
+			})
 		}
 		state.closeCommandPalette()
 		if dialog := state.batchConvert; dialog != nil && dialog.job != nil {
@@ -1854,6 +1891,7 @@ func newConfig(state *model) app.Config {
 		}
 		state.closeUpdates()
 		state.cleanupAllCompressedArchives()
+		state.cleanupMergedLogTemps()
 		state.unwatchAppearance()
 		state.nativeThemeChoice = ""
 		state.cancelFileSearch()

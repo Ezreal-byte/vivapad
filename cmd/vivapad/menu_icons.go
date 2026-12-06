@@ -257,7 +257,7 @@ func menuCommandIcon(command string) (gfx.Icon, bool) {
 		return terminalIcon, true
 	case "Sort By":
 		return sortIcon, true
-	case aboutHelpCommand, debugHelpCommand, projectPageHelpCommand, userGuideHelpCommand, commandLineHelpCommand:
+	case aboutHelpCommand, debugHelpCommand, feedbackHelpCommand, onboardingCommand, projectPageHelpCommand, userGuideHelpCommand, commandLineHelpCommand:
 		return infoIcon, true
 	case "Select and Find Next":
 		return searchIcon, true

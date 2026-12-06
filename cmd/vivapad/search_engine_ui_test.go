@@ -269,8 +269,19 @@ func TestLargePCREErrorAndSelectionReplacementGuard(t *testing.T) {
 	}
 	defer driver.Close()
 	state.searchOpen, state.searchOptions.Regex = true, true
+	// P1-1: single-line PCRE succeeds via parallel chunked SearchLinePCRE.
 	state.query = text.NewEditor(`(?=alpha)alpha`)
+	pumpSearchUI(t, state, driver)
+	clickID(t, driver, findAllCurrentID)
+	waitMonitorState(t, driver, func() bool { return state.largeSearch == nil })
+	if !strings.Contains(state.notice, "matches") {
+		t.Fatalf("expected line-scoped PCRE matches, got notice = %q", state.notice)
+	}
+	// Multiline PCRE still enforces RE2-only safety guard in large files.
+	state.searchOpen = true
+	state.query = text.NewEditor(`(?s)(?=alpha)alpha`)
 	for _, chinese := range []bool{false, true} {
+		state.searchOpen = true
 		state.chineseUI = chinese
 		pumpSearchUI(t, state, driver)
 		clickID(t, driver, findAllCurrentID)

@@ -347,7 +347,7 @@ func TestNPPImportPaletteEntryIsBilingual(t *testing.T) {
 	if err := driver.Type("notepad"); err != nil {
 		t.Fatal(err)
 	}
-	if len(state.commandPalette.matches) != 1 {
+	if len(state.commandPalette.matches) == 0 || state.commandPalette.matches[0].command != nppImportCommand {
 		t.Fatalf("import palette search: %+v", state.commandPalette.matches)
 	}
 	clickID(t, driver, paletteRowScope.At(state.commandPalette.matches[0].position))

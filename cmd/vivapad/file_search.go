@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"vivapad/internal/crashguard"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -115,11 +116,11 @@ func (state *model) startFileSearch() {
 	state.searchCancel = cancel
 	state.filesSearching = true
 	state.notice = "Searching files..."
-	go func() {
+	crashguard.Go(func() {
 		result, err := searchfiles.Find(ctx, root, query, options, searchfiles.Options{Pattern: pattern, Recursive: recursive, Encoding: encoding})
 		reply := fileSearchResponse{generation: generation, query: query, result: result, err: err}
 		state.sendFileReply(reply)
-	}()
+	})
 }
 
 func (state *model) startReplacePreview() {
@@ -132,10 +133,10 @@ func (state *model) startReplacePreview() {
 	state.searchCancel = cancel
 	state.filesSearching = true
 	state.notice = "Preparing replacement preview..."
-	go func() {
+	crashguard.Go(func() {
 		plan, err := searchfiles.PreviewReplace(ctx, root, query, replacement, options, searchfiles.Options{Pattern: pattern, Recursive: recursive, Encoding: encoding})
 		state.sendFileReply(fileSearchResponse{kind: fileJobReplacePreview, generation: generation, plan: plan, err: err})
-	}()
+	})
 }
 
 func matchesReplacePath(openedPath, plannedPath string) bool {
@@ -199,10 +200,10 @@ func (state *model) startReplaceApply() {
 	generation, plan := state.searchReplies.advance(), &selectedPlan
 	state.filesApplying = true
 	state.notice = "Replacing files..."
-	go func() {
+	crashguard.Go(func() {
 		result, err := plan.Apply(context.Background())
 		state.sendFileReply(fileSearchResponse{kind: fileJobReplaceApply, generation: generation, applied: result, err: err})
-	}()
+	})
 }
 
 func (state *model) cancelReplacePreview() {

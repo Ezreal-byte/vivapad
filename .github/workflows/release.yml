@@ -37,7 +37,7 @@ jobs:
         run: |
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            node tools/github/release-notes.cjs "$RELEASE_TAG" >/dev/null
+            node tools/github/release-notes.cjs --require-soak "$RELEASE_TAG" >/dev/null
           fi
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             [[ "$GITHUB_REF" == refs/heads/main ]]
@@ -323,6 +323,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          node tools/github/group-notes.cjs "$GITHUB_REF_NAME" "release-notes/$GITHUB_REF_NAME.md" > build/release/current/group-announcement.txt
           gh release create "$GITHUB_REF_NAME" build/release/current/* --verify-tag --latest \
             --notes-file "release-notes/$GITHUB_REF_NAME.md"
       - name: Sync Homebrew tap and Scoop bucket if configured

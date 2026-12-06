@@ -57,11 +57,38 @@ func (state *model) paintDocumentMap(canvas *gfx.Canvas, bounds gfx.Rect, editor
 	canvas.Fill(bounds, palette.mapBackground)
 	canvas.Fill(gfx.Rect{X: bounds.X, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
 	canvas.Fill(gfx.Rect{X: bounds.X, Y: bounds.Y + 30, Width: bounds.Width, Height: 1}, palette.border)
+	doc := state.space.Current()
+	if state.splitEnabled {
+		doc = state.paneDocument(state.activePane)
+	}
+	isLog := state.isLogDocument(doc)
+	showTimeline := isLog && (state.logTimelineMode || doc.LargeFile() != nil)
 	title := state.tr("Document Map", "文档结构图")
-	if bounds.Width < 130 {
+	if showTimeline {
+		title = state.tr("Log Timeline", "日志时间轴")
+	} else if bounds.Width < 130 {
 		title = state.tr("Map", "结构图")
 	}
-	smallLabel(canvas, title, gfx.Rect{X: bounds.X + 10, Y: bounds.Y + 3, Width: bounds.Width - 42, Height: 26}, palette.text, 11)
+	titleRight := float32(42)
+	if isLog && doc.LargeFile() == nil && bounds.Width >= 120 {
+		titleRight = 66
+		togLabel := state.tr("TL", "轴")
+		if showTimeline {
+			togLabel = state.tr("Map", "图")
+		}
+		togRect := gfx.Rect{X: bounds.X + bounds.Width - 54, Y: bounds.Y + 6, Width: 24, Height: 18}
+		togBg := palette.toolbar
+		if canvas.Hovered() == timelineModeToggleID {
+			togBg = palette.hover
+		}
+		canvas.RoundedBorder(togRect, 4, 1, palette.border, togBg)
+		canvas.LabelCenter(togLabel, togRect, gfx.TextStyle{Size: 9.5, Weight: gfx.WeightMedium, Color: palette.accent})
+		if hitButton(canvas, timelineModeToggleID, togRect, state.tr("Toggle timeline histogram / minimap", "切换日志时间轴 / 缩略图")) {
+			state.logTimelineMode = !state.logTimelineMode
+			state.invalidator.Invalidate()
+		}
+	}
+	smallLabel(canvas, title, gfx.Rect{X: bounds.X + 10, Y: bounds.Y + 3, Width: bounds.Width - titleRight, Height: 26}, palette.text, 11)
 	closeBounds := gfx.Rect{X: bounds.X + bounds.Width - 26, Y: bounds.Y + 6, Width: 18, Height: 18}
 	if canvas.Hovered() == documentMapCloseID {
 		canvas.Fill(closeBounds, palette.hover)
@@ -73,12 +100,17 @@ func (state *model) paintDocumentMap(canvas *gfx.Canvas, bounds gfx.Rect, editor
 	}
 	content := gfx.Rect{X: bounds.X + 6, Y: bounds.Y + 35, Width: bounds.Width - 12, Height: max(0, bounds.Height-41)}
 	state.documentMapContent, state.documentMapViewHeight = content, editorHeight
-	editor := state.codeEditor()
-	doc := state.space.Current()
-	if state.splitEnabled {
-		doc = state.paneDocument(state.activePane)
+	if showTimeline {
+		canvas.Clip(content)
+		state.paintLogTimeline(canvas, content, doc)
+		canvas.Unclip()
+		return
 	}
-	value := doc.Editor.String()
+	if doc.LargeFile() != nil {
+		return
+	}
+	editor := state.codeEditor()
+	value := state.cachedDocText(doc)
 	canvas.Clip(content)
 	viewport := documentMapViewport(content, editor.ScrollY(), editor.MaxScrollY(), editorHeight)
 	canvas.RoundedBorder(viewport, 2, 1, palette.accent, palette.mapViewport)

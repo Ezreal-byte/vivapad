@@ -26,6 +26,7 @@ type launchPlan struct {
 	targets    []launchTarget
 	help       bool
 	diff       bool
+	merge      bool
 	formatJSON bool
 	readStdin  bool
 }
@@ -57,6 +58,9 @@ func parseLaunchPlan(args []string, exists func(string) bool) launchPlan {
 				continue
 			case "--diff":
 				plan.diff = true
+				continue
+			case "--merge":
+				plan.merge = true
 				continue
 			case "--json", "--format":
 				plan.formatJSON = true
@@ -156,6 +160,16 @@ func (state *model) applyLaunchPlan(plan launchPlan, stdinText string, stdinTrun
 		state.showInActivePane(doc)
 		if stdinTruncated {
 			state.notice = state.tr("Piped input truncated at 16 MiB", "管道输入超过 16 MiB，已截断显示")
+		}
+		return
+	}
+	if plan.merge && len(plan.targets) >= 2 {
+		paths := make([]string, len(plan.targets))
+		for i, t := range plan.targets {
+			paths[i] = t.path
+		}
+		if err := state.mergeLogPathsSync(paths); err != nil {
+			state.notice = err.Error()
 		}
 		return
 	}

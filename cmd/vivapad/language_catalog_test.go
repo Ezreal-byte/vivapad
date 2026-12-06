@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/vivaui/viva/app"
@@ -17,6 +18,12 @@ func clickLanguage(t *testing.T, driver *app.Driver, label string) {
 	t.Helper()
 	for _, direction := range []string{"Next languages", "Previous languages"} {
 		for range len(syntax.Languages()) {
+			for _, hit := range driver.Snapshot().Hits {
+				if hit.ID == languageMoreToggleID && (strings.Contains(hit.Label, "More") || strings.Contains(hit.Label, "更多")) {
+					clickID(t, driver, languageMoreToggleID)
+					break
+				}
+			}
 			for _, hit := range driver.Snapshot().Hits {
 				if hit.Label == label && hit.Role == gfx.RoleMenuItem {
 					clickID(t, driver, hit.ID)
@@ -79,7 +86,18 @@ func TestLanguageMenuReachesRegisteredLexersAndPreservesSplitText(t *testing.T) 
 		}
 	}
 	seen := make(map[string]bool)
-	for range len(syntax.Languages()) {
+	for range len(syntax.Languages()) + 5 {
+		expanded := false
+		for _, hit := range driver.Snapshot().Hits {
+			if hit.ID == languageMoreToggleID && (strings.Contains(hit.Label, "More") || strings.Contains(hit.Label, "更多")) {
+				clickID(t, driver, languageMoreToggleID)
+				expanded = true
+				break
+			}
+		}
+		if expanded {
+			continue
+		}
 		for _, hit := range driver.Snapshot().Hits {
 			if hit.ID.Scope() == menuItemScope {
 				seen[hit.Label] = true

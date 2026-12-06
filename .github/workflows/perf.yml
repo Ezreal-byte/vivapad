@@ -1,0 +1,72 @@
+name: Performance Gate
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'cmd/**'
+      - 'internal/**'
+      - 'tools/perfbench/**'
+      - 'go.mod'
+      - 'go.sum'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Benchmark mode (quick or full)'
+        required: false
+        default: 'quick'
+
+concurrency:
+  group: perf-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  perf-compare:
+    name: Perf (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - name: Checkout head
+        uses: actions/checkout@v4
+        with:
+          path: head
+      - name: Checkout base
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.base_ref }}
+          path: base
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: head/go.mod
+          cache: true
+          cache-dependency-path: head/go.sum
+      - name: Run head & base benchmarks
+        shell: bash
+        run: |
+          set -euo pipefail
+          MODE="${{ github.event.inputs.mode || 'quick' }}"
+          ROUNDS=3
+          if [[ "$MODE" == "full" ]]; then ROUNDS=5; fi
+          mkdir -p perf-out
+          (cd head && GOWORK=off go run ./tools/perfbench -"$MODE" -rounds "$ROUNDS" -out ../perf-out/head.json)
+          if [[ -d base/tools/perfbench ]]; then
+            (cd base && GOWORK=off go run ./tools/perfbench -"$MODE" -rounds "$ROUNDS" -out ../perf-out/base.json)
+            (cd head && GOWORK=off go run ./tools/perfbench -compare ../perf-out/base.json -head ../perf-out/head.json -threshold 0.15 -markdown) | tee perf-out/summary.md
+          else
+            (cd head && GOWORK=off go run ./tools/perfbench -compare tools/perfbench/baseline.json -head ../perf-out/head.json -threshold 0.15 -markdown) | tee perf-out/summary.md || true
+          fi
+      - name: Upload perf artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-${{ matrix.os }}
+          path: perf-out/
+          retention-days: 14

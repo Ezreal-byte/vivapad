@@ -102,7 +102,7 @@ func TestHexEntryAndPalette(t *testing.T) {
 	if err := driver.Type("hex"); err != nil {
 		t.Fatal(err)
 	}
-	if len(state.commandPalette.matches) != 1 || state.commandPalette.matches[0].command != hexViewCommand {
+	if len(state.commandPalette.matches) == 0 || state.commandPalette.matches[0].command != hexViewCommand {
 		t.Fatal("Hex palette entry missing")
 	}
 	clickID(t, driver, paletteRowScope.At(state.commandPalette.matches[0].position))

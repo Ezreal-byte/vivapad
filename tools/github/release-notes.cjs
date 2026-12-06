@@ -1,6 +1,38 @@
 const fs = require('node:fs');
 
-function validateReleaseNotes(version, content) {
+const SOAK_DAYS_MIN = 3;
+const SOAK_LINE_RE = /^Beta soak:\s+(v?\d+\.\d+\.\d+-beta\.[1-9]\d*)\s+since\s+(\d{4}-\d{2}-\d{2})\s*$/m;
+
+function isBetaVersion(version) {
+  return /-beta\.[1-9]\d*$/.test(version);
+}
+
+function validateBetaSoak(version, content, now = new Date(), minDays = SOAK_DAYS_MIN) {
+  if (isBetaVersion(version)) {
+    return null;
+  }
+  const match = content.match(SOAK_LINE_RE);
+  if (!match) {
+    throw new Error(
+      `Stable release notes require a soak line: "Beta soak: ${version}-beta.1 since YYYY-MM-DD"`,
+    );
+  }
+  const [, betaVersion, sinceDate] = match;
+  const parsed = new Date(`${sinceDate}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== sinceDate) {
+    throw new Error(`Invalid Beta soak date: ${sinceDate}`);
+  }
+  const todayUTC = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const elapsedDays = Math.floor((todayUTC - parsed.getTime()) / 86_400_000);
+  if (elapsedDays < minDays) {
+    throw new Error(
+      `Beta soak for ${betaVersion} is only ${elapsedDays} day(s) (since ${sinceDate}); minimum is ${minDays} days`,
+    );
+  }
+  return { betaVersion, sinceDate, elapsedDays };
+}
+
+function validateReleaseNotes(version, content, options = {}) {
   if (!/^v?\d+\.\d+\.\d+(?:-beta\.[1-9]\d*)?$/.test(version)) {
     throw new Error('Invalid release version');
   }
@@ -33,13 +65,18 @@ function validateReleaseNotes(version, content) {
       }
     }
   }
+  if (options.requireSoak) {
+    validateBetaSoak(version, content, options.now, options.minSoakDays);
+  }
   return path;
 }
 
 if (require.main === module) {
   try {
-    const version = process.argv[2];
-    const path = validateReleaseNotes(version, fs.readFileSync(`release-notes/${version}.md`, 'utf8'));
+    const args = process.argv.slice(2);
+    const requireSoak = args.includes('--require-soak');
+    const version = args.find(a => !a.startsWith('--'));
+    const path = validateReleaseNotes(version, fs.readFileSync(`release-notes/${version}.md`, 'utf8'), { requireSoak });
     console.log(path);
   } catch (error) {
     console.error(error.message);
@@ -47,4 +84,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { validateReleaseNotes };
+module.exports = { SOAK_DAYS_MIN, validateBetaSoak, validateReleaseNotes };

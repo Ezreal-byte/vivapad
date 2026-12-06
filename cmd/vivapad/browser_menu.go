@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/vivaui/viva/gfx"
+	"vivapad/internal/crashguard"
 	"vivapad/internal/external"
 )
 
@@ -35,10 +36,10 @@ func (state *model) openCurrentFileInNamedBrowser(browser external.NamedBrowser)
 	}
 	open := state.openNamedBrowser
 	if post := state.postBrowserResult; post != nil {
-		go func() {
+		crashguard.Go(func() {
 			err := open(browser, path)
 			post(func() { finish(err) })
-		}()
+		})
 		return
 	}
 	finish(open(browser, path))

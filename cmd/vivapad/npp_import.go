@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+	"vivapad/internal/crashguard"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -143,7 +144,7 @@ func (state *model) startNPPImportJob(applying bool, run func() nppImportReply) 
 	job := &nppImportJob{applying: applying, done: make(chan struct{}), ready: make(chan struct{})}
 	state.nppImport.job = job
 	wake := state.invalidator.Invalidate
-	go func() { job.reply = run(); close(job.ready); wake(); close(job.done) }()
+	crashguard.Go(func() { job.reply = run(); close(job.ready); wake(); close(job.done) })
 }
 
 func (state *model) loadNPPImport() {

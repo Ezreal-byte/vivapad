@@ -39,6 +39,9 @@ func (highlighter *Highlighter) highlightContext(language, line, prefix, suffix 
 	if delim, dark, ok := rainbowCSVMode(language); ok {
 		return HighlightCSV(line, delim, dark, dst)
 	}
+	if packRuns, ok := HighlightWithLanguagePack(language, line, dst); ok {
+		return packRuns
+	}
 	key := cacheKey{language: language, line: line, prefix: prefix, suffix: suffix}
 	if cached, ok := highlighter.lines[key]; ok {
 		return append(dst, cached...)
@@ -186,14 +189,22 @@ func tokenColor(kind chroma.TokenType) (gfx.Color, bool) {
 	switch {
 	case kind.InCategory(chroma.Comment):
 		return gfx.RGB(92, 125, 87), true
+	case kind == chroma.KeywordType || kind == chroma.NameClass || kind == chroma.NameNamespace:
+		return gfx.RGB(13, 115, 119), true
+	case kind == chroma.KeywordConstant || kind == chroma.NameConstant:
+		return gfx.RGB(161, 82, 18), true
 	case kind.InCategory(chroma.Keyword), kind.InSubCategory(chroma.NameTag):
 		return gfx.RGB(49, 92, 167), true
 	case kind.InSubCategory(chroma.LiteralNumber):
 		return gfx.RGB(139, 75, 147), true
 	case kind.InCategory(chroma.Literal):
 		return gfx.RGB(172, 77, 64), true
-	case kind.InSubCategory(chroma.NameFunction), kind.InSubCategory(chroma.NameClass):
+	case kind.InSubCategory(chroma.NameFunction):
 		return gfx.RGB(113, 76, 144), true
+	case kind == chroma.NameAttribute || kind == chroma.NameProperty:
+		return gfx.RGB(37, 99, 175), true
+	case kind == chroma.NameBuiltin || kind == chroma.NameBuiltinPseudo:
+		return gfx.RGB(67, 56, 202), true
 	}
 	return gfx.Color{}, false
 }

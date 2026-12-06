@@ -24,7 +24,7 @@ func (state *model) changeDecorations(doc *document.Document) *changeViewCache {
 		delete(state.changeView, doc)
 		return nil
 	}
-	value := doc.Editor.String()
+	value := state.cachedDocText(doc)
 	atSave := doc.Editor.AtSavePoint()
 	revision := consumer.Revision()
 	cached, ok := state.changeView[doc]

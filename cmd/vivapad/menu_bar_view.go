@@ -80,7 +80,7 @@ func menuHidden(index int) bool {
 
 func toolsCommandHasSubmenu(command string) bool {
 	switch command {
-	case "MD5", "SHA-1", "SHA-256", "SHA-512", structuredToolsMenu, encodingToolsMenu, compareMenu:
+	case "MD5", "SHA-1", "SHA-256", "SHA-512", structuredToolsMenu, encodingToolsMenu, compareMenu, macroSubmenuCommand, runSubmenuCommand, settingsSubmenuCommand:
 		return true
 	}
 	return false
@@ -92,27 +92,27 @@ func (state *model) paintMenuBar(canvas *gfx.Canvas, width float32) {
 	canvas.Fill(gfx.Rect{Y: menuHeight - 1, Width: width, Height: 1}, palette.chromeLine)
 	allWidth := float32(8)
 	fontSize := state.interfaceSize(11)
-	for index, label := range menuLabels {
+	for _, index := range topMenuBarOrder {
 		if menuHidden(index) {
 			continue
 		}
-		allWidth += canvas.TextWidth(state.preferenceText(label), fontSize) + 19
+		allWidth += canvas.TextWidth(state.preferenceText(menuLabels[index]), fontSize) + 19
 	}
 	reserve := float32(0)
 	if allWidth > width-4 {
 		reserve = 30
 	}
 	x := float32(8)
-	state.menuFirstHidden = len(menuLabels)
+	state.menuFirstHidden = len(topMenuBarOrder)
 	hovered := canvas.Hovered()
-	for index, label := range menuLabels {
+	for pos, index := range topMenuBarOrder {
 		if menuHidden(index) {
 			continue
 		}
-		label = state.preferenceText(label)
+		label := state.preferenceText(menuLabels[index])
 		itemWidth := canvas.TextWidth(label, fontSize) + 19
 		if x+itemWidth > width-reserve-4 {
-			state.menuFirstHidden = index
+			state.menuFirstHidden = pos
 			break
 		}
 		item := gfx.Rect{X: x, Y: 1, Width: itemWidth, Height: 24}
@@ -188,8 +188,20 @@ func (state *model) paintOpenMenu(canvas *gfx.Canvas, size gfx.Size) {
 		return
 	}
 	canvas.PopLayer()
+	anchorIndex := state.menuOpen
+	switch state.menuOpen {
+	case 4:
+		anchorIndex = 0 // Encoding anchored under File
+	case 5, 11:
+		anchorIndex = 3 // Language & Window anchored under View
+	case 6, 8, 9:
+		anchorIndex = 7 // Settings, Macro, Run anchored under Tools
+	}
 	x := float32(8)
-	for index := 0; index < state.menuOpen; index++ {
+	for _, index := range topMenuBarOrder {
+		if index == anchorIndex {
+			break
+		}
 		if menuHidden(index) {
 			continue
 		}
@@ -235,7 +247,7 @@ func (state *model) paintOpenMenu(canvas *gfx.Canvas, size gfx.Size) {
 		rowHeight = fileMenuRowHeight
 	}
 	available := size.Height - menuHeight - statusHeight - 8
-	if state.menuOpen == 6 {
+	if state.menuOpen == 6 || state.menuOpen == 7 {
 		rowHeight = min(rowHeight, (available-8)/float32(count))
 	}
 	if state.menuOpen == 0 && float32(count)*rowHeight+8 > available {
@@ -262,7 +274,7 @@ func (state *model) paintOpenMenu(canvas *gfx.Canvas, size gfx.Size) {
 	if state.menuOpen != 0 && state.menuOpen != 1 && state.menuOpen != 2 && float32(count)*20 > available {
 		available = size.Height - menuHeight - 8
 	}
-	if state.menuOpen != 0 && state.menuOpen != 1 && state.menuOpen != 2 && float32(count)*rowHeight > available {
+	if state.menuOpen != 0 && state.menuOpen != 1 && state.menuOpen != 2 && state.menuOpen != 6 && state.menuOpen != 7 && float32(count)*rowHeight > available {
 		minimum := float32(20)
 		if state.menuOpen == 2 {
 			minimum = 16
@@ -358,7 +370,7 @@ func (state *model) paintOpenMenu(canvas *gfx.Canvas, size gfx.Size) {
 		} else if icon, ok := menuCommandIcon(command); ok {
 			canvas.DrawIcon(icon, gfx.Rect{X: item.X + 6, Y: iconY, Width: iconSize, Height: iconSize}, menuIconColor(palette, command, menuHot == id, disabled))
 		}
-		hasSubmenu := (state.menuOpen == 7 && toolsCommandHasSubmenu(command)) || command == "Recent Files" || command == "Line Operations" || command == "Insert" || command == "Convert Case" || command == "Comment/Uncomment" || command == "EOL Conversion" || command == "Show Symbol" || command == "Tab" || command == "Fold Level" || command == "Unfold Level" || command == "Sort By" || command == "Blank Operations" || command == "Copy to Clipboard" || command == "On Selection" || command == "Multi-select All" || command == "Multi-select Next" || command == "Read-Only in Notepad++" || command == "Auto-Completion" || command == "Sessions" || command == "Bookmark" || command == "Change History" || command == "Jump Up" || command == "Jump Down" || command == "Style All Occurrences of Token" || command == "Style One Token" || command == "Clear Style" || command == "Copy Styled Text" || command == "Close Multiple Documents" || command == "Open Containing Folder" || command == "Selected Text Search" || command == "Character sets" || command == "Open as Encoding..." || command == "Saved Macros" || command == pasteSpecialCommand
+		hasSubmenu := (state.menuOpen == 7 && toolsCommandHasSubmenu(command)) || command == encodingSubmenuCommand || command == languageSubmenuCommand || command == windowSubmenuCommand || command == "Recent Files" || command == "Line Operations" || command == "Insert" || command == "Convert Case" || command == "Comment/Uncomment" || command == "EOL Conversion" || command == "Show Symbol" || command == "Tab" || command == "Fold Level" || command == "Unfold Level" || command == "Sort By" || command == "Blank Operations" || command == "Copy to Clipboard" || command == "On Selection" || command == "Multi-select All" || command == "Multi-select Next" || command == "Read-Only in Notepad++" || command == "Auto-Completion" || command == "Sessions" || command == "Bookmark" || command == "Change History" || command == "Jump Up" || command == "Jump Down" || command == "Style All Occurrences of Token" || command == "Style One Token" || command == "Clear Style" || command == "Copy Styled Text" || command == "Close Multiple Documents" || command == "Open Containing Folder" || command == "Selected Text Search" || command == "Character sets" || command == "Open as Encoding..." || command == "Saved Macros" || command == pasteSpecialCommand
 		if hasSubmenu {
 			canvas.DrawIcon(rightIcon, gfx.Rect{X: item.X + item.Width - 21, Y: iconY, Width: iconSize, Height: iconSize}, palette.muted)
 		}
@@ -450,7 +462,7 @@ func (state *model) paintOpenMenu(canvas *gfx.Canvas, size gfx.Size) {
 	if state.onSelectionMenuOpen && state.menuOpen == 1 {
 		state.paintOnSelectionMenu(canvas, size, x+width)
 	}
-	if (state.multiAllMenuOpen || state.multiNextMenuOpen) && state.menuOpen == 1 {
+	if (state.multiAllMenuOpen || state.multiNextMenuOpen) && (state.menuOpen == 1 || state.menuOpen == 13) {
 		state.paintMultiSelectMenu(canvas, size, x+width)
 	}
 	if state.readOnlyMenuOpen && state.menuOpen == 1 {

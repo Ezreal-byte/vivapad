@@ -424,7 +424,9 @@ func TestMenuIconsRenderAcrossMenusAndContextMenu(t *testing.T) {
 		if problems := headless.CheckLayout(driver.Snapshot()); len(problems) != 0 {
 			t.Fatalf("menu %d layout problems with icons: %+v", menuIndex, problems)
 		}
-		clickID(t, driver, menuScope.At(menuIndex))
+		if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	clickID(t, driver, editorID)

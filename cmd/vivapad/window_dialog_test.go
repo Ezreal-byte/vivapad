@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -18,12 +17,7 @@ import (
 
 func openWindowMenuForTest(t *testing.T, driver *app.Driver) {
 	t.Helper()
-	if slices.ContainsFunc(driver.Snapshot().Hits, func(hit gfx.Hit) bool { return hit.ID == menuScope.At(11) }) {
-		clickID(t, driver, menuScope.At(11))
-		return
-	}
-	clickID(t, driver, menuOverflowID)
-	clickID(t, driver, hiddenMenuScope.At(11))
+	clickID(t, driver, menuScope.At(11))
 }
 
 func TestWindowsDialogActivatesAndSortsCurrentView(t *testing.T) {

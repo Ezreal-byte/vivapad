@@ -1,0 +1,292 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+	"vivapad/internal/crashguard"
+	"vivapad/internal/logmerge"
+	"vivapad/internal/themeimport"
+)
+
+const mergeLogsCommand = "Merge Logs by Time..."
+
+var (
+	mergeCloseID   = tree.ID(page, "log-merge-close")
+	mergeAddID     = tree.ID(page, "log-merge-add")
+	mergeAddOpenID = tree.ID(page, "log-merge-add-open")
+	mergeClearID   = tree.ID(page, "log-merge-clear")
+	mergeRunID     = tree.ID(page, "log-merge-run")
+	mergeCancelID  = tree.ID(page, "log-merge-cancel")
+	mergeDelScope  = tree.Sub(page, tree.Name("log-merge-remove"))
+)
+
+type logMergeDialogState struct {
+	open    bool
+	sources []logmerge.Source
+	busy    bool
+	errText string
+	result  chan logMergeResult
+}
+
+type logMergeResult struct {
+	outPath string
+	stats   logmerge.Stats
+	err     error
+}
+
+func (state *model) openLogMergeDialog() {
+	state.closeMenusAndPopups()
+	if state.logMergeUI == nil {
+		state.logMergeUI = &logMergeDialogState{}
+	}
+	state.logMergeUI.open = true
+	state.logMergeUI.errText = ""
+	if len(state.logMergeUI.sources) == 0 {
+		state.addOpenTabsToLogMerge()
+	}
+	state.invalidator.Invalidate()
+}
+
+func (state *model) closeLogMergeDialog() {
+	if state.logMergeUI != nil {
+		state.logMergeUI.open = false
+	}
+	state.invalidator.Invalidate()
+}
+
+func (state *model) addLogMergePaths(paths []string) {
+	if state.logMergeUI == nil {
+		state.logMergeUI = &logMergeDialogState{}
+	}
+	seen := make(map[string]bool, len(state.logMergeUI.sources))
+	for _, s := range state.logMergeUI.sources {
+		seen[s.Path] = true
+	}
+	for _, p := range paths {
+		if strings.TrimSpace(p) == "" || seen[p] {
+			continue
+		}
+		idx := len(state.logMergeUI.sources)
+		state.logMergeUI.sources = append(state.logMergeUI.sources, logmerge.Source{
+			Label: filepath.Base(p),
+			Path:  p,
+			Color: logmerge.DefaultSourcePalette[idx%len(logmerge.DefaultSourcePalette)],
+		})
+		seen[p] = true
+	}
+}
+
+func (state *model) addOpenTabsToLogMerge() {
+	var paths []string
+	for _, doc := range state.space.Documents {
+		if doc.Path != "" {
+			paths = append(paths, doc.Path)
+		}
+	}
+	state.addLogMergePaths(paths)
+}
+
+func (state *model) runLogMergeAsync() {
+	ui := state.logMergeUI
+	if ui == nil || ui.busy || len(ui.sources) < 2 {
+		if ui != nil && len(ui.sources) < 2 {
+			ui.errText = state.tr("Please add at least 2 log files to merge.", "请至少添加 2 个日志文件进行合并。")
+		}
+		return
+	}
+	ui.busy = true
+	ui.errText = ""
+	ch := make(chan logMergeResult, 1)
+	ui.result = ch
+	sources := append([]logmerge.Source(nil), ui.sources...)
+	tempDir := filepath.Join(os.TempDir(), "vivapad-logmerge")
+	inv := &state.invalidator
+	crashguard.Go(func() {
+		outPath, stats, err := logmerge.MergeToTempFile(context.Background(), sources, tempDir, 0)
+		ch <- logMergeResult{outPath: outPath, stats: stats, err: err}
+		inv.Invalidate()
+	})
+}
+
+func (state *model) mergeLogPathsSync(paths []string) error {
+	if len(paths) < 2 {
+		return fmt.Errorf("need at least 2 files for --merge")
+	}
+	sources := make([]logmerge.Source, 0, len(paths))
+	for i, p := range paths {
+		sources = append(sources, logmerge.Source{
+			Path:  p,
+			Color: logmerge.DefaultSourcePalette[i%len(logmerge.DefaultSourcePalette)],
+		})
+	}
+	tempDir := filepath.Join(os.TempDir(), "vivapad-logmerge")
+	outPath, stats, err := logmerge.MergeToTempFile(context.Background(), sources, tempDir, 0)
+	if err != nil {
+		return err
+	}
+	state.openMergedLogResult(outPath, stats)
+	return nil
+}
+
+func (state *model) consumeLogMergeResult() {
+	ui := state.logMergeUI
+	if ui == nil || !ui.busy || ui.result == nil {
+		return
+	}
+	select {
+	case res := <-ui.result:
+		ui.busy = false
+		ui.result = nil
+		if res.err != nil {
+			ui.errText = res.err.Error()
+			return
+		}
+		ui.open = false
+		state.openMergedLogResult(res.outPath, res.stats)
+	default:
+	}
+}
+
+func (state *model) openMergedLogResult(outPath string, stats logmerge.Stats) {
+	if !state.openDocumentPaths([]string{outPath}) {
+		return
+	}
+	doc := state.space.Current()
+	doc.Name = fmt.Sprintf(state.tr("Merged (%d logs).log", "合并时间线（%d 份日志）.log"), len(stats.Sources))
+	state.readOnly[doc] = true
+	state.languages[doc] = ".log"
+	state.documentMapVisible = true
+	state.logTimelineMode = true
+	state.mergedTempFiles = append(state.mergedTempFiles, outPath)
+	state.showToast(fmt.Sprintf(
+		state.tr("Merged %d entries (%d lines) from %d logs", "已按时间合并 %d 份日志 · 共 %d 条记录（%d 行）"),
+		len(stats.Sources), stats.EntryCount, stats.LineCount,
+	))
+	state.invalidator.Invalidate()
+}
+
+func (state *model) cleanupMergedLogTemps() {
+	for _, p := range state.mergedTempFiles {
+		_ = os.Remove(p)
+	}
+	state.mergedTempFiles = nil
+}
+
+func (state *model) paintLogMergeDialog(canvas *gfx.Canvas, size gfx.Size) {
+	state.consumeLogMergeResult()
+	ui := state.logMergeUI
+	if ui == nil || !ui.open {
+		return
+	}
+	palette := state.palette()
+	surface := state.settingsColors()
+	canvas.PushLayer(4)
+	defer canvas.PopLayer()
+	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(15, 23, 42, 0.40))
+
+	w := min(float32(580), max(330, size.Width-36))
+	h := min(float32(390), max(260, size.Height-36))
+	box := gfx.Rect{X: (size.Width - w) / 2, Y: (size.Height - h) / 2, Width: w, Height: h}
+	state.paintDialogSurface(canvas, box)
+
+	canvas.Label(state.tr("Merge Logs by Timestamp", "多文件按时间戳合并（时间线排障）"),
+		gfx.Rect{X: box.X + 20, Y: box.Y + 16, Width: w - 68, Height: 24},
+		gfx.TextStyle{Size: state.interfaceSize(15), Weight: gfx.WeightSemibold, Color: palette.text})
+	canvas.Label(canvas.FitLine(state.tr("Supports plain .log/.txt and .gz archives. Stack traces stay attached to parent lines.", "支持 .log / .txt 与 .gz 压缩日志流式 k 路合并，多行堆栈自动跟随所属记录。"), 11, gfx.WeightRegular, w-40),
+		gfx.Rect{X: box.X + 20, Y: box.Y + 42, Width: w - 40, Height: 18},
+		gfx.TextStyle{Size: 11, Color: palette.muted})
+	if state.paintDialogHeaderClose(canvas, mergeCloseID, gfx.Rect{X: box.X + w - 44, Y: box.Y + 14, Width: 28, Height: 28}, state.tr("Close", "关闭")) {
+		state.closeLogMergeDialog()
+		return
+	}
+
+	// Toolbar row
+	tbY := box.Y + 68
+	if state.paintDialogButton(canvas, mergeAddID, gfx.Rect{X: box.X + 20, Y: tbY, Width: 108, Height: 26},
+		state.tr("+ Add Files…", "+ 添加文件…"), false, ui.busy) {
+		paths, err := app.OpenFiles(app.OpenFileOptions{
+			Title:         state.tr("Choose log files to merge", "选择要合并的日志文件"),
+			AllowMultiple: true,
+		})
+		if err == nil && len(paths) > 0 {
+			state.addLogMergePaths(paths)
+		}
+	}
+	if state.paintDialogButton(canvas, mergeAddOpenID, gfx.Rect{X: box.X + 136, Y: tbY, Width: 118, Height: 26},
+		state.tr("Add Open Tabs", "导入已开标签"), false, ui.busy) {
+		state.addOpenTabsToLogMerge()
+	}
+	if len(ui.sources) > 0 && w >= 420 {
+		if state.paintDialogButton(canvas, mergeClearID, gfx.Rect{X: box.X + w - 82, Y: tbY, Width: 62, Height: 26},
+			state.tr("Clear", "清空"), false, ui.busy) {
+			ui.sources = nil
+		}
+	}
+
+	// Source list
+	listBox := gfx.Rect{X: box.X + 20, Y: tbY + 34, Width: w - 40, Height: h - 178}
+	canvas.RoundedBorder(listBox, 8, 1, surface.border, surface.tile)
+	if len(ui.sources) == 0 {
+		canvas.LabelCenter(state.tr("Add 2 or more .log / .gz files (or run: vp --merge a.log b.log.gz)", "请添加 2 个及以上 .log / .gz 文件（也支持命令行 vp --merge a.log b.log.gz）"),
+			listBox.Inset(gfx.All(12)), gfx.TextStyle{Size: 11.5, Color: palette.muted})
+	} else {
+		rowH := float32(28)
+		removeIdx := -1
+		for i, src := range ui.sources {
+			ry := listBox.Y + 6 + float32(i)*rowH
+			if ry+rowH > listBox.Y+listBox.Height-4 {
+				break
+			}
+			swatch, ok := themeimport.ParseHex(src.Color)
+			if !ok {
+				swatch = palette.accent
+			}
+			canvas.Rounded(gfx.Rect{X: listBox.X + 10, Y: ry + 9, Width: 10, Height: 10}, 5, swatch)
+			canvas.Label(canvas.FitLine(src.Label, 11.5, gfx.WeightMedium, 140),
+				gfx.Rect{X: listBox.X + 26, Y: ry, Width: 140, Height: rowH},
+				gfx.TextStyle{Size: 11.5, Weight: gfx.WeightMedium, Color: palette.text})
+			pathW := max(0, listBox.Width-206)
+			if pathW > 40 {
+				canvas.Label(fitMiddleMonoPath(src.Path, pathW-6, 10.5),
+					gfx.Rect{X: listBox.X + 170, Y: ry, Width: pathW, Height: rowH},
+					gfx.TextStyle{Size: 10.5, Mono: true, Color: palette.muted})
+			}
+			delRect := gfx.Rect{X: listBox.X + listBox.Width - 28, Y: ry + 4, Width: 20, Height: 20}
+			delID := mergeDelScope.At(i)
+			if canvas.Hovered() == delID {
+				canvas.Rounded(delRect, 4, palette.hover)
+			}
+			canvas.DrawIcon(closeIcon, centeredIconBounds(delRect, 10), palette.muted)
+			if hitButton(canvas, delID, delRect, state.tr("Remove", "移除")) {
+				removeIdx = i
+			}
+		}
+		if removeIdx >= 0 {
+			ui.sources = append(ui.sources[:removeIdx], ui.sources[removeIdx+1:]...)
+		}
+	}
+
+	if ui.errText != "" {
+		canvas.Label(canvas.FitLine(ui.errText, 11, gfx.WeightMedium, w-40),
+			gfx.Rect{X: box.X + 20, Y: box.Y + h - 68, Width: w - 40, Height: 18},
+			gfx.TextStyle{Size: 11, Weight: gfx.WeightMedium, Color: palette.danger})
+	}
+
+	footerY := box.Y + h - 46
+	runLabel := state.tr("Merge Timeline", "合并为时间线")
+	if ui.busy {
+		runLabel = state.tr("Merging…", "正在合并…")
+	}
+	if state.paintDialogButton(canvas, mergeRunID, gfx.Rect{X: box.X + w - 144, Y: footerY, Width: 124, Height: 30}, runLabel, true, ui.busy || len(ui.sources) < 2) {
+		state.runLogMergeAsync()
+	}
+	if state.paintDialogButton(canvas, mergeCancelID, gfx.Rect{X: box.X + w - 220, Y: footerY, Width: 68, Height: 30}, state.tr("Cancel", "取消"), false, false) {
+		state.closeLogMergeDialog()
+	}
+}

@@ -44,6 +44,53 @@ func clickID(t *testing.T, driver *app.Driver, id gfx.ID) {
 			return
 		}
 	}
+	if id == menuScope.At(4) {
+		clickID(t, driver, menuScope.At(0))
+		clickID(t, driver, menuItemScope.At(slices.Index(menuCommands[0], encodingSubmenuCommand)))
+		return
+	}
+	if id == menuScope.At(5) {
+		clickID(t, driver, menuScope.At(3))
+		clickID(t, driver, menuItemScope.At(slices.Index(menuCommands[3], languageSubmenuCommand)))
+		return
+	}
+	if id == menuScope.At(6) {
+		clickID(t, driver, menuScope.At(7))
+		clickID(t, driver, menuItemScope.At(slices.Index(menuCommands[7], settingsSubmenuCommand)))
+		return
+	}
+	if id == menuScope.At(8) {
+		clickID(t, driver, menuScope.At(7))
+		clickID(t, driver, menuItemScope.At(slices.Index(menuCommands[7], macroSubmenuCommand)))
+		return
+	}
+	if id == menuScope.At(9) {
+		clickID(t, driver, menuScope.At(7))
+		clickID(t, driver, menuItemScope.At(slices.Index(menuCommands[7], runSubmenuCommand)))
+		return
+	}
+	if id == menuScope.At(11) {
+		clickID(t, driver, menuScope.At(3))
+		clickID(t, driver, menuItemScope.At(slices.Index(menuCommands[3], windowSubmenuCommand)))
+		return
+	}
+	for _, hit := range driver.Snapshot().Hits {
+		if hit.ID == languageMoreToggleID {
+			bounds := hit.Bounds
+			if err := driver.Click(bounds.X+bounds.Width/2, bounds.Y+bounds.Height/2); err == nil {
+				for _, h2 := range driver.Snapshot().Hits {
+					if h2.ID == id {
+						b2 := h2.Bounds
+						if err := driver.Click(b2.X+b2.Width/2, b2.Y+b2.Height/2); err != nil {
+							t.Fatal(err)
+						}
+						return
+					}
+				}
+			}
+			break
+		}
+	}
 	for index := range menuCommands[0] {
 		if id == menuItemScope.At(index) && fileMenuControls(driver) {
 			bounds := revealFileMenuItem(t, driver, index)

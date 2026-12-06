@@ -27,7 +27,7 @@ func TestMacroMenuAnchorsToTranslatedLabel(t *testing.T) {
 			var label, row gfx.Rect
 			for _, hit := range driver.Snapshot().Hits {
 				switch hit.ID {
-				case menuScope.At(8):
+				case menuScope.At(7):
 					label = hit.Bounds
 				case menuItemScope.At(0):
 					row = hit.Bounds

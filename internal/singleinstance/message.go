@@ -17,6 +17,9 @@ type LaunchRequest struct {
 	Stdin          string   `json:"stdin,omitempty"`
 	StdinTruncated bool     `json:"stdin_truncated,omitempty"`
 	HasStdin       bool     `json:"has_stdin,omitempty"`
+	StreamID       string   `json:"stream_id,omitempty"`
+	StreamKind     string   `json:"stream_kind,omitempty"` // "start", "chunk", or "end"
+	StreamTitle    string   `json:"stream_title,omitempty"`
 }
 
 // EndpointPath returns the OS-appropriate IPC endpoint inside configDir.

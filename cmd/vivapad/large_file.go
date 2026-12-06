@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+	"vivapad/internal/crashguard"
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
@@ -95,7 +96,7 @@ func (state *model) startLargeEnd(doc *document.Document, view *largeView, pane,
 	if overlay != nil {
 		version = overlay.Version()
 	}
-	go func() {
+	crashguard.Go(func() {
 		var count int
 		var err error
 		if overlay == nil {
@@ -122,7 +123,7 @@ func (state *model) startLargeEnd(doc *document.Document, view *largeView, pane,
 		}
 		job.reply <- largeEndReply{count: count, err: err}
 		wake()
-	}()
+	})
 }
 
 func (state *model) consumeLargeEnd() {
@@ -337,7 +338,11 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 	font := float32(state.paneFontSize(pane))
 	monoFace := state.editorMonoFace()
 	cell, height := canvas.MonoCellSize(font, monoFace)
-	view.rowHeight = max(height, float32(int(font*1.5+0.5)), 1)
+	rowH := max(height, float32(int(font*1.5+0.5)), 1)
+	if state.editorLineHeight >= 1.1 && state.editorLineHeight <= 2.4 {
+		rowH = max(height, float32(int(font*state.editorLineHeight+0.5)), 1)
+	}
+	view.rowHeight = rowH
 	availEditorH := bounds.Height
 	if bounds.Height >= 140 && bounds.Width >= 240 && state.hasActiveTokenStyles(doc) {
 		availEditorH -= 28
@@ -405,7 +410,7 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 	largeSnap := components.CodeEditorSnapshot{
 		Focused: canvas.Focused() == id, Label: state.largeViewLabel(doc), Value: view.value, ReadOnly: state.isReadOnly(doc),
 		ShowCaret: !view.rangeActive || view.rangeAnchor == view.rangeCaret, Caret: view.caret, SelectionStart: selectionStart, SelectionEnd: selectionEnd,
-		FontSize: font, MonoFace: monoFace, TabWidth: state.tabWidth, HorizontalScrollbarID: horizontalID,
+		FontSize: font, MonoFace: monoFace, TabWidth: state.tabWidth, Wrap: state.wrap, HorizontalScrollbarID: horizontalID,
 		MarkLayers: markLayers, Language: largeLang, Highlight: largeHighlight, HighlightLine: largeHighlightLine,
 	}
 	if largeHighlight != nil {

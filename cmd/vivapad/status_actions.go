@@ -143,6 +143,10 @@ func (state *model) useStatusAction(canvas *gfx.Canvas, id gfx.ID, bounds gfx.Re
 }
 
 func (state *model) paintStatusPopup(canvas *gfx.Canvas, size gfx.Size) {
+	if state.statusPopup.kind == statusLargeModeID {
+		state.paintLargeModePopup(canvas, size)
+		return
+	}
 	popup := &state.statusPopup
 	items, title := popup.choices()
 	if popup.kind == statusLanguageID && len(state.udls) > 0 {

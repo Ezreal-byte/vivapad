@@ -80,6 +80,7 @@ func (state *model) restoreRecoveryWithStatus(explicitActive *document.Document)
 			state.configureCode(doc)
 		}
 		doc.MarkRecovered()
+		state.recoveredDocCount++
 		if err := state.applyFoldHeaders(doc, tab.FoldedHeaders); err != nil && restoreWarning == "" {
 			restoreWarning = "Recovery fold unavailable: " + err.Error()
 		}

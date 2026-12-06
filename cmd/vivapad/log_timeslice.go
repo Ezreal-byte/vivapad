@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"vivapad/internal/crashguard"
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
@@ -257,7 +258,7 @@ func (state *model) runTimeSliceExtract() {
 	ui.job = job
 	wake := state.invalidator.Invalidate
 
-	go func() {
+	crashguard.Go(func() {
 		var reply timeSliceReply
 		switch {
 		case overlayReader != nil:
@@ -269,7 +270,7 @@ func (state *model) runTimeSliceExtract() {
 		}
 		job.reply <- reply
 		wake()
-	}()
+	})
 	state.invalidator.Invalidate()
 }
 

@@ -11,8 +11,9 @@ import (
 
 var languageCommands = syntax.Languages()
 var (
-	udlManagerID     = tree.ID(page, "udl-manager-command")
-	languageFilterID = tree.ID(page, "language-filter-input")
+	udlManagerID         = tree.ID(page, "udl-manager-command")
+	languageFilterID     = tree.ID(page, "language-filter-input")
+	languageMoreToggleID = tree.ID(page, "language-more-toggle")
 )
 
 func (state *model) ensureLanguageFilter() *text.Editor {
@@ -23,12 +24,16 @@ func (state *model) ensureLanguageFilter() *text.Editor {
 }
 
 func (state *model) availableLanguageCommands() []syntax.Language {
-	if len(state.udls) == 0 {
+	packs := syntax.LoadedLanguagePacks()
+	if len(state.udls) == 0 && len(packs) == 0 {
 		return languageCommands
 	}
-	commands := make([]syntax.Language, 0, len(languageCommands)+len(state.udls))
+	commands := make([]syntax.Language, 0, len(languageCommands)+len(state.udls)+len(packs))
 	for _, definition := range state.udls {
 		commands = append(commands, syntax.Language{Label: udlLabelPrefix + definition.Name, Mode: definition.Mode()})
+	}
+	for _, pack := range packs {
+		commands = append(commands, syntax.Language{Label: pack.Name + " (XML)", Mode: pack.Mode})
 	}
 	return append(commands, languageCommands...)
 }
@@ -50,10 +55,12 @@ func (state *model) paintLanguageMenu(canvas *gfx.Canvas, size gfx.Size, origin 
 	filterEd := state.ensureLanguageFilter()
 	query := strings.ToLower(strings.TrimSpace(filterEd.String()))
 	type indexedLang struct {
-		origIndex int
-		spec      syntax.Language
+		origIndex  int
+		spec       syntax.Language
+		moreToggle bool
 	}
-	commands := make([]indexedLang, 0, len(allCommands))
+	commands := make([]indexedLang, 0, len(allCommands)+1)
+	obscureCount := 0
 	for i, spec := range allCommands {
 		if query != "" {
 			disp := strings.ToLower(state.displayLanguageLabel(spec.Label))
@@ -62,8 +69,27 @@ func (state *model) paintLanguageMenu(canvas *gfx.Canvas, size gfx.Size, origin 
 				!strings.Contains(strings.ToLower(spec.Mode), query) {
 				continue
 			}
+			commands = append(commands, indexedLang{origIndex: i, spec: spec})
+			continue
+		}
+		if syntax.IsObscureLanguageMode(spec.Mode) && !state.menuSelected(spec.Label) {
+			obscureCount++
+			if !state.showMoreLanguages {
+				continue
+			}
 		}
 		commands = append(commands, indexedLang{origIndex: i, spec: spec})
+	}
+	if query == "" && obscureCount > 0 {
+		toggleLabel := state.tr("More Languages…", "更多语言…")
+		if state.showMoreLanguages {
+			toggleLabel = state.tr("Hide Niche Languages", "收起冷门语言")
+		}
+		commands = append(commands, indexedLang{
+			origIndex:  -1,
+			spec:       syntax.Language{Label: toggleLabel},
+			moreToggle: true,
+		})
 	}
 	width := min(float32(256), size.Width-8)
 	x := min(origin, size.Width-width-4)
@@ -143,6 +169,18 @@ func (state *model) paintLanguageMenu(canvas *gfx.Canvas, size gfx.Size, origin 
 			entry := commands[state.languageOffset+row]
 			spec := entry.spec
 			item := gfx.Rect{X: x + 4, Y: y + 4 + filterH + controls/2 + float32(row+1)*rowHeight, Width: width - 8, Height: rowHeight}
+			if entry.moreToggle {
+				if canvas.Hovered() == languageMoreToggleID {
+					canvas.Rounded(item, 5, palette.hover)
+				}
+				smallLabel(canvas, spec.Label, gfx.Rect{X: item.X + 26, Y: item.Y, Width: item.Width - 32, Height: item.Height}, palette.muted, 11)
+				canvas.HitWithOptions(languageMoreToggleID, item, spec.Label, gfx.HitOptions{Role: gfx.RoleMenuItem})
+				if canvas.Clicked(languageMoreToggleID) {
+					state.showMoreLanguages = !state.showMoreLanguages
+					state.invalidator.Invalidate()
+				}
+				continue
+			}
 			id := menuItemScope.At(entry.origIndex)
 			if canvas.Hovered() == id {
 				canvas.Rounded(item, 5, palette.hover)

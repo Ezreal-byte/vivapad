@@ -187,14 +187,48 @@ func (state *model) detectSmartPill(doc *document.Document, value string) (smart
 			}
 		}
 	}
+	// 2c-ii. Smart Paste detection for single-blob Base64, URL-encoded payload, or compact XML.
+	if !doc.Lightweight() && doc.LargeFile() == nil && doc.Path == "" {
+		trimmed := strings.TrimSpace(value)
+		if len(trimmed) >= 16 && len(trimmed) <= 64<<10 && !strings.Contains(trimmed, "\n") {
+			if strings.HasPrefix(trimmed, "<") && strings.HasSuffix(trimmed, ">") && strings.Contains(trimmed, "</") && dismissed != "xml-paste" {
+				return smartPillSpec{
+					kind:  "xml-paste",
+					badge: state.tr("Compact XML", "检测到压缩 XML"),
+					act1:  state.tr("Format XML", "一键格式化 XML"),
+					cmd1:  func(s *model, _ *document.Document) { s.command("Format XML") },
+				}, true
+			}
+			if strings.Count(trimmed, "%") >= 2 && dismissed != "url-paste" {
+				if dec, err := url.QueryUnescape(trimmed); err == nil && dec != trimmed && utf8.ValidString(dec) {
+					return smartPillSpec{
+						kind:  "url-paste",
+						badge: state.tr("URL Encoded", "检测到 URL 编码"),
+						act1:  state.tr("URL Decode", "一键解码"),
+						cmd1:  func(s *model, _ *document.Document) { s.command("URL Decode") },
+					}, true
+				}
+			}
+			if len(trimmed)%4 == 0 && len(trimmed) >= 20 && dismissed != "b64-paste" {
+				if raw, err := base64.StdEncoding.DecodeString(trimmed); err == nil && len(raw) >= 6 && utf8.Valid(raw) && isPrintableDecodedText(string(raw)) {
+					return smartPillSpec{
+						kind:  "b64-paste",
+						badge: state.tr("Base64 Payload", "检测到 Base64 文本"),
+						act1:  state.tr("Decode Base64", "一键解码"),
+						cmd1:  func(s *model, _ *document.Document) { s.command("Base64 Decode") },
+					}, true
+				}
+			}
+		}
+	}
 	// 2d. JSON Lines (multi-line JSON objects).
 	if !state.isLogDocument(doc) && !state.logFilterVisible() && !state.pipelineVisible() && !doc.Lightweight() && doc.LargeFile() == nil && isJSONL {
 		if dismissed != "jsonl" {
 			return smartPillSpec{
 				kind:  "jsonl",
 				badge: state.tr("JSON Lines", "检测到 JSON Lines"),
-				act1:  state.tr("Filter Lines", "日志工作台"),
-				cmd1:  func(s *model, _ *document.Document) { s.command(filterLinesCommand) },
+				act1:  state.tr("Table View", "表格视图"),
+				cmd1:  func(s *model, _ *document.Document) { s.command(csvTableCommand) },
 				act2:  state.tr("Pipeline", "流式管道"),
 				cmd2:  func(s *model, _ *document.Document) { s.command(textPipelineCommand) },
 			}, true

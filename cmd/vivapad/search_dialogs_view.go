@@ -253,6 +253,8 @@ func (state *model) paintFilesDialog(canvas *gfx.Canvas, size gfx.Size) {
 	width, height, shift := min(560, size.Width-32), float32(346), float32(0)
 	if size.Width >= 920 {
 		width = min(640, size.Width-32)
+	} else if size.Width < 700 {
+		width = min(608, size.Width-16)
 	}
 	title := "Find in Files"
 	if state.filesReplaceMode {

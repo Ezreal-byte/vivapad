@@ -207,7 +207,8 @@ func (doc *Document) Dirty() bool {
 	return doc.recovered || doc.uniformEOL || !doc.Editor.AtSavePoint() || doc.Editor.String() != doc.saved || doc.newline != doc.savedNewline || doc.encoding != doc.savedEncoding || history != nil && doc.EOLSequence() != doc.savedEOL
 }
 
-func (doc *Document) MarkRecovered() { doc.recovered = true }
+func (doc *Document) MarkRecovered()  { doc.recovered = true }
+func (doc *Document) Recovered() bool { return doc.recovered }
 
 func (doc *Document) DiskDigest() string {
 	return doc.savedDigest

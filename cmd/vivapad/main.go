@@ -8,6 +8,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"vivapad/internal/crashguard"
 	"vivapad/internal/extension"
 	"vivapad/internal/fileassociation"
 	"vivapad/internal/printing"
@@ -53,6 +54,12 @@ func main() {
 		}
 		return
 	}
+	if plan.readStdin && !independent {
+		sessionPath, _ := defaultSessionPath()
+		if tryStreamStdinToSingleInstance(sessionPath, os.Stdin, "stdin (live)") {
+			return
+		}
+	}
 	var (
 		piped          string
 		pipedTruncated bool
@@ -84,44 +91,54 @@ func main() {
 	state.systemLanguages = app.PreferredLanguages
 	state.resolveInterfaceLanguage()
 	config := newNativeConfig(state)
-	if err := app.RunApplication(func(application *app.Application) error {
-		window, err := application.OpenWindow(config, &canvas)
-		if err != nil {
-			return err
-		}
-		state.application = application
-		state.syncNativeMenuBar()
-		state.closeWindow = func() { config.OnCloseRequest(window.Close) }
-		state.bindWindowModeControls(window)
-		state.postBrowserResult = application.Post
-		state.saveSessionPicker = app.SaveFileWithCheckbox
-		state.printJob = func(job printing.Job) (int, error) {
-			doc := state.paneDocument(state.activePane)
-			now := state.clock()
-			variables := printing.PageVariables{
-				ShortDate: now.Format("1/2/06"), LongDate: now.Format("Monday, January 2, 2006"), Time: now.Format("3:04 PM"),
-				NPP: state.runVariables(doc),
+	var runErr error
+	crashguard.Protect(func() {
+		runErr = app.RunApplication(func(application *app.Application) error {
+			window, err := application.OpenWindow(config, &canvas)
+			if err != nil {
+				return err
 			}
-			return printing.Execute(job, float64(state.paneFontSize(state.activePane)), state.tabWidth, variables, state.syntax.Highlight)
-		}
-		application.OnOpenFile(state.queueSystemDocument)
-		if !independent {
-			if endpoint := singleInstanceEndpoint(sessionPath); endpoint != "" {
-				if ipcServer, ipcErr := singleinstance.Listen(endpoint, func(req singleinstance.LaunchRequest) {
-					application.Post(func() { state.applyIncomingLaunchRequest(req) })
-				}); ipcErr == nil {
-					defer ipcServer.Close()
+			state.application = application
+			state.syncNativeMenuBar()
+			state.closeWindow = func() { config.OnCloseRequest(window.Close) }
+			state.bindWindowModeControls(window)
+			state.postBrowserResult = func(fn func()) {
+				application.Post(func() { crashguard.Protect(fn) })
+			}
+			state.saveSessionPicker = app.SaveFileWithCheckbox
+			state.printJob = func(job printing.Job) (int, error) {
+				doc := state.paneDocument(state.activePane)
+				now := state.clock()
+				variables := printing.PageVariables{
+					ShortDate: now.Format("1/2/06"), LongDate: now.Format("Monday, January 2, 2006"), Time: now.Format("3:04 PM"),
+					NPP: state.runVariables(doc),
+				}
+				return printing.Execute(job, float64(state.paneFontSize(state.activePane)), state.tabWidth, variables, state.syntax.Highlight)
+			}
+			application.OnOpenFile(func(path string) {
+				crashguard.Protect(func() { state.queueSystemDocument(path) })
+			})
+			if !independent {
+				if endpoint := singleInstanceEndpoint(sessionPath); endpoint != "" {
+					if ipcServer, ipcErr := singleinstance.Listen(endpoint, func(req singleinstance.LaunchRequest) {
+						application.Post(func() {
+							crashguard.Protect(func() { state.applyIncomingLaunchRequest(req) })
+						})
+					}); ipcErr == nil {
+						defer ipcServer.Close()
+					}
+				}
+				if state.autoUpdate {
+					state.startAutomaticUpdates(5 * time.Second)
+				} else if state.autoCheckUpdates {
+					state.startUpdateAtLaunch()
 				}
 			}
-			if state.autoUpdate {
-				state.startAutomaticUpdates(5 * time.Second)
-			} else if state.autoCheckUpdates {
-				state.startUpdateAtLaunch()
-			}
-		}
-		return nil
-	}); err != nil {
-		log.Fatal(err)
+			return nil
+		})
+	})
+	if runErr != nil {
+		log.Fatal(runErr)
 	}
 }
 
@@ -133,13 +150,15 @@ func (state *model) bindWindowModeControls(window *app.Window) {
 
 const launchUsage = `Usage: vivapad [options] [--] [file[:line[:col]] ...]
        vivapad --diff <left> <right>
+       vivapad --merge <log1> <log2> [log3.gz ...]
        vivapad -h | --help
 
 Options:
   --diff        Open two files side by side in Compare view
+  --merge       Merge multiple .log / .gz files into one timestamped timeline
   --json        Pretty-print opened JSON or piped stdin
   --new-window  Start an independent VivaPad window
-  -             Read piped standard input into a scratch tab
+  -             Stream piped standard input into an auto-following scratch tab
 
 Open files in the active VivaPad window (or start one). With no arguments,
 reopen the previous session if available. Use -- before a filename starting
@@ -160,5 +179,5 @@ func parseLaunchArguments(args []string) (paths []string, help bool) {
 
 func newNativeConfig(state *model) app.Config {
 	state.requestLinuxComposition = runtime.GOOS == "linux"
-	return newConfig(state)
+	return wrapConfigWithCrashGuard(newConfig(state))
 }

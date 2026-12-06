@@ -108,6 +108,7 @@ type CommandSpec struct {
 	Output      string         `json:"output,omitempty"`
 	Permissions []string       `json:"permissions,omitempty"`
 	TimeoutMS   int            `json:"timeout_ms,omitempty"`
+	Menu        *MenuEntry     `json:"menu,omitempty"`
 }
 
 // HasPermission reports whether cmd declares perm in its manifest.

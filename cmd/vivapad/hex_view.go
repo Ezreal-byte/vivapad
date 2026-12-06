@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"vivapad/internal/crashguard"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -384,12 +385,12 @@ func (state *model) startHexSearch(backward bool) {
 		}
 	}
 	wake := state.invalidator.Invalidate
-	go func() {
+	crashguard.Go(func() {
 		off, found, err := run(ctx, pattern, start, backward)
 		job.reply <- hexSearchReply{off, found, err}
 		close(job.done)
 		wake()
-	}()
+	})
 }
 func (state *model) consumeHexSearch() {
 	d := state.hexView

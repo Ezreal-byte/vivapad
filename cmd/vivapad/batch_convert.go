@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"vivapad/internal/crashguard"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -144,10 +145,10 @@ func (state *model) startBatchJob(applying bool, run func(context.Context) batch
 	job := &batchJob{cancel: cancel, applying: applying, reply: make(chan batchReply, 1)}
 	state.batchConvert.job = job
 	wake := state.invalidator.Invalidate
-	go func() {
+	crashguard.Go(func() {
 		job.reply <- run(ctx)
 		wake()
-	}()
+	})
 }
 
 func (state *model) consumeBatchJob() {

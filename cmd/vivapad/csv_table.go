@@ -116,11 +116,21 @@ func (st *csvTableState) sync(doc *document.Document, lang string) {
 	src := doc.Editor.String()
 	sigLen, sigHash := contentSignature(src)
 	if st.table == nil || st.sigLen != sigLen || st.sigHash != sigHash {
-		var delim rune
-		if strings.Contains(strings.ToLower(lang), "tsv") || strings.EqualFold(filepath.Ext(doc.Name), ".tsv") {
-			delim = '\t'
+		ext := strings.ToLower(filepath.Ext(doc.Name))
+		if ext == ".ndjson" || ext == ".jsonl" || csvtable.LooksLikeNDJSON(src) {
+			tbl, _ := csvtable.ParseNDJSON(src, 50_000)
+			if tbl != nil {
+				st.table, st.parseErr = tbl, nil
+			} else {
+				st.table, st.parseErr = csvtable.Parse(src, 0)
+			}
+		} else {
+			var delim rune
+			if strings.Contains(strings.ToLower(lang), "tsv") || ext == ".tsv" {
+				delim = '\t'
+			}
+			st.table, st.parseErr = csvtable.Parse(src, delim)
 		}
-		st.table, st.parseErr = csvtable.Parse(src, delim)
 		st.sigLen, st.sigHash = sigLen, sigHash
 		st.lastFilter = "\x00"
 	}

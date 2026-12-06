@@ -36,7 +36,7 @@ var classicPalette = themePalette{
 	toolbarHover: gfx.RGB24(0xe8ecf4), toolbarPressed: gfx.RGB24(0xdde3ef), toolbarFocus: gfx.RGB24(0x4f46e5), toolbarSeparator: gfx.RGB24(0xd8dde8),
 	pin: gfx.RGB24(0x4f46e5), bookmark: gfx.RGB24(0x2b68bb), mapViewport: gfx.RGB24(0xeef2ff), mapLine: gfx.RGB24(0x9ea5ac), invisible: gfx.RGB24(0x9296a1),
 	findMark:       gfx.RGBA(255, 0, 0, 100.0/255),
-	tokenMarks:     [5]gfx.Color{gfx.RGB24(0x00ffff), gfx.RGB24(0xff8000), gfx.RGB24(0xffff00), gfx.RGB24(0x8000ff), gfx.RGB24(0x008000)},
+	tokenMarks:     [5]gfx.Color{gfx.RGB24(0x6366f1), gfx.RGB24(0xf59e0b), gfx.RGB24(0x10b981), gfx.RGB24(0xec4899), gfx.RGB24(0x0ea5e9)},
 	changeReverted: gfx.RGB24(0x40a0bf), changeSaved: gfx.RGB24(0x00a000), changeModified: gfx.RGB24(0xff8000), changeRevertedModified: gfx.RGB24(0xa0c000),
 	diff: [3]gfx.Color{gfx.RGB24(0xbb3645), gfx.RGB24(0x237d4a), gfx.RGB24(0x946200)},
 }
@@ -55,7 +55,7 @@ var modernPalette = themePalette{
 	toolbarHover: gfx.RGB24(0x2a3142), toolbarPressed: gfx.RGB24(0x343d52), toolbarFocus: gfx.RGB24(0x818cf8), toolbarSeparator: gfx.RGB24(0x2c3344),
 	pin: gfx.RGB24(0x818cf8), bookmark: gfx.RGB24(0x818cf8), mapViewport: gfx.RGB24(0x2b344d), mapLine: gfx.RGB24(0x788394), invisible: gfx.RGB24(0x8890a0),
 	findMark: gfx.RGB24(0x512731), findMatch: gfx.RGB24(0x4b371d),
-	tokenMarks:     [5]gfx.Color{gfx.RGB24(0x23444a), gfx.RGB24(0x54321c), gfx.RGB24(0x45401d), gfx.RGB24(0x423055), gfx.RGB24(0x274330)},
+	tokenMarks:     [5]gfx.Color{gfx.RGB24(0x232852), gfx.RGB24(0x472a14), gfx.RGB24(0x18382c), gfx.RGB24(0x471f36), gfx.RGB24(0x18334a)},
 	changeReverted: gfx.RGB24(0x66c5e2), changeSaved: gfx.RGB24(0x63c77b), changeModified: gfx.RGB24(0xffa662), changeRevertedModified: gfx.RGB24(0xb8cd58),
 	diff: [3]gfx.Color{gfx.RGB24(0xff7686), gfx.RGB24(0x65d6a3), gfx.RGB24(0xf6c568)},
 }
@@ -116,6 +116,14 @@ func (state *model) beginThemeFrame() {
 			app.SetNativeAppearance(app.AppearanceLight)
 		}
 	}
+	if state.activeCustomTheme != nil {
+		if state.activeCustomTheme.IsDark() {
+			state.renderTheme = syntax.ModernDark
+		} else {
+			state.renderTheme = syntax.ClassicLight
+		}
+		return
+	}
 	resolved := syntax.ClassicLight
 	switch choice {
 	case preferences.ModernDark:
@@ -141,6 +149,9 @@ func (state *model) unwatchAppearance() {
 }
 
 func (state *model) palette() *themePalette {
+	if state.activeCustomPalette != nil {
+		return state.styledPalette(state.activeCustomPalette)
+	}
 	switch state.renderTheme {
 	case syntax.ModernDark:
 		return state.styledPalette(&modernPalette)
@@ -197,6 +208,7 @@ func (state *model) themeCommand(command string) bool {
 			continue
 		}
 		state.menuOpen, state.themeMenuOpen, state.menuOverflowOpen = -1, false, false
+		state.clearPortableTheme()
 		if !state.preferencesOpen {
 			state.requestEditorCommandFocus()
 		}
@@ -223,8 +235,10 @@ func (state *model) paintElevatedSurface(canvas *gfx.Canvas, bounds gfx.Rect, ra
 
 func (state *model) paintThemeMenu(canvas *gfx.Canvas, size gfx.Size, parentRight, anchorY float32) {
 	palette := state.palette()
-	const rowHeight, width = 26, 176
-	height := float32(len(themeOptions)*rowHeight + 8)
+	portable := state.allPortableThemes()
+	totalRows := len(themeOptions) + len(portable) + 1
+	const rowHeight, width = 26, 210
+	height := float32(totalRows*rowHeight + 12)
 	x := min(parentRight, size.Width-width-4)
 	y := max(menuHeight, min(anchorY, size.Height-statusHeight-height-4))
 	canvas.PushLayer(3)
@@ -233,7 +247,7 @@ func (state *model) paintThemeMenu(canvas *gfx.Canvas, size gfx.Size, parentRigh
 	for index, option := range themeOptions {
 		bounds := gfx.Rect{X: x + 4, Y: y + 4 + float32(index)*rowHeight, Width: width - 8, Height: rowHeight}
 		id := themeMenuScope.At(index)
-		checked := state.themeChoice.Normalized() == option.choice
+		checked := state.activeCustomTheme == nil && state.themeChoice.Normalized() == option.choice
 		if canvas.Hovered() == id {
 			canvas.Rounded(bounds, 5, palette.hover)
 		}
@@ -246,6 +260,39 @@ func (state *model) paintThemeMenu(canvas *gfx.Canvas, size gfx.Size, parentRigh
 		if canvas.Clicked(id) {
 			state.themeCommand(option.command())
 		}
+	}
+	sepY := y + 4 + float32(len(themeOptions))*rowHeight + 1
+	canvas.Fill(gfx.Rect{X: x + 12, Y: sepY, Width: width - 24, Height: 1}, palette.chromeLine)
+	for i, th := range portable {
+		row := len(themeOptions) + i
+		bounds := gfx.Rect{X: x + 4, Y: y + 7 + float32(row)*rowHeight, Width: width - 8, Height: rowHeight}
+		id := themeMenuScope.At(row)
+		checked := state.activeCustomTheme != nil && state.activeCustomTheme.Name == th.Name
+		if canvas.Hovered() == id {
+			canvas.Rounded(bounds, 5, palette.hover)
+		}
+		if checked {
+			canvas.DrawIcon(checkIcon, gfx.Rect{X: bounds.X + 4, Y: bounds.Y + 6, Width: 14, Height: 14}, palette.accent)
+		}
+		smallLabel(canvas, th.Name, gfx.Rect{X: bounds.X + 25, Y: bounds.Y, Width: bounds.Width - 28, Height: rowHeight}, palette.text, 11)
+		canvas.HitWithOptions(id, bounds, th.Name, gfx.HitOptions{Role: gfx.RoleMenuItem, Checked: checked})
+		if canvas.Clicked(id) {
+			state.applyPortableThemeByName(th.Name)
+			state.menuOpen, state.themeMenuOpen = -1, false
+		}
+	}
+	impRow := len(themeOptions) + len(portable)
+	impBounds := gfx.Rect{X: x + 4, Y: y + 8 + float32(impRow)*rowHeight, Width: width - 8, Height: rowHeight}
+	impID := themeMenuScope.At(impRow)
+	if canvas.Hovered() == impID {
+		canvas.Rounded(impBounds, 5, palette.hover)
+	}
+	impLabel := state.preferenceText(importVSCodeThemeCommand)
+	smallLabel(canvas, impLabel, gfx.Rect{X: impBounds.X + 25, Y: impBounds.Y, Width: impBounds.Width - 28, Height: rowHeight}, palette.accent, 11)
+	canvas.HitWithOptions(impID, impBounds, importVSCodeThemeCommand, gfx.HitOptions{Role: gfx.RoleMenuItem})
+	if canvas.Clicked(impID) {
+		state.menuOpen, state.themeMenuOpen = -1, false
+		state.requestImportVSCodeTheme()
 	}
 	canvas.PopOverlayClip()
 	canvas.PopLayer()

@@ -31,6 +31,22 @@ GOOS=windows GOARCH=amd64 GOWORK=off go build ./cmd/vivapad
 node tools/github/check-public-files.cjs
 ```
 
+### 性能基线与群内发布工具
+
+```sh
+# 串行隔离 TMPDIR 运行性能基准（避免与宿主机其他 go test 进程争抢锁）
+GOWORK=off go run ./tools/perfbench -quick -markdown
+GOWORK=off go run ./tools/perfbench -full -rounds 5 -out /tmp/perf-head.json
+GOWORK=off go run ./tools/perfbench -compare tools/perfbench/baseline.json -head /tmp/perf-head.json -threshold 0.15
+
+# 生成 ≤10 行中文群公告（稳定版需在 release-notes/<version>.md 包含 >=3 天的 Beta soak 行）
+node tools/github/release-notes.cjs --require-soak v1.2.0
+node tools/github/group-notes.cjs v1.2.0
+
+# 汇总无遥测 GitHub 下载量与外部 Issue 占比（可追加至本地 docs/metrics.md）
+node tools/github/stats.cjs
+```
+
 三端打包命令参考：
 
 ```sh

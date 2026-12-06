@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"os/exec"
+	"vivapad/internal/crashguard"
 
 	"vivapad/internal/document"
 )
@@ -19,7 +20,7 @@ func launchVivaPadWindow(args ...string) error {
 	if err := child.Start(); err != nil {
 		return err
 	}
-	go func() { _ = child.Wait() }()
+	crashguard.Go(func() { _ = child.Wait() })
 	return nil
 }
 

@@ -4,7 +4,7 @@ import "github.com/vivaui/viva/gfx"
 
 func isViewSubmenu(command string) bool {
 	switch command {
-	case "Show Symbol", "Tab", "Fold Level", "Unfold Level", namedBrowserMenuCommand, themeMenuCommand, compareMenu:
+	case "Show Symbol", "Tab", "Fold Level", "Unfold Level", namedBrowserMenuCommand, themeMenuCommand, compareMenu, languageSubmenuCommand, windowSubmenuCommand:
 		return true
 	}
 	return false
@@ -75,7 +75,7 @@ func (state *model) paintViewMenu(canvas *gfx.Canvas, size gfx.Size, origin floa
 			canvas.DrawIcon(icon, gfx.Rect{X: item.X + 6, Y: item.Y + (rowHeight-14)/2, Width: 14, Height: 14}, menuIconColor(palette, command, canvas.Hovered() == id, false))
 		}
 		switch command {
-		case "Show Symbol", "Tab", "Fold Level", "Unfold Level", namedBrowserMenuCommand, themeMenuCommand, compareMenu:
+		case "Show Symbol", "Tab", "Fold Level", "Unfold Level", namedBrowserMenuCommand, themeMenuCommand, compareMenu, languageSubmenuCommand, windowSubmenuCommand:
 			canvas.DrawIcon(rightIcon, gfx.Rect{X: item.X + item.Width - 20, Y: item.Y + (rowHeight-14)/2, Width: 14, Height: 14}, palette.muted)
 		}
 		if command == namedBrowserMenuCommand {

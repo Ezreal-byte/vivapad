@@ -55,6 +55,9 @@ func (state *model) applyIncomingLaunchRequest(req singleinstance.LaunchRequest)
 	if state.closingAccepted {
 		return
 	}
+	if state.handleIncomingStreamRequest(req) {
+		return
+	}
 	plan := parseLaunchPlanInDir(req.Args, req.Cwd)
 	if len(plan.targets) > 0 {
 		state.cancelFileCommandComposition(state.space.Current())

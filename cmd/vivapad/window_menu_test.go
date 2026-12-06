@@ -19,8 +19,7 @@ func TestWindowMenuOverflowAndSortItemsFitCompactViewport(t *testing.T) {
 	first.Name = "z.txt"
 	second := state.space.NewDocument()
 	second.Name = "a.txt"
-	clickID(t, driver, menuOverflowID)
-	clickID(t, driver, hiddenMenuScope.At(11))
+	openWindowMenuForTest(t, driver)
 	if state.menuOpen != 11 {
 		t.Fatal("Window menu not reachable through overflow")
 	}
@@ -52,7 +51,7 @@ func TestWindowMenuOverflowAndSortItemsFitCompactViewport(t *testing.T) {
 
 func TestWindowMenuOverflowEscapePreservesDirtyTab(t *testing.T) {
 	state, driver := startDriver(t)
-	if err := driver.Resize(520, 400); err != nil {
+	if err := driver.Resize(260, 400); err != nil {
 		t.Fatal(err)
 	}
 	doc := state.space.Current()
@@ -79,8 +78,7 @@ func TestWindowRecentDynamicItemsFollowTabOrderAndDirtyState(t *testing.T) {
 	if err := driver.Resize(520, 400); err != nil {
 		t.Fatal(err)
 	}
-	clickID(t, driver, menuOverflowID)
-	clickID(t, driver, hiddenMenuScope.At(11))
+	openWindowMenuForTest(t, driver)
 	seen := make([]bool, 3)
 	for _, hit := range driver.Snapshot().Hits {
 		for index := range seen {
@@ -123,8 +121,7 @@ func TestWindowRecentMenuScrollsAndCapsOriginalFortyItems(t *testing.T) {
 	if err := driver.Resize(520, 400); err != nil {
 		t.Fatal(err)
 	}
-	clickID(t, driver, menuOverflowID)
-	clickID(t, driver, hiddenMenuScope.At(11))
+	openWindowMenuForTest(t, driver)
 	seen := make([]bool, 40)
 	for step := range 40 {
 		for _, hit := range driver.Snapshot().Hits {

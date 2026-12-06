@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"vivapad/internal/crashguard"
 
 	"github.com/vivaui/viva/gfx"
 	"vivapad/internal/document"
@@ -158,7 +159,7 @@ func (state *model) startLargeReplaceApply() {
 	request.cancel, request.reply, request.applying = cancel, make(chan largeReplaceReply, 1), true
 	state.notice = "Replacing large file..."
 	wake := state.invalidator.Invalidate
-	go func() {
+	crashguard.Go(func() {
 		var reply largeReplaceReply
 		file := request.doc.LargeFile()
 		if request.one {
@@ -172,7 +173,7 @@ func (state *model) startLargeReplaceApply() {
 		}
 		request.reply <- reply
 		wake()
-	}()
+	})
 }
 
 func sameLargeReplaceFile(openedPath, plannedPath string) bool {

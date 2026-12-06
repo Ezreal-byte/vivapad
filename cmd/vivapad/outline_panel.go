@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 
@@ -41,11 +42,51 @@ func (state *model) toggleOutlinePanel() {
 }
 
 func (state *model) outlineForDoc(doc *document.Document) ([]outline.Node, error, bool) {
-	if doc == nil || doc.Lightweight() || doc.LargeFile() != nil || doc.Editor == nil {
+	if doc == nil {
 		return nil, nil, false
 	}
 	mode := state.languageFor(doc)
-	value := doc.Editor.String()
+	if lf := doc.LargeFile(); lf != nil {
+		if !strings.EqualFold(mode, ".json") {
+			return nil, nil, false
+		}
+		prog := lf.Progress()
+		if state.outlineCacheDoc == doc && state.outlineCacheLen == int(prog.Size) &&
+			state.outlineCacheHash == prog.Revision && state.outlineCacheMode == mode {
+			return state.outlineNodes, state.outlineErr, true
+		}
+		scanCap := min(prog.Size, int64(32<<20))
+		nodes, _, err := outline.ParseJSONStream(io.NewSectionReader(lf, 0, scanCap), 2000, 6)
+		state.outlineCacheDoc = doc
+		state.outlineCacheLen = int(prog.Size)
+		state.outlineCacheHash = prog.Revision
+		state.outlineCacheMode = mode
+		state.outlineNodes = nodes
+		state.outlineErr = err
+		return nodes, err, true
+	}
+	if doc.Editor == nil {
+		return nil, nil, false
+	}
+	value := state.cachedDocText(doc)
+	if doc.Lightweight() {
+		if !strings.EqualFold(mode, ".json") {
+			return nil, nil, false
+		}
+		rev := doc.Editor.TrackEdits()
+		if state.outlineCacheDoc == doc && state.outlineCacheLen == len(value) &&
+			state.outlineCacheHash == rev && state.outlineCacheMode == mode {
+			return state.outlineNodes, state.outlineErr, true
+		}
+		nodes, _, err := outline.ParseJSONStreamString(value, 2000, 6)
+		state.outlineCacheDoc = doc
+		state.outlineCacheLen = len(value)
+		state.outlineCacheHash = rev
+		state.outlineCacheMode = mode
+		state.outlineNodes = nodes
+		state.outlineErr = err
+		return nodes, err, true
+	}
 	if !outline.Supports(mode, value) {
 		return nil, nil, false
 	}

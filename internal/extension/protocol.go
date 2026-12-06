@@ -53,13 +53,15 @@ type TextEdit struct {
 }
 
 type InvokeResult struct {
-	V          int        `json:"v"`
-	Type       string     `json:"type"`
-	ID         string     `json:"id"`
-	Status     string     `json:"status"`
-	Edits      []TextEdit `json:"edits,omitempty"`
-	ReplaceAll *string    `json:"replace_all,omitempty"`
-	Message    string     `json:"message,omitempty"`
+	V           int          `json:"v"`
+	Type        string       `json:"type"`
+	ID          string       `json:"id"`
+	Status      string       `json:"status"`
+	Edits       []TextEdit   `json:"edits,omitempty"`
+	ReplaceAll  *string      `json:"replace_all,omitempty"`
+	Message     string       `json:"message,omitempty"`
+	Decorations []Decoration `json:"decorations,omitempty"`
+	Panel       *PanelOutput `json:"panel,omitempty"`
 }
 
 // SanitizeMessage removes control characters and bounds UI status messages.

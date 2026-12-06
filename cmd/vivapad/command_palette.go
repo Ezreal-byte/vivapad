@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"vivapad/internal/crashguard"
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
@@ -26,6 +27,19 @@ var (
 	paletteDismissID = tree.ID(page, "command-palette-dismiss")
 	paletteRowScope  = tree.Sub(page, tree.Name("command-palette-rows"))
 )
+
+// paletteCuratedOrder surfaces high-frequency daily workflow commands on empty
+// Command Palette state ahead of admin/settings commands (still searchable).
+var paletteCuratedOrder = map[string]int{
+	"Open...":            1,
+	"Format Document":    2,
+	unescapeJSONCommand:  3,
+	"Find...":            4,
+	"Find in Files...":   5,
+	filterLinesCommand:   6,
+	textPipelineCommand:  7,
+	"Theme: Modern Dark": 8,
+}
 
 var paletteCommands = [...]struct{ command, english, chinese string }{
 	{"Preferences...", "Preferences", "偏好设置"},
@@ -157,6 +171,24 @@ var paletteCommands = [...]struct{ command, english, chinese string }{
 	{"Windows (CR LF)", "EOL: Convert to Windows (CRLF)", "换行符：转为 Windows (CRLF)"},
 	{"Record Macro", "Macro: Start Recording", "宏：开始录制"},
 	{"Stop Recording", "Macro: Stop Recording", "宏：停止录制"},
+	{feedbackHelpCommand, "Help: Send Feedback & Copy Diagnostics", "帮助：反馈问题与复制诊断信息"},
+	{onboardingCommand, "Help: Quick Setup Guide (Keymap & Theme)", "帮助：30 秒快速上手引导（键位与主题）"},
+	{importVSCodeThemeCommand, "Theme: Import VS Code Theme (.json)...", "主题：导入 VS Code 主题（.json）…"},
+	{nordicMistThemeCommand, "Theme: Nordic Mist (Light)", "主题：Nordic Mist（北欧浅灰）"},
+	{solarizedThemeCommand, "Theme: Solarized Atelier (Light)", "主题：Solarized Atelier（暖纸护眼）"},
+	{tokyoTwilightCommand, "Theme: Tokyo Twilight (Dark)", "主题：Tokyo Twilight（东京暮蓝）"},
+	{catppuccinSlateCommand, "Theme: Catppuccin Slate (Dark)", "主题：Catppuccin Slate（柔紫暗色）"},
+	{"Keymap: Notepad++", "Keymap Preset: Notepad++", "键位预设：Notepad++ 默认"},
+	{"Keymap: VS Code", "Keymap Preset: VS Code", "键位预设：VS Code"},
+	{"Keymap: Sublime Text", "Keymap Preset: Sublime Text", "键位预设：Sublime Text"},
+	{"Keymap: JetBrains", "Keymap Preset: JetBrains", "键位预设：JetBrains"},
+	{mergeLogsCommand, "Log: Merge Multiple Logs by Timestamp...", "日志：按时间戳合并多份日志…"},
+	{exportLogRuleSetCommand, "Log: Export Filter Rule Set (.json)...", "日志：导出过滤规则集（.json）…"},
+	{importLogRuleSetCommand, "Log: Import Filter Rule Set (.json)...", "日志：导入过滤规则集（.json）…"},
+	{csvStreamStatsCommand, "Data: CSV Column Statistics (Streaming HyperLogLog)", "数据：CSV 流式列统计（含 HLL 近似去重）"},
+	{ndjsonTableCommand, "Data: NDJSON / JSON Lines Table View", "数据：NDJSON / JSON Lines 表格视图"},
+	{sharePackCommand, "Share: Export / Import Pack & Sync Folder...", "分享：群内分享包（导入/导出）与配置同步…"},
+	{installLangPackCommand, "Language: Install Chroma XML Language Pack...", "语言：安装纯 Go Chroma XML 语言包…"},
 }
 
 const maxPaletteMRU = 12
@@ -267,11 +299,11 @@ func (state *model) openCommandPalette(mode string, returnFocus gfx.ID) {
 			index := make(chan []paletteEntry, 1)
 			palette.index, palette.cancel = index, cancel
 			roots, wake := slices.Clone(state.folderRoots), state.invalidator.Invalidate
-			go func() {
+			crashguard.Go(func() {
 				indexPaletteWorkspace(ctx, roots, seen, index, wake)
 				close(index)
 				wake()
-			}()
+			})
 		}
 	}
 	state.invalidator.Invalidate()
@@ -479,7 +511,7 @@ func (palette *commandPalette) refresh(tr func(english, chinese string) string) 
 			}
 			return first.position - second.position
 		})
-	} else if commandFilter && len(palette.mruRank) > 0 {
+	} else if commandFilter {
 		slices.SortFunc(palette.matches, func(first, second paletteEntry) int {
 			firstRank, secondRank := palette.mruRank[first.command], palette.mruRank[second.command]
 			if firstRank != secondRank {
@@ -490,6 +522,16 @@ func (palette *commandPalette) refresh(tr func(english, chinese string) string) 
 					return -1
 				}
 				return firstRank - secondRank
+			}
+			firstCur, secondCur := paletteCuratedOrder[first.command], paletteCuratedOrder[second.command]
+			if firstCur != secondCur {
+				if firstCur == 0 {
+					return 1
+				}
+				if secondCur == 0 {
+					return -1
+				}
+				return firstCur - secondCur
 			}
 			return first.position - second.position
 		})

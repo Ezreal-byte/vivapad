@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"vivapad/internal/crashguard"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
@@ -186,7 +187,7 @@ func (state *model) runLogFilter() {
 	lf.job = job
 	wake := state.invalidator.Invalidate
 
-	go func() {
+	crashguard.Go(func() {
 		var reply logFilterReply
 		switch {
 		case overlayReader != nil:
@@ -198,7 +199,7 @@ func (state *model) runLogFilter() {
 		}
 		job.reply <- reply
 		wake()
-	}()
+	})
 	state.invalidator.Invalidate()
 }
 

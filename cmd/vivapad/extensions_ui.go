@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"vivapad/internal/crashguard"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -15,6 +16,7 @@ import (
 	"vivapad/internal/document"
 	"vivapad/internal/extension"
 	"vivapad/internal/external"
+	"vivapad/internal/workbench"
 )
 
 const extensionsCommand = "Extensions..."
@@ -283,11 +285,11 @@ func (state *model) startExtensionJob(ext extension.LoadedExtension, cmd extensi
 	es.notice = state.tr("Running extension: ", "正在运行扩展：") + cmd.Title.Display(state.chineseUI)
 	wake := state.invalidator.Invalidate
 
-	go func() {
+	crashguard.Go(func() {
 		res, stderr, err := es.runner.Invoke(ctx, ext, cmd, req)
 		job.reply <- extRunReply{result: res, stderr: stderr, err: err}
 		wake()
-	}()
+	})
 	state.invalidator.Invalidate()
 }
 
@@ -370,6 +372,35 @@ func (state *model) consumeExtensionResult() {
 				}
 				es.notice = applied
 			}
+		}
+
+		if len(reply.result.Decorations) > 0 && job.doc != nil {
+			decs := make([]workbench.LineDecoration, len(reply.result.Decorations))
+			for i, d := range reply.result.Decorations {
+				decs[i] = workbench.LineDecoration{Line: d.Line, Badge: d.Badge, Color: d.Color, Hover: d.Hover}
+			}
+			key := job.doc.Path
+			if key == "" {
+				key = job.doc.Name
+			}
+			state.ensureWorkbench().SetDecorations(key, "ext:"+job.ext.Manifest.ID, decs)
+		}
+		if panel := reply.result.Panel; panel != nil {
+			var pb strings.Builder
+			fmt.Fprintf(&pb, "# %s\n\n", panel.Title)
+			if panel.Kind == "table" && len(panel.Columns) > 0 {
+				pb.WriteString("| " + strings.Join(panel.Columns, " | ") + " |\n")
+				pb.WriteString("|" + strings.Repeat(" :--- |", len(panel.Columns)) + "\n")
+				for _, row := range panel.Rows {
+					pb.WriteString("| " + strings.Join(row, " | ") + " |\n")
+				}
+			} else {
+				pb.WriteString(panel.Content)
+				if !strings.HasSuffix(panel.Content, "\n") {
+					pb.WriteByte('\n')
+				}
+			}
+			state.openNamedScratchTab(panel.Title+".md", pb.String(), ".md")
 		}
 
 		if msg := extension.SanitizeMessage(reply.result.Message); msg != "" {

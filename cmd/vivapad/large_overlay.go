@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"vivapad/internal/crashguard"
 
 	"github.com/vivaui/viva/gfx"
 	"vivapad/internal/document"
@@ -111,11 +112,11 @@ func (state *model) startOverlaySave(doc *document.Document) {
 	state.largeSave = job
 	state.notice = state.tr("Saving large file...", "正在保存大文件…")
 	wake := state.invalidator.Invalidate
-	go func() {
+	crashguard.Go(func() {
 		work.Run(ctx)
 		close(job.done)
 		wake()
-	}()
+	})
 	state.invalidator.Invalidate()
 }
 
@@ -142,11 +143,11 @@ func (state *model) startOverlaySaveAs(doc *document.Document, targetPath string
 	state.largeSave = job
 	state.notice = state.tr("Saving large file as...", "正在另存为大文件…")
 	wake := state.invalidator.Invalidate
-	go func() {
+	crashguard.Go(func() {
 		work.Run(ctx)
 		close(job.done)
 		wake()
-	}()
+	})
 	state.invalidator.Invalidate()
 }
 

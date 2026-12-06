@@ -111,9 +111,9 @@ var preferenceChinese = map[string]string{
 	"PCRE syntax is not supported in directory/large-file search; use RE2 syntax":     "目录/大文件搜索不支持 PCRE 语法，请使用 RE2 语法",
 	`Templates: $1 \1 ${name} \U \L \E \u \l`:                                         `替换模板：$1 \1 ${name} \U \L \E \u \l`,
 	// Top menu bar
-	"File": "文件", "Edit": "编辑", "Search": "搜索", "View": "视图", "Encoding": "编码",
+	"File": "文件", "Edit": "编辑", "Selection": "选择", "Search": "搜索", "View": "视图", "Encoding": "编码",
 	"Language": "语言", "Settings": "设置", "Tools": "工具", "Macro": "宏", "Run": "运行",
-	"Plugins": "插件", "Window": "窗口", "?": "帮助",
+	"Plugins": "插件", "Window": "窗口", "Window & Tabs": "窗口与标签", "?": "帮助",
 
 	// File menu
 	"New": "新建", "Open": "打开", "Open...": "打开…", "Save": "保存", "Save As...": "另存为…",
@@ -214,7 +214,14 @@ var preferenceChinese = map[string]string{
 	"Save Current Recorded Macro...": "保存当前录制的宏…", "Run a Macro Multiple Times...": "多次运行宏…",
 	"Playback 5 Times": "回放 5 次", "Clear Macro": "清除宏", "Saved Macros": "已保存的宏",
 	"Run...": "运行命令…", "Sort By": "排序方式", "Windows...": "窗口列表…", "Recent Window": "最近窗口",
-	aboutHelpCommand: "关于 VivaPad", debugHelpCommand: "调试信息…",
+	aboutHelpCommand: "关于 VivaPad", debugHelpCommand: "调试信息…", feedbackHelpCommand: "反馈问题…", onboardingCommand: "快速上手引导…",
+	importVSCodeThemeCommand: "导入 VS Code 主题…", nordicMistThemeCommand: "Nordic Mist（北欧浅灰）",
+	solarizedThemeCommand: "Solarized Atelier（暖纸）", tokyoTwilightCommand: "Tokyo Twilight（东京暮蓝）",
+	catppuccinSlateCommand: "Catppuccin Slate（柔紫暗色）",
+	mergeLogsCommand:       "按时间合并多份日志…", exportLogRuleSetCommand: "导出日志过滤规则集…",
+	importLogRuleSetCommand: "导入日志过滤规则集…",
+	csvStreamStatsCommand:   "CSV 流式列统计 (HLL)", ndjsonTableCommand: "NDJSON 表格视图",
+	sharePackCommand: "分享包与配置同步…", installLangPackCommand: "安装 XML 语言包…",
 	projectPageHelpCommand: "项目主页", userGuideHelpCommand: "使用指南",
 	commandLineHelpCommand: "命令行参数", checkUpdatesCommand: "检查更新…",
 

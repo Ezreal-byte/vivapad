@@ -23,7 +23,7 @@ func (state *model) statusSelectionSummary(doc *document.Document) string {
 		return ""
 	}
 	start, end := doc.Editor.ByteOffset(sel.Start), doc.Editor.ByteOffset(sel.End)
-	raw := doc.Editor.String()
+	raw := state.cachedDocText(doc)
 	if start < 0 || start >= end || end > len(raw) {
 		return ""
 	}
@@ -79,7 +79,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, width, y float32) {
 		sel := doc.Editor.Selection()
 		if sel.Start != sel.End {
 			start, end := doc.Editor.ByteOffset(sel.Start), doc.Editor.ByteOffset(sel.End)
-			raw := doc.Editor.String()
+			raw := state.cachedDocText(doc)
 			if start >= 0 && start < end && end <= len(raw) {
 				if delta, ok := logfilter.SelectionTimestampDelta(raw[start:end]); ok {
 					message = state.tr("Log Δt: ", "日志时间差：") + logfilter.FormatDelta(delta)
@@ -105,13 +105,13 @@ func (state *model) paintStatus(canvas *gfx.Canvas, width, y float32) {
 		mode, modeWidth = "READ ONLY", 72
 	}
 	if doc.Lightweight() {
-		mode, modeWidth = "Lightweight Edit", 104
+		mode, modeWidth = state.tr("Large Mode", "大文件模式"), 92
 		if state.isReadOnly(doc) {
-			mode, modeWidth = "Lightweight · Read-Only", 145
+			mode, modeWidth = state.tr("Large · Read-Only", "大文件 · 只读"), 116
 		}
 	}
 	if large {
-		mode, modeWidth = "", 0
+		mode, modeWidth = state.tr("Large Mode", "大文件模式"), 92
 		if state.canEnableOverlay(doc) {
 			mode, modeWidth = state.tr("Enable Editing", "启用大文件编辑"), 116
 		}
@@ -119,6 +119,8 @@ func (state *model) paintStatus(canvas *gfx.Canvas, width, y float32) {
 	modeID := gfx.ID{}
 	if large && state.canEnableOverlay(doc) {
 		modeID = statusLargeEditID
+	} else if doc.Lightweight() || large {
+		modeID = statusLargeModeID
 	}
 	type statusCell struct {
 		id    gfx.ID
@@ -143,6 +145,9 @@ func (state *model) paintStatus(canvas *gfx.Canvas, width, y float32) {
 			selW := min(142, max(88, canvas.TextWidth(selSummary, 11)+18))
 			shown = append(shown, statusCell{gfx.ID{}, selSummary, selW})
 		}
+	}
+	if large && state.canEnableOverlay(doc) && width >= 920 {
+		shown = append(shown, statusCell{statusLargeModeID, state.tr("Large Mode", "大文件模式"), 86})
 	}
 	shown = append(shown,
 		statusCell{statusGoToID, fmt.Sprintf(state.tr("Ln: %d  Col: %d", "行：%d 列：%d"), line, column), lnColWidth},
