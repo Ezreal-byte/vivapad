@@ -44,11 +44,12 @@ func truncateMiddlePath(canvas *gfx.Canvas, value string, fontSize, maxW float32
 }
 
 var (
-	emptyLaunchOpenID      = tree.ID(page, "empty-launch-open")
-	emptyLaunchSwitcherID  = tree.ID(page, "empty-launch-switcher")
-	emptyLaunchPaletteID   = tree.ID(page, "empty-launch-palette")
-	emptyLaunchPrefsID     = tree.ID(page, "empty-launch-prefs")
-	emptyLaunchRecentScope = tree.Sub(page, tree.Name("empty-launch-recent"))
+	emptyLaunchOpenID       = tree.ID(page, "empty-launch-open")
+	emptyLaunchSwitcherID   = tree.ID(page, "empty-launch-switcher")
+	emptyLaunchPaletteID    = tree.ID(page, "empty-launch-palette")
+	emptyLaunchPrefsID      = tree.ID(page, "empty-launch-prefs")
+	emptyLaunchQuickSetupID = tree.ID(page, "empty-launch-quick-setup")
+	emptyLaunchRecentScope  = tree.Sub(page, tree.Name("empty-launch-recent"))
 )
 
 func (state *model) paintEmptyEditorWatermark(canvas *gfx.Canvas, bounds gfx.Rect) {
@@ -126,6 +127,21 @@ func (state *model) paintEmptyEditorWatermark(canvas *gfx.Canvas, bounds gfx.Rec
 	verW := max(26, canvas.TextWidthWeight(verText, 9.5, gfx.WeightSemibold)+12)
 	verRect := gfx.Rect{X: card.X + card.Width - padX - verW, Y: card.Y + padY + 5, Width: verW, Height: 18}
 	rightHeaderX := verRect.X
+	openQuickSetup := false
+	setupText := state.tr("Quick Setup", "30s 上手")
+	setupW := max(52, canvas.TextWidthWeight(setupText, 9.5, gfx.WeightMedium)+14)
+	setupRect := gfx.Rect{X: rightHeaderX - setupW - 6, Y: card.Y + padY + 4, Width: setupW, Height: 20}
+	if setupRect.X > titleX+96 {
+		setupBg, setupBorder := surface.tile, borderColor
+		if canvas.Hovered() == emptyLaunchQuickSetupID {
+			setupBg, setupBorder = surface.navHover, surface.accentBorder
+		}
+		canvas.RoundedBorder(setupRect, 10, 1, setupBorder, setupBg)
+		canvas.LabelCenter(setupText, setupRect, gfx.TextStyle{Size: 9.5, Weight: gfx.WeightMedium, Color: palette.text})
+		canvas.HitWithOptions(emptyLaunchQuickSetupID, setupRect, setupText, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, SkipFocus: true})
+		openQuickSetup = canvas.Clicked(emptyLaunchQuickSetupID)
+		rightHeaderX = setupRect.X
+	}
 	draftCount := state.draftTrashCount()
 	openDraftTrash := false
 	if draftCount > 0 {
@@ -134,7 +150,7 @@ func (state *model) paintEmptyEditorWatermark(canvas *gfx.Canvas, bounds gfx.Rec
 			draftText = fmt.Sprintf("草稿箱 (%d)", draftCount)
 		}
 		draftW := max(52, canvas.TextWidthWeight(draftText, 9.5, gfx.WeightMedium)+14)
-		draftRect := gfx.Rect{X: verRect.X - draftW - 6, Y: card.Y + padY + 4, Width: draftW, Height: 20}
+		draftRect := gfx.Rect{X: rightHeaderX - draftW - 6, Y: card.Y + padY + 4, Width: draftW, Height: 20}
 		if draftRect.X > titleX+90 {
 			draftBg, draftBorder := surface.tile, borderColor
 			if canvas.Hovered() == emptyLaunchDraftTrashID {
@@ -150,6 +166,10 @@ func (state *model) paintEmptyEditorWatermark(canvas *gfx.Canvas, bounds gfx.Rec
 	state.settingsLabel(canvas, state.tr("VivaPad · Quick Start", "VivaPad · 快速开始"), gfx.Rect{X: titleX, Y: card.Y + padY, Width: max(40, rightHeaderX-titleX-4), Height: headerH}, palette.text, 12, gfx.WeightSemibold)
 	canvas.RoundedBorder(verRect, 9, 1, surface.accentBorder, surface.accentSoft)
 	canvas.LabelCenter(verText, verRect, gfx.TextStyle{Size: 9.5, Weight: gfx.WeightSemibold, Color: surface.accent})
+	if openQuickSetup {
+		state.openOnboardingDialog()
+		return
+	}
 	if openDraftTrash {
 		state.openDraftTrashDialog()
 		return

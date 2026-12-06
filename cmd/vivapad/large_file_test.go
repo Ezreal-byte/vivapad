@@ -176,3 +176,66 @@ func BenchmarkLargeFileDriverFirstPaint200MiB(bench *testing.B) {
 		bench.StartTimer()
 	}
 }
+
+func TestLargeFileSoftWrapAlignsGutterAndScrollsSubRows(t *testing.T) {
+	oldThr := document.LargeFileThreshold
+	document.LargeFileThreshold = 1024
+	defer func() { document.LargeFileThreshold = oldThr }()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "wrapped.log")
+	var sb strings.Builder
+	longPayload := strings.Repeat("segment_key=long_payload_value_12345 ", 18)
+	fmt.Fprintf(&sb, "2026-12-06T09:00:01Z ERROR %s\n", longPayload)
+	for i := 2; i <= 45; i++ {
+		fmt.Fprintf(&sb, "2026-12-06T09:00:%02dZ INFO short line %d\n", i%60, i)
+	}
+	if err := os.WriteFile(path, []byte(sb.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	state, driver := startDriver(t)
+	if !state.openDocumentPaths([]string{path}) {
+		t.Fatal(state.notice)
+	}
+	doc := state.space.Current()
+	if doc.LargeFile() == nil {
+		t.Fatal("expected large file mode")
+	}
+	t.Cleanup(func() { _ = doc.LargeFile().Close() })
+
+	_ = driver.Resize(640, 420)
+	_ = driver.Pump()
+
+	state.command("Word Wrap")
+	_ = driver.Pump()
+
+	view := state.largeView(doc, 0)
+	if len(view.lineRowCounts) < 2 || view.lineRowCounts[0] < 3 {
+		t.Fatalf("expected line 1 to wrap into >= 3 visual rows, got %v", view.lineRowCounts)
+	}
+	wantGap := float32(view.lineRowCounts[0]) * view.rowHeight
+	gotGap := view.gutterY[1] - view.gutterY[0]
+	if gotGap < wantGap-0.5 || gotGap > wantGap+0.5 {
+		t.Fatalf("gutter Y gap between line 1 and line 2 = %v, want %v", gotGap, wantGap)
+	}
+
+	// Scrolling by 1.5 visual rows must stay on logical line 1 (sub-row scroll) instead of skipping to line 2!
+	if err := driver.Scroll(gfx.ScrollEvent{X: 260, Y: 200, DeltaY: view.rowHeight * 1.5, Precise: true}); err != nil {
+		t.Fatal(err)
+	}
+	_ = driver.Pump()
+	if view.top != 1 || view.fraction < view.rowHeight*1.2 {
+		t.Fatalf("expected sub-row scroll within wrapped line 1, got top=%d fraction=%v", view.top, view.fraction)
+	}
+
+	// Scrolling past all visual rows of line 1 must advance view.top to line 2.
+	remain := float32(view.lineRowCounts[0])*view.rowHeight - view.fraction + 4
+	if err := driver.Scroll(gfx.ScrollEvent{X: 260, Y: 200, DeltaY: remain, Precise: true}); err != nil {
+		t.Fatal(err)
+	}
+	_ = driver.Pump()
+	if view.top != 2 {
+		t.Fatalf("expected view.top to advance to 2 after passing wrapped sub-rows, got %d", view.top)
+	}
+}

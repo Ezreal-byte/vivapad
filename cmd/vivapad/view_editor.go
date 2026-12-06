@@ -10,6 +10,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"vivapad/internal/document"
 	"vivapad/internal/syntax"
+	"vivapad/internal/themeimport"
 )
 
 func (state *model) paintEditor(canvas *gfx.Canvas, bounds gfx.Rect) {
@@ -317,6 +318,25 @@ func (state *model) paintPane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc
 	for _, line := range bookmarks {
 		snapshot.GutterMarkers = append(snapshot.GutterMarkers, components.CodeEditorGutterMarker{Line: line, Color: palette.bookmark})
 	}
+	if state.wb != nil {
+		decKey := doc.Path
+		if decKey == "" {
+			decKey = doc.Name
+		}
+		for _, dec := range state.wb.Decorations(decKey) {
+			if dec.Line <= 0 {
+				continue
+			}
+			col, ok := themeimport.ParseHex(dec.Color)
+			if !ok {
+				col = palette.accent
+			}
+			snapshot.GutterMarkers = append(snapshot.GutterMarkers, components.CodeEditorGutterMarker{
+				Line:  dec.Line - 1,
+				Color: col,
+			})
+		}
+	}
 	if len(snapshot.GutterMarkers) == 0 && len(state.changeMarginLines(doc)) == 0 {
 		snapshot.MarkerGutter = false
 	}
@@ -365,7 +385,12 @@ func (state *model) paintPane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc
 		view.decorate(&snapshot, pane, palette)
 	}
 	bounds = state.paintTokenMarkerBar(canvas, bounds, pane, doc, value, provisional)
-	state.codeEditorForPane(pane).Paint(canvas, theme, bounds, snapshot)
+	ed := state.codeEditorForPane(pane)
+	ed.Paint(canvas, theme, bounds, snapshot)
+	if state.pendingFollowBottom[doc] {
+		delete(state.pendingFollowBottom, doc)
+		ed.SetScrollY(ed.MaxScrollY())
+	}
 	state.paintStickyScroll(canvas, bounds, pane, doc, value, snapshot.FoldGutter || len(snapshot.FoldMarkers) > 0, len(snapshot.ChangeLines) > 0)
 	for _, marker := range snapshot.FoldMarkers {
 		if !canvas.Clicked(marker.ID) && !canvas.Clicked(marker.PlaceholderID) {

@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"strconv"
+	"strings"
 
 	"vivapad/internal/document"
 	"vivapad/internal/searchfiles"
@@ -17,7 +18,8 @@ func (state *model) closeTab(index int) {
 	if state.space.IsSoleBlankUntitled() && !state.isPinned(closed) {
 		return
 	}
-	if err := state.space.Close(index, false); errors.Is(err, workspace.ErrDirty) {
+	forceClose := state.isLiveStreamDoc(closed) && state.isReadOnly(closed)
+	if err := state.space.Close(index, forceClose); errors.Is(err, workspace.ErrDirty) {
 		state.pendingClose = index
 	} else if err != nil {
 		state.notice = err.Error()
@@ -86,6 +88,19 @@ func (state *model) releaseDocument(doc *document.Document) {
 	delete(state.changeView, doc)
 	state.dropDocPerfCaches(doc)
 	delete(state.logTimelineCache, doc)
+	delete(state.pendingFollowBottom, doc)
+	if state.streamDocs[doc] && (strings.Contains(state.notice, "stdin") || strings.Contains(state.notice, "标准输入")) {
+		state.notice = ""
+	}
+	delete(state.streamDocs, doc)
+	for id, streamDoc := range state.liveStreams {
+		if streamDoc == doc {
+			delete(state.liveStreams, id)
+		}
+	}
+	if state.wb != nil && doc.Path == "" && doc.Name != "" {
+		state.wb.ClearDocumentDecorations(doc.Name)
+	}
 	if state.noChangeNoticeDoc == doc {
 		state.retireNoChangeNotice("")
 	}

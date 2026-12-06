@@ -21,6 +21,7 @@ import (
 	"vivapad/internal/shortcuts"
 	"vivapad/internal/singleinstance"
 	"vivapad/internal/syntax"
+	"vivapad/internal/workbench"
 )
 
 func TestV20FourStepP0ToP3HeadlessE2E(t *testing.T) {
@@ -238,8 +239,10 @@ func TestV20FourStepP0ToP3HeadlessE2E(t *testing.T) {
 
 		bigLog := filepath.Join(dir, "gateway.log")
 		var lb strings.Builder
+		lb.WriteString("2026-12-06T08:00:00Z ERROR service=checkout trace=tr-9981 upstream payment gateway timed out after 3000ms endpoint=https://pay.internal.example/v2/charge retry_budget=exhausted region=ap-southeast-1 host=pod-checkout-7f9c8b\n")
+		lb.WriteString("2026-12-06T08:00:01Z WARN service=checkout trace=tr-9981 fallback queue activated queue_depth=128 consumer_lag_ms=420 circuit_state=half_open next_probe_in=5s\n")
 		for i := 0; i < 40; i++ {
-			lb.WriteString("2026-12-06T08:00:01Z INFO service=api token=abc-abc request completed with long payload field_a=value_1 field_b=value_2 field_c=value_3\n")
+			lb.WriteString("2026-12-06T08:00:02Z INFO service=api token=abc-abc request completed latency_ms=12 status=200\n")
 		}
 		if err := os.WriteFile(bigLog, []byte(lb.String()), 0o600); err != nil {
 			t.Fatal(err)
@@ -247,6 +250,9 @@ func TestV20FourStepP0ToP3HeadlessE2E(t *testing.T) {
 
 		state := newStartupModel([]string{bigLog}, filepath.Join(dir, "session.json"))
 		t.Cleanup(func() {
+			if doc := state.space.Current(); doc != nil && doc.LargeFile() != nil {
+				_ = doc.LargeFile().Close()
+			}
 			if state.unregisterCrashHook != nil {
 				state.unregisterCrashHook()
 			}
@@ -274,12 +280,18 @@ func TestV20FourStepP0ToP3HeadlessE2E(t *testing.T) {
 		}
 		saveShot(session, "06-p1-large-mode-popup-light.png")
 
-		// Toggle soft wrap right inside popup
+		// Toggle soft wrap ON right inside popup and verify sub-row gutter alignment visually!
 		wasWrap := state.wrap
 		clickID(t, drv, largeModeToggleWrapID)
-		if state.wrap == wasWrap {
-			t.Fatal("Large Mode popup failed to toggle Word Wrap")
+		if state.wrap == wasWrap || !state.wrap {
+			t.Fatal("Large Mode popup failed to toggle Word Wrap ON")
 		}
+		checkDualViewport(t, session, "large-file-soft-wrap-on")
+		lv := state.largeView(state.space.Current(), 0)
+		if len(lv.lineRowCounts) < 2 || lv.lineRowCounts[0] < 2 {
+			t.Fatalf("expected long ERROR line 1 to wrap into >= 2 visual sub-rows, got %v", lv.lineRowCounts)
+		}
+		saveShot(session, "13-p1-large-file-soft-wrap-on-light.png")
 
 		// Open Quick Setup Guide (Onboarding) -> pick VS Code keymap + Tokyo Twilight curated theme
 		state.command(onboardingCommand)
@@ -503,5 +515,85 @@ func TestV20FourStepP0ToP3HeadlessE2E(t *testing.T) {
 				t.Fatalf("missing official example %s", id)
 			}
 		}
+	})
+
+	// =========================================================================
+	// Scene 06: Empty Launchpad "30s Quick Setup" pill, UTF-8 Stdin Chunking & Extension Gutter Decorations
+	// =========================================================================
+	t.Run("P1_P3_LaunchpadPillStdinUTF8AndExtensionDecorations", func(t *testing.T) {
+		dir := t.TempDir()
+		state := newStartupModel(nil, filepath.Join(dir, "session.json"))
+		t.Cleanup(func() {
+			if state.unregisterCrashHook != nil {
+				state.unregisterCrashHook()
+			}
+		})
+		state.chineseUI = true
+		state.language = "zh-CN"
+
+		session, err := headless.Open(newConfig(state), nil, headless.Options{Scale: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer session.Close()
+		drv := session.Driver()
+		checkDualViewport(t, session, "empty-launchpad-quick-setup")
+		saveShot(session, "14-p1-empty-launchpad-quick-setup-light.png")
+
+		// Real click on non-intrusive "30s 上手" pill on empty launchpad opens Quick Setup Guide
+		clickID(t, drv, emptyLaunchQuickSetupID)
+		if !state.onboarding.open {
+			t.Fatal("clicking empty launchpad Quick Setup pill did not open onboarding")
+		}
+		clickID(t, drv, onboardingCloseID)
+
+		// Verify multibyte UTF-8 / Emoji stream chunking across tiny 8-byte boundaries + tab-close cleanup
+		rawMultibyte := "第一行：分布式链路追踪 🚀 正常\n第二行：连接池超时 🔥 告警\n"
+		var reassembled strings.Builder
+		streamUTF8Chunks(strings.NewReader(rawMultibyte), 8, func(chunk string) bool {
+			if strings.ContainsRune(chunk, '\uFFFD') {
+				t.Fatalf("UTF-8 rune corrupted in chunk %q", chunk)
+			}
+			reassembled.WriteString(chunk)
+			return true
+		})
+		if reassembled.String() != rawMultibyte {
+			t.Fatalf("UTF-8 stream mismatch: got %q, want %q", reassembled.String(), rawMultibyte)
+		}
+
+		state.applyIncomingLaunchRequest(singleinstance.LaunchRequest{StreamID: "utf8-s", StreamKind: "start", StreamTitle: "stream-utf8 (live)", HasStdin: true})
+		state.applyIncomingLaunchRequest(singleinstance.LaunchRequest{StreamID: "utf8-s", StreamKind: "chunk", Stdin: rawMultibyte, HasStdin: true})
+		if len(state.liveStreams) != 1 {
+			t.Fatalf("expected 1 active live stream, got %d", len(state.liveStreams))
+		}
+		state.closeTab(state.space.Active)
+		if len(state.liveStreams) != 0 {
+			t.Fatalf("closing live stream tab leaked liveStreams map: %+v", state.liveStreams)
+		}
+
+		// Render Extension API v1 LineDecorations onto editor gutter markers in dark theme
+		state.command("Theme: Modern Dark")
+		decDoc := state.space.Current()
+		decDoc.Name = "service_health.go"
+		decDoc.Editor.Insert(strings.Join([]string{
+			"package health",
+			"",
+			"func CheckDatabase(dsn string) error {",
+			"\t// Extension marker: slow query hotspot",
+			"\treturn pingWithTimeout(dsn, 250)",
+			"}",
+			"",
+			"func CheckCache(addr string) error {",
+			"\t// Extension marker: healthy",
+			"\treturn pingCache(addr)",
+			"}",
+		}, "\n") + "\n")
+		state.languages[decDoc] = ".go"
+		state.ensureWorkbench().SetDecorations(decDoc.Name, "ext:log-error-summary", []workbench.LineDecoration{
+			{Line: 4, Badge: "HOT", Color: "#ef4444", Hover: "p99 > 250ms"},
+			{Line: 9, Badge: "OK", Color: "#22c55e", Hover: "healthy"},
+		})
+		checkDualViewport(t, session, "extension-gutter-decorations-dark")
+		saveShot(session, "15-p3-extension-gutter-decorations-dark.png")
 	})
 }

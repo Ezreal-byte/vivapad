@@ -10,12 +10,15 @@ import (
 )
 
 func TestIsLineScopedPCRE(t *testing.T) {
-	for _, ok := range []string{`foo(?=bar)`, `(?<=id=)\d+`, `(\w+)-\1`, `(?i)error`, `(?-s)foo.bar`} {
+	for _, ok := range []string{
+		`foo(?=bar)`, `foo(?=success)`, `bar(?!skip)`, `(?<status>\d+)`, `(?<=status=)\w+`,
+		`(\w+)-\1`, `(?i)error`, `(?-s)foo.bar`, `(?im:warn)`,
+	} {
 		if !IsLineScopedPCRE(ok) {
 			t.Fatalf("expected %q to be line-scoped", ok)
 		}
 	}
-	for _, bad := range []string{`foo\nbar`, `a\rb`, `(?s)foo.*bar`, `[\s\S]+`, `foo\Rbar`} {
+	for _, bad := range []string{`foo\nbar`, `a\rb`, "literal\nnewline", `foo\x0abar`, `foo\u000abar`, `(?s)foo.*bar`, `(?is:foo.*bar)`, `[\s\S]+`, `foo\Rbar`} {
 		if IsLineScopedPCRE(bad) {
 			t.Fatalf("expected %q NOT to be line-scoped", bad)
 		}
@@ -58,5 +61,12 @@ func TestSearchLinePCRELookaroundAndBackrefAcrossChunks(t *testing.T) {
 	// Multiline PCRE rejected cleanly without leaking input text.
 	if _, err := lf.SearchLinePCRE(context.Background(), `(?s)alice.*bob`, SearchOptions{Regex: true}, 10); !errors.Is(err, ErrPCREMultilineUnsupported) {
 		t.Fatalf("expected ErrPCREMultilineUnsupported, got %v", err)
+	}
+
+	// Cancelled caller context must return context.Canceled rather than partial nil-error results.
+	cctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := lf.SearchLinePCRE(cctx, `(?<=user=)\w+`, SearchOptions{Regex: true}, 10); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
 	}
 }

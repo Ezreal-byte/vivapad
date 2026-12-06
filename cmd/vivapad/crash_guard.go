@@ -63,8 +63,37 @@ func (state *model) initCrashGuard() {
 	if state.unregisterCrashHook != nil {
 		state.unregisterCrashHook()
 	}
-	state.unregisterCrashHook = crashguard.RegisterEmergencyHook("emergency-snapshot", state.emergencySnapshot)
+	unregHook := crashguard.RegisterEmergencyHook("emergency-snapshot", state.emergencySnapshot)
+	inv := &state.invalidator
+	prevWorker := crashguard.SetWorkerPanicHandler(func(summary, reportPath string) {
+		if reportPath != "" {
+			_ = crashguard.MarkAllRead(filepath.Dir(reportPath))
+		}
+		msg := summary
+		if msg == "" {
+			msg = "background task failed"
+		}
+		state.workerPanicNotice.Store(&msg)
+		inv.Invalidate()
+	})
+	state.unregisterCrashHook = func() {
+		unregHook()
+		crashguard.SetWorkerPanicHandler(prevWorker)
+	}
 	state.refreshCrashBanner()
+}
+
+func (state *model) consumeWorkerPanicNotice() {
+	if state == nil {
+		return
+	}
+	msg := state.workerPanicNotice.Swap(nil)
+	if msg == nil {
+		return
+	}
+	text := state.tr("Background task recovered from error: ", "后台任务发生异常并已隔离恢复：") + *msg
+	state.notice = text
+	state.showToast(text)
 }
 
 func (state *model) refreshCrashBanner() {

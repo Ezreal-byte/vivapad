@@ -18,6 +18,13 @@ function validateBetaSoak(version, content, now = new Date(), minDays = SOAK_DAY
     );
   }
   const [, betaVersion, sinceDate] = match;
+  const baseStable = version.replace(/^v/, '');
+  const baseBeta = betaVersion.replace(/^v/, '');
+  if (!baseBeta.startsWith(`${baseStable}-beta.`)) {
+    throw new Error(
+      `Beta soak version ${betaVersion} does not match target stable release ${version}`,
+    );
+  }
   const parsed = new Date(`${sinceDate}T00:00:00Z`);
   if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== sinceDate) {
     throw new Error(`Invalid Beta soak date: ${sinceDate}`);

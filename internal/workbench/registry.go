@@ -43,25 +43,7 @@ func (c Command) Title(chinese bool) string {
 	return c.ID
 }
 
-// MenuContribution mounts a command into a top-level menu or submenu slot.
-type MenuContribution struct {
-	Menu      string // e.g. "File", "Edit", "Selection", "Search", "View", "Tools", "Help"
-	Group     string
-	CommandID string
-	Order     int
-	Source    string
-}
-
-// PanelContribution describes a bottom or side dock panel contributed by a feature or extension.
-type PanelContribution struct {
-	ID      string
-	TitleEN string
-	TitleZH string
-	Dock    string // "bottom" or "left"
-	Source  string
-}
-
-// LineDecoration describes an optional line highlight or gutter badge contributed by extensions/features.
+// LineDecoration describes a gutter marker or line badge contributed by extensions/features.
 type LineDecoration struct {
 	Line   int    `json:"line"`
 	Badge  string `json:"badge,omitempty"`
@@ -70,25 +52,12 @@ type LineDecoration struct {
 	Source string `json:"source,omitempty"`
 }
 
-// StatusContribution represents an item displayed on the workbench status bar.
-type StatusContribution struct {
-	ID        string
-	Text      string
-	Tooltip   string
-	CommandID string
-	Priority  int
-	Source    string
-}
-
-// Registry is a concurrency-safe registry for commands, menus, panels, status items,
-// and line decorations shared between built-in features and out-of-process extensions.
+// Registry is a concurrency-safe registry for commands and line decorations
+// shared between built-in features and out-of-process extensions.
 type Registry struct {
 	mu          sync.RWMutex
 	commands    map[string]Command
 	order       []string
-	menus       []MenuContribution
-	panels      []PanelContribution
-	status      map[string]StatusContribution
 	decorations map[string][]LineDecoration // keyed by doc path/key
 }
 
@@ -96,7 +65,6 @@ type Registry struct {
 func NewRegistry() *Registry {
 	return &Registry{
 		commands:    make(map[string]Command, 64),
-		status:      make(map[string]StatusContribution),
 		decorations: make(map[string][]LineDecoration),
 	}
 }
@@ -154,86 +122,6 @@ func (r *Registry) Commands() []Command {
 	return out
 }
 
-// AddMenu appends a menu contribution.
-func (r *Registry) AddMenu(m MenuContribution) {
-	if strings.TrimSpace(m.CommandID) == "" || strings.TrimSpace(m.Menu) == "" {
-		return
-	}
-	r.mu.Lock()
-	r.menus = append(r.menus, m)
-	r.mu.Unlock()
-}
-
-// MenusFor returns menu contributions for the named menu sorted by Order.
-func (r *Registry) MenusFor(menu string) []MenuContribution {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	var out []MenuContribution
-	for _, m := range r.menus {
-		if strings.EqualFold(m.Menu, menu) {
-			out = append(out, m)
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Order < out[j].Order })
-	return out
-}
-
-// AddPanel registers or replaces a panel contribution.
-func (r *Registry) AddPanel(p PanelContribution) {
-	if strings.TrimSpace(p.ID) == "" {
-		return
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for i, existing := range r.panels {
-		if existing.ID == p.ID {
-			r.panels[i] = p
-			return
-		}
-	}
-	r.panels = append(r.panels, p)
-}
-
-// Panels returns all registered panels for dock (or all panels if dock == "").
-func (r *Registry) Panels(dock string) []PanelContribution {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	var out []PanelContribution
-	for _, p := range r.panels {
-		if dock == "" || p.Dock == dock {
-			out = append(out, p)
-		}
-	}
-	return out
-}
-
-// SetStatus adds or updates a status bar contribution.
-func (r *Registry) SetStatus(item StatusContribution) {
-	if item.ID == "" {
-		return
-	}
-	r.mu.Lock()
-	r.status[item.ID] = item
-	r.mu.Unlock()
-}
-
-// StatusItems returns registered status items sorted by descending priority.
-func (r *Registry) StatusItems() []StatusContribution {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	out := make([]StatusContribution, 0, len(r.status))
-	for _, s := range r.status {
-		out = append(out, s)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Priority != out[j].Priority {
-			return out[i].Priority > out[j].Priority
-		}
-		return out[i].ID < out[j].ID
-	})
-	return out
-}
-
 // SetDecorations replaces line decorations from source for the given document key.
 func (r *Registry) SetDecorations(docKey, source string, items []LineDecoration) {
 	r.mu.Lock()
@@ -257,6 +145,13 @@ func (r *Registry) SetDecorations(docKey, source string, items []LineDecoration)
 	}
 }
 
+// ClearDocumentDecorations removes all line decorations associated with docKey.
+func (r *Registry) ClearDocumentDecorations(docKey string) {
+	r.mu.Lock()
+	delete(r.decorations, docKey)
+	r.mu.Unlock()
+}
+
 // Decorations returns a snapshot of all line decorations for docKey.
 func (r *Registry) Decorations(docKey string) []LineDecoration {
 	r.mu.RLock()
@@ -264,7 +159,7 @@ func (r *Registry) Decorations(docKey string) []LineDecoration {
 	return append([]LineDecoration(nil), r.decorations[docKey]...)
 }
 
-// RemoveSource removes all commands, menus, panels, status items, and decorations owned by source.
+// RemoveSource removes all commands and decorations owned by source.
 func (r *Registry) RemoveSource(source string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -281,27 +176,6 @@ func (r *Registry) RemoveSource(source string) {
 	}
 	r.order = newOrder
 
-	newMenus := r.menus[:0]
-	for _, m := range r.menus {
-		if m.Source != source {
-			newMenus = append(newMenus, m)
-		}
-	}
-	r.menus = newMenus
-
-	newPanels := r.panels[:0]
-	for _, p := range r.panels {
-		if p.Source != source {
-			newPanels = append(newPanels, p)
-		}
-	}
-	r.panels = newPanels
-
-	for id, s := range r.status {
-		if s.Source == source {
-			delete(r.status, id)
-		}
-	}
 	for k, list := range r.decorations {
 		var kept []LineDecoration
 		for _, d := range list {

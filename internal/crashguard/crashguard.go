@@ -55,6 +55,7 @@ type guardState struct {
 	meta        Meta
 	installed   bool
 	exitFn      func(int)
+	workerFn    func(summary, reportPath string)
 	hookTimeout time.Duration
 	nextHookID  uint64
 	hooks       []hookEntry
@@ -258,12 +259,56 @@ func ProtectResult[T any](fn func() T, fallback T) (res T) {
 	return fn()
 }
 
-// Go spawns a background goroutine wrapped in Protect.
+// SetWorkerPanicHandler registers an optional non-fatal callback invoked when
+// a background goroutine spawned via Go panics. Unlike Protect, Go isolates the
+// worker failure without running UI-thread emergency hooks or terminating the process.
+func SetWorkerPanicHandler(fn func(summary, reportPath string)) func(summary, reportPath string) {
+	global.mu.Lock()
+	defer global.mu.Unlock()
+	prev := global.workerFn
+	global.workerFn = fn
+	return prev
+}
+
+// Go spawns a background goroutine whose panics are isolated, logged to a crash
+// report, and reported via SetWorkerPanicHandler without terminating the editor.
 func Go(fn func()) {
 	if fn == nil {
 		return
 	}
-	go Protect(fn)
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				HandleWorkerPanic(r)
+			}
+		}()
+		fn()
+	}()
+}
+
+// HandleWorkerPanic records an isolated background-worker crash report without
+// invoking UI-thread emergency hooks or exiting the process.
+func HandleWorkerPanic(recovered any) string {
+	stack := debug.Stack()
+	summary := strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(strings.TrimSpace(fmt.Sprintf("%v", recovered)))
+	Log("worker panic isolated: %s", summary)
+
+	global.mu.Lock()
+	dir := global.dir
+	meta := normalizeMeta(global.meta)
+	logs := recentLogsLocked()
+	workerFn := global.workerFn
+	global.mu.Unlock()
+
+	notes := []string{"- background-worker: isolated (editor process preserved)"}
+	path := persistCrashReport(dir, meta, recovered, stack, notes, logs)
+	if workerFn != nil {
+		func() {
+			defer func() { _ = recover() }()
+			workerFn(summary, path)
+		}()
+	}
+	return path
 }
 
 // HandlePanic records a crash report and executes emergency hooks without exiting.
@@ -278,6 +323,10 @@ func HandlePanic(recovered any) string {
 	global.mu.Unlock()
 
 	hookNotes := runEmergencyHooks(hooks, timeout)
+	return persistCrashReport(dir, meta, recovered, stack, hookNotes, logs)
+}
+
+func persistCrashReport(dir string, meta Meta, recovered any, stack []byte, hookNotes, logs []string) string {
 	now := time.Now().UTC()
 	reportText := formatCrashReport(now, meta, recovered, stack, hookNotes, logs)
 	if dir == "" {
@@ -323,19 +372,27 @@ func runEmergencyHooks(hooks []hookEntry, timeout time.Duration) []string {
 	if timeout <= 0 {
 		timeout = defaultHookTimeout
 	}
+	var notesMu sync.Mutex
 	notes := make([]string, len(hooks))
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		for i, h := range hooks {
 			status := runSingleHook(h)
+			notesMu.Lock()
 			notes[i] = fmt.Sprintf("- %s: %s", h.name, status)
+			notesMu.Unlock()
 		}
 	}()
 	select {
 	case <-done:
-		return notes
+		notesMu.Lock()
+		out := append([]string(nil), notes...)
+		notesMu.Unlock()
+		return out
 	case <-time.After(timeout):
+		notesMu.Lock()
+		defer notesMu.Unlock()
 		out := make([]string, 0, len(hooks))
 		for i, h := range hooks {
 			if notes[i] != "" {

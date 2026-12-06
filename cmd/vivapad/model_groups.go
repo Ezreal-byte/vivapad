@@ -6,6 +6,7 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+	"sync/atomic"
 	"time"
 	"vivapad/internal/document"
 	"vivapad/internal/drafttrash"
@@ -442,6 +443,7 @@ type modelDialogUIState struct {
 	crashBanner                crashBannerState
 	crashDirOverride           string
 	unregisterCrashHook        func()
+	workerPanicNotice          atomic.Pointer[string]
 	openURLFn                  func(string) error
 	feedback                   feedbackDialogState
 	activeCustomPalette        *themePalette
@@ -584,6 +586,8 @@ type modelEditorAuxState struct {
 	logMergeUI              *logMergeDialogState
 	mergedTempFiles         []string
 	liveStreams             map[string]*document.Document
+	streamDocs              map[*document.Document]bool
+	pendingFollowBottom     map[*document.Document]bool
 	csvStatsPending         chan string
 	csvStatsTitle           string
 	sharePackUI             sharePackDialogState

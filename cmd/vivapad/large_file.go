@@ -38,6 +38,9 @@ type largeView struct {
 	value                                         string
 	lines                                         []largefile.Line
 	starts                                        []int
+	wrapOffsets                                   []int
+	lineRowCounts                                 []int
+	gutterY                                       []float32
 	anchor, caret                                 int
 	selectAll                                     bool
 	rangeActive                                   bool
@@ -218,6 +221,41 @@ func (view *largeView) position() (int, int, int64) {
 
 func (view *largeView) bottom(lines int) int { return max(1, lines-view.rows+1) }
 
+func (view *largeView) topVisualRows() int {
+	if len(view.lineRowCounts) > 0 && view.lineRowCounts[0] > 1 {
+		return view.lineRowCounts[0]
+	}
+	return 1
+}
+
+func (view *largeView) updateWrapRowCounts(code *components.CodeEditor, wrap bool) {
+	view.lineRowCounts = view.lineRowCounts[:0]
+	if len(view.lines) == 0 {
+		return
+	}
+	if !wrap || code == nil {
+		for range view.lines {
+			view.lineRowCounts = append(view.lineRowCounts, 1)
+		}
+		return
+	}
+	view.wrapOffsets = code.SoftWrapOffsets(view.wrapOffsets[:0])
+	wIdx := 0
+	for i, line := range view.lines {
+		start := view.starts[i]
+		end := start + len(line.Text)
+		for wIdx < len(view.wrapOffsets) && view.wrapOffsets[wIdx] <= start {
+			wIdx++
+		}
+		wraps := 0
+		for wIdx < len(view.wrapOffsets) && view.wrapOffsets[wIdx] < end {
+			wraps++
+			wIdx++
+		}
+		view.lineRowCounts = append(view.lineRowCounts, 1+wraps)
+	}
+}
+
 func (view *largeView) move(top int) {
 	view.top, view.fraction, view.jump, view.end, view.preserveTop = top, 0, false, false, false
 	view.contentAnchor = largefile.LineAnchor{}
@@ -363,6 +401,9 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 		numberWidth = float32(max(4, len(strconv.Itoa(progress.Lines))+1))*cell + pad
 	}
 	body := gfx.Rect{X: bounds.X + numberWidth, Y: bounds.Y, Width: max(1, bounds.Width-numberWidth-scrollbarWidth), Height: bounds.Height}
+	if !state.wrap && view.fraction >= view.rowHeight {
+		view.fraction = 0
+	}
 	code.SetScrollY(view.fraction)
 	selectionStart, selectionEnd := view.selection()
 	var markLayers []components.CodeEditorMarkLayer
@@ -422,6 +463,7 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 	}
 	code.Paint(canvas, theme, body, largeSnap)
 	view.fraction = code.ScrollY()
+	view.updateWrapRowCounts(code, state.wrap)
 	view.cellWidth, view.fontSize, view.scrollX, view.monoFace = cell, font, code.ScrollX(), monoFace
 	view.tabWidth = state.tabWidth
 	if view.tabWidth <= 0 {
@@ -445,9 +487,18 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 		gutter := gfx.Rect{X: bounds.X, Y: bounds.Y, Width: numberWidth, Height: bounds.Height}
 		canvas.Fill(gutter, palette.gutter)
 		canvas.Clip(gfx.Rect{X: gutter.X, Y: gutter.Y + 8, Width: gutter.Width, Height: max(0, gutter.Height-28)})
+		view.gutterY = view.gutterY[:0]
+		visualRow := 0
 		for index, line := range view.lines {
-			y := bounds.Y + 8 + float32(index)*view.rowHeight - view.fraction
-			if y >= bounds.Y+bounds.Height-12 {
+			spanRows := 1
+			if index < len(view.lineRowCounts) && view.lineRowCounts[index] > 1 {
+				spanRows = view.lineRowCounts[index]
+			}
+			y := bounds.Y + 8 + float32(visualRow)*view.rowHeight - view.fraction
+			view.gutterY = append(view.gutterY, y)
+			blockH := float32(spanRows) * view.rowHeight
+			visualRow += spanRows
+			if y+blockH < bounds.Y || y >= bounds.Y+bounds.Height-12 {
 				continue
 			}
 			label := strconv.Itoa(line.Number)
@@ -457,7 +508,7 @@ func (state *model) paintLargePane(canvas *gfx.Canvas, bounds gfx.Rect, pane int
 			color, weight := palette.muted, gfx.WeightRegular
 			if isLog {
 				if lvlColor := state.logLevelColor(logfilter.DetectLevel(line.Text), palette); lvlColor != (gfx.Color{}) {
-					canvas.Rounded(gfx.Rect{X: gutter.X + 1, Y: y + 2, Width: 3, Height: max(4, view.rowHeight-4)}, 1.5, lvlColor)
+					canvas.Rounded(gfx.Rect{X: gutter.X + 1, Y: y + 2, Width: 3, Height: max(4, blockH-4)}, 1.5, lvlColor)
 					if lvlColor == palette.danger || lvlColor == palette.warning {
 						color = lvlColor
 					}
@@ -617,14 +668,47 @@ func (state *model) scrollLarge(pane int, doc *document.Document, event gfx.Scro
 	}
 	step := event.StepY(max(1, view.rowHeight))
 	if step != 0 {
+		rowH := max(float32(1), view.rowHeight)
 		last := view.bottom(doc.LineCount())
-		position := float64(view.top-1) + float64(view.fraction+step)/float64(max(1, view.rowHeight))
-		position = min(float64(last-1), max(0, position))
-		if top := int(position) + 1; top != view.top {
-			view.move(top)
-			state.syncLargeMonitorPause(doc, top, last)
+		if !state.wrap {
+			position := float64(view.top-1) + float64(view.fraction+step)/float64(rowH)
+			position = min(float64(last-1), max(0, position))
+			if top := int(position) + 1; top != view.top {
+				view.move(top)
+				state.syncLargeMonitorPause(doc, top, last)
+			}
+			view.fraction = float32(position-float64(view.top-1)) * rowH
+		} else if step > 0 {
+			rem := step
+			for rem > 0 && view.top < last {
+				topH := float32(max(1, view.topVisualRows())) * rowH
+				if view.fraction+rem < topH {
+					view.fraction += rem
+					rem = 0
+					break
+				}
+				rem -= topH - view.fraction
+				nextTop := view.top + 1
+				view.move(nextTop)
+				state.syncLargeMonitorPause(doc, nextTop, last)
+				view.lineRowCounts = nil
+			}
+			if rem > 0 {
+				view.fraction = min(code.MaxScrollY(), view.fraction+rem)
+			}
+		} else {
+			if view.fraction+step >= 0 {
+				view.fraction += step
+			} else if view.top > 1 {
+				upRows := max(1, int(math.Ceil(float64(-(view.fraction+step))/float64(rowH))))
+				nextTop := max(1, view.top-upRows)
+				view.move(nextTop)
+				state.syncLargeMonitorPause(doc, nextTop, last)
+				view.lineRowCounts = nil
+			} else {
+				view.fraction = 0
+			}
 		}
-		view.fraction = float32(position-float64(view.top-1)) * view.rowHeight
 	}
 	direction := event.StepX(8)
 	code.ScrollBy(direction, 0)

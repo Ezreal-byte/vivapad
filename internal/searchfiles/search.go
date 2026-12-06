@@ -8,7 +8,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/text"
@@ -129,7 +131,11 @@ func find(ctx context.Context, root, query string, search document.SearchOptions
 	if err != nil || !info.IsDir() {
 		return Result{}, fmt.Errorf("search root is not a directory: %s", absolute)
 	}
-	result := Result{}
+	type walkItem struct {
+		path    string
+		skipped bool
+	}
+	var items []walkItem
 	visit := func(path string, entry fs.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -138,7 +144,7 @@ func find(ctx context.Context, root, query string, search document.SearchOptions
 			if path == absolute {
 				return walkErr
 			}
-			result.FilesSkipped++
+			items = append(items, walkItem{skipped: true})
 			return nil
 		}
 		if entry.IsDir() {
@@ -156,35 +162,119 @@ func find(ctx context.Context, root, query string, search document.SearchOptions
 			return nil
 		}
 		if entry.Type()&os.ModeSymlink != 0 || !entry.Type().IsRegular() {
-			result.FilesSkipped++
+			items = append(items, walkItem{skipped: true})
 			return nil
 		}
 		info, err := entry.Info()
 		if err != nil || info.Size() > maxFileBytes {
-			result.FilesSkipped++
+			items = append(items, walkItem{skipped: true})
 			return nil
 		}
-		source, err := document.ReadSearchSource(path, options.Encoding, maxFileBytes)
-		if err != nil {
-			result.FilesSkipped++
-			return nil
-		}
-		result.FilesSearched++
-		spans, truncated, err := document.MatchesInTextWithLimit(ctx, source.Text, query, search, options.MaxMatches-len(result.Matches))
-		if err != nil {
-			return err
-		}
-		if err := appendMatches(ctx, &result, source, spans, options.MaxMatches, snapshot); err != nil {
-			return err
-		}
-		if truncated {
-			result.Truncated = true
-			return errLimit
-		}
+		items = append(items, walkItem{path: path})
 		return nil
 	}
-	if err := filepath.WalkDir(absolute, visit); err != nil && !errors.Is(err, errLimit) {
-		return result, err
+	if err := filepath.WalkDir(absolute, visit); err != nil {
+		return Result{}, err
+	}
+
+	result := Result{}
+	workers := max(1, min(runtime.NumCPU(), 8))
+	waveSize := workers * 2
+	type fileOutcome struct {
+		readSkipped bool
+		matches     []Match
+		truncated   bool
+		err         error
+	}
+
+	for base := 0; base < len(items); {
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
+		for base < len(items) && items[base].skipped {
+			result.FilesSkipped++
+			base++
+		}
+		if base >= len(items) {
+			break
+		}
+		end := min(len(items), base+waveSize)
+		batch := items[base:end]
+		outcomes := make([]fileOutcome, len(batch))
+		remainingBudget := options.MaxMatches - len(result.Matches)
+
+		var wg sync.WaitGroup
+		sem := make(chan struct{}, workers)
+		for i, it := range batch {
+			if it.skipped {
+				continue
+			}
+			wg.Add(1)
+			sem <- struct{}{}
+			go func(idx int, filePath string) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				if err := ctx.Err(); err != nil {
+					outcomes[idx].err = err
+					return
+				}
+				source, err := document.ReadSearchSource(filePath, options.Encoding, maxFileBytes)
+				if err != nil {
+					outcomes[idx].readSkipped = true
+					return
+				}
+				spans, truncated, err := document.MatchesInTextWithLimit(ctx, source.Text, query, search, max(1, remainingBudget))
+				if err != nil {
+					outcomes[idx].err = err
+					return
+				}
+				var local Result
+				if err := appendMatches(ctx, &local, source, spans, max(1, remainingBudget), snapshot); err != nil && !errors.Is(err, errLimit) {
+					outcomes[idx].err = err
+					return
+				}
+				outcomes[idx].matches = local.Matches
+				outcomes[idx].truncated = truncated || local.Truncated
+			}(i, it.path)
+		}
+		wg.Wait()
+
+		for i, it := range batch {
+			if it.skipped {
+				result.FilesSkipped++
+				continue
+			}
+			out := outcomes[i]
+			if out.err != nil {
+				return result, out.err
+			}
+			if out.readSkipped {
+				result.FilesSkipped++
+				continue
+			}
+			if len(result.Matches) >= options.MaxMatches {
+				if len(out.matches) > 0 || out.truncated {
+					result.FilesSearched++
+					result.Truncated = true
+					return result, nil
+				}
+				result.FilesSearched++
+				continue
+			}
+			result.FilesSearched++
+			room := options.MaxMatches - len(result.Matches)
+			if len(out.matches) > room {
+				result.Matches = append(result.Matches, out.matches[:room]...)
+				result.Truncated = true
+				return result, nil
+			}
+			result.Matches = append(result.Matches, out.matches...)
+			if out.truncated {
+				result.Truncated = true
+				return result, nil
+			}
+		}
+		base = end
 	}
 	return result, nil
 }

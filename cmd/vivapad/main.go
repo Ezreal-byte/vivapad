@@ -11,6 +11,7 @@ import (
 	"vivapad/internal/crashguard"
 	"vivapad/internal/extension"
 	"vivapad/internal/fileassociation"
+	"vivapad/internal/globalhotkey"
 	"vivapad/internal/printing"
 	"vivapad/internal/privilegedsave"
 	"vivapad/internal/singleinstance"
@@ -54,7 +55,8 @@ func main() {
 		}
 		return
 	}
-	if plan.readStdin && !independent {
+	liveColdStdin := false
+	if (plan.readStdin || (len(plan.targets) == 0 && stdinIsPiped())) && !plan.formatJSON && !independent {
 		sessionPath, _ := defaultSessionPath()
 		if tryStreamStdinToSingleInstance(sessionPath, os.Stdin, "stdin (live)") {
 			return
@@ -64,7 +66,9 @@ func main() {
 		piped          string
 		pipedTruncated bool
 	)
-	if plan.readStdin || (len(plan.targets) == 0 && stdinIsPiped()) {
+	if plan.readStdin && !plan.formatJSON {
+		liveColdStdin = true
+	} else if plan.readStdin || (len(plan.targets) == 0 && stdinIsPiped()) {
 		var stdinErr error
 		piped, pipedTruncated, stdinErr = readPipedStdin(os.Stdin, maxPipedStdinBytes)
 		if stdinErr != nil {
@@ -118,6 +122,19 @@ func main() {
 			application.OnOpenFile(func(path string) {
 				crashguard.Protect(func() { state.queueSystemDocument(path) })
 			})
+			if liveColdStdin {
+				crashguard.Go(func() {
+					streamStdinToLocalApp(os.Stdin, "stdin (live)", func(req singleinstance.LaunchRequest) bool {
+						if state.closingAccepted {
+							return false
+						}
+						application.Post(func() {
+							crashguard.Protect(func() { state.applyIncomingLaunchRequest(req) })
+						})
+						return true
+					})
+				})
+			}
 			if !independent {
 				if endpoint := singleInstanceEndpoint(sessionPath); endpoint != "" {
 					if ipcServer, ipcErr := singleinstance.Listen(endpoint, func(req singleinstance.LaunchRequest) {
@@ -127,6 +144,20 @@ func main() {
 					}); ipcErr == nil {
 						defer ipcServer.Close()
 					}
+				}
+				if hkHandle, regErr := globalhotkey.Register(globalhotkey.DefaultShortcut, func() {
+					application.Post(func() {
+						crashguard.Protect(func() {
+							window.Show()
+							state.activateScratchpadFromHotkey()
+						})
+					})
+				}); regErr == nil && hkHandle != nil {
+					state.globalHotkeyHandle = hkHandle
+					defer func() {
+						_ = hkHandle.Close()
+						state.globalHotkeyHandle = nil
+					}()
 				}
 				if state.autoUpdate {
 					state.startAutomaticUpdates(5 * time.Second)

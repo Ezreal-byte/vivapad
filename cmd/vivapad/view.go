@@ -108,6 +108,7 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 	palette := state.palette()
 	state.consumeSystemDocuments()
 	state.consumeCSVStatsResult()
+	state.consumeWorkerPanicNotice()
 	if job := state.largeEnd; job != nil && (state.space.Current() != job.doc || state.activePane != job.pane) {
 		state.cancelLargeEnd()
 	}

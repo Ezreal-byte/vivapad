@@ -29,6 +29,9 @@ test('validateBetaSoak enforces >= 3 days for stable releases and skips beta', (
 
   const missing = ok.replace('Beta soak: v1.2.0-beta.1 since 2026-12-12\n', '');
   assert.throws(() => validateReleaseNotes('v1.2.0', missing, { requireSoak: true, now }), /soak line/);
+
+  const wrongVersion = ok.replace('v1.2.0-beta.1', 'v1.1.0-beta.3');
+  assert.throws(() => validateReleaseNotes('v1.2.0', wrongVersion, { requireSoak: true, now }), /does not match target stable/);
 });
 
 test('formatGroupAnnouncement produces concise <= 10 line Chinese summary', () => {

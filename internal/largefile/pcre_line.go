@@ -33,11 +33,26 @@ func IsLineScopedPCRE(query string) bool {
 	if query == "" {
 		return true
 	}
+	if strings.ContainsAny(query, "\r\n") {
+		return false
+	}
 	for i := 0; i < len(query); i++ {
 		if query[i] == '\\' && i+1 < len(query) {
 			next := query[i+1]
 			if next == 'n' || next == 'r' || next == 'R' || next == 'v' {
 				return false
+			}
+			if (next == 'x' || next == 'X') && i+3 < len(query) {
+				hex := strings.ToLower(query[i+2 : i+4])
+				if hex == "0a" || hex == "0d" {
+					return false
+				}
+			}
+			if (next == 'u' || next == 'U') && i+5 < len(query) {
+				hex := strings.ToLower(query[i+2 : i+6])
+				if hex == "000a" || hex == "000d" {
+					return false
+				}
 			}
 			i++
 			continue
@@ -46,19 +61,35 @@ func IsLineScopedPCRE(query string) bool {
 			end := strings.IndexAny(query[i+2:], ":)")
 			if end > 0 {
 				flags := query[i+2 : i+2+end]
-				minus := strings.IndexByte(flags, '-')
-				active := flags
-				if minus >= 0 {
-					active = flags[:minus]
-				}
-				if strings.ContainsRune(active, 's') {
-					return false
+				if isInlineRegexFlagGroup(flags) {
+					minus := strings.IndexByte(flags, '-')
+					active := flags
+					if minus >= 0 {
+						active = flags[:minus]
+					}
+					if strings.ContainsRune(active, 's') {
+						return false
+					}
 				}
 			}
 		}
 	}
 	if strings.Contains(query, `[\s\S]`) || strings.Contains(query, `[\d\D]`) || strings.Contains(query, `[\w\W]`) {
 		return false
+	}
+	return true
+}
+
+func isInlineRegexFlagGroup(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case 'i', 'm', 's', 'U', 'u', 'x', 'n', 'J', '-':
+		default:
+			return false
+		}
 	}
 	return true
 }
@@ -126,7 +157,8 @@ func (file *File) SearchLinePCRE(ctx context.Context, query string, options Sear
 		err       error
 	}
 	results := make([]chunkOut, len(chunks))
-	ctx, cancel := context.WithCancel(ctx)
+	parentCtx := ctx
+	workCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	var wg sync.WaitGroup
@@ -140,8 +172,8 @@ func (file *File) SearchLinePCRE(ctx context.Context, query string, options Sear
 			}
 			re.MatchTimeout = pcrePerLineTimeout
 			for ch := range jobs {
-				if ctx.Err() != nil {
-					results[ch.index] = chunkOut{index: ch.index, err: ctx.Err()}
+				if workCtx.Err() != nil {
+					results[ch.index] = chunkOut{index: ch.index, err: workCtx.Err()}
 					return
 				}
 				buf := make([]byte, ch.end-ch.start)
@@ -152,7 +184,7 @@ func (file *File) SearchLinePCRE(ctx context.Context, query string, options Sear
 					return
 				}
 				buf = buf[:n]
-				out := scanPCREChunk(ctx, re, ch.start, buf, limit)
+				out := scanPCREChunk(workCtx, re, ch.start, buf, limit)
 				out.index = ch.index
 				if out.err != nil {
 					cancel()
@@ -163,14 +195,15 @@ func (file *File) SearchLinePCRE(ctx context.Context, query string, options Sear
 	}
 	wg.Wait()
 
+	if err := parentCtx.Err(); err != nil {
+		return SearchResult{}, err
+	}
+
 	sort.Slice(results, func(i, j int) bool { return results[i].index < results[j].index })
 	var final SearchResult
 	baseLine := 1
 	for _, r := range results {
 		if r.err != nil {
-			if errors.Is(r.err, context.Canceled) && ctx.Err() != nil {
-				continue
-			}
 			return SearchResult{}, r.err
 		}
 		for _, m := range r.matches {
@@ -239,10 +272,7 @@ func scanPCREChunk(ctx context.Context, re *regexp2.Regexp, baseOffset int64, bu
 			for m != nil && err == nil {
 				byteStart := runeOffsetToByte(lineStr, m.RuneIndex)
 				byteEnd := runeOffsetToByte(lineStr, m.RuneIndex+m.RuneLength)
-				preview := lineStr
-				if len(preview) > 200 {
-					preview = preview[:200]
-				}
+				preview := truncateUTF8String(lineStr, 200)
 				out.matches = append(out.matches, Match{
 					Line:      relLine,
 					Column:    m.RuneIndex + 1,
@@ -279,4 +309,15 @@ func runeOffsetToByte(s string, runeIdx int) int {
 		b += size
 	}
 	return b
+}
+
+func truncateUTF8String(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
 }

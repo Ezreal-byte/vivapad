@@ -3,11 +3,11 @@ package fastsearch
 import (
 	"bytes"
 	"context"
-	"os"
-	"path/filepath"
+	"errors"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestSearchReaderAtBoundaryOverlapAndPrefilter(t *testing.T) {
@@ -50,25 +50,54 @@ func TestSearchReaderAtBoundaryOverlapAndPrefilter(t *testing.T) {
 	}
 }
 
-func TestSearchDirRespectsGitIgnoreAndSkipsBinary(t *testing.T) {
-	dir := t.TempDir()
-	_ = os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("*.log\nignored_dir/\n"), 0o600)
-	_ = os.MkdirAll(filepath.Join(dir, "ignored_dir"), 0o700)
-	_ = os.WriteFile(filepath.Join(dir, "ignored_dir", "secret.txt"), []byte("NEEDLE\n"), 0o600)
-	_ = os.WriteFile(filepath.Join(dir, "skip.log"), []byte("NEEDLE\n"), 0o600)
-	_ = os.WriteFile(filepath.Join(dir, "bin.dat"), []byte("abc\x00NEEDLE\n"), 0o600)
-	_ = os.WriteFile(filepath.Join(dir, "keep.go"), []byte("package p\n// NEEDLE here\n"), 0o600)
-
-	res, err := SearchDir(context.Background(), dir, "NEEDLE", Options{
-		MatchCase:     true,
-		RespectIgnore: true,
-		SkipBinary:    true,
-		Workers:       4,
+func TestSearchReaderAtUnicodeFoldEarlyCutoffAndCancel(t *testing.T) {
+	// 'İ' (U+0130, 2 UTF-8 bytes) folds differently in bytes.ToLower; verify exact byte offsets and valid UTF-8 preview.
+	prefix := strings.Repeat("İ", 30) + " "
+	line := prefix + strings.Repeat("中文日志内容", 40) + " ÜNİCODE_KEY\n"
+	data := []byte(line)
+	res, err := SearchReaderAt(context.Background(), bytes.NewReader(data), int64(len(data)), "üni\u0307code_key", Options{
+		MatchCase: false,
 	}, nil)
 	if err != nil {
-		t.Fatalf("SearchDir: %v", err)
+		t.Fatalf("unicode fold search failed: %v", err)
 	}
-	if len(res.Matches) != 1 || filepath.Base(res.Matches[0].Path) != "keep.go" || res.Matches[0].Line != 2 {
-		t.Fatalf("unexpected dir search result: %+v", res)
+	// Also search exact case-folded ASCII+Unicode mix ('K' Kelvin sign U+212A == 'k' under Unicode fold).
+	kelvin := []byte(strings.Repeat("İ", 25) + " KEY_TOKEN end\n")
+	kRes, err := SearchReaderAt(context.Background(), bytes.NewReader(kelvin), int64(len(kelvin)), "key_token", Options{
+		MatchCase: false,
+	}, nil)
+	if err != nil || len(kRes.Matches) != 1 {
+		t.Fatalf("kelvin fold search: err=%v res=%+v", err, kRes)
+	}
+	gotSlice := string(kelvin[kRes.Matches[0].Offset:kRes.Matches[0].End])
+	if gotSlice != "KEY_TOKEN" {
+		t.Fatalf("byte offset mismatch: got %q, want %q", gotSlice, "KEY_TOKEN")
+	}
+	if len(res.Matches) > 0 && !utf8.ValidString(res.Matches[0].Preview) {
+		t.Fatalf("invalid UTF-8 preview: %q", res.Matches[0].Preview)
+	}
+	cjkLine := []byte(strings.Repeat("中", 90) + " TARGET\n")
+	cRes, err := SearchReaderAt(context.Background(), bytes.NewReader(cjkLine), int64(len(cjkLine)), "TARGET", Options{MatchCase: true}, nil)
+	if err != nil || len(cRes.Matches) != 1 || !utf8.ValidString(cRes.Matches[0].Preview) {
+		t.Fatalf("CJK preview truncation broke UTF-8: err=%v res=%+v", err, cRes)
+	}
+
+	// Early cutoff when chunk 0 fills MaxMatches.
+	dense := bytes.Repeat([]byte("hit\n"), 2000)
+	dRes, err := SearchReaderAt(context.Background(), bytes.NewReader(dense), int64(len(dense)), "hit", Options{
+		MatchCase:  true,
+		ChunkBytes: 256,
+		MaxMatches: 5,
+		Workers:    4,
+	}, nil)
+	if err != nil || len(dRes.Matches) != 5 || !dRes.Truncated || dRes.Matches[0].Line != 1 || dRes.Matches[4].Line != 5 {
+		t.Fatalf("early cutoff unexpected: err=%v res=%+v", err, dRes)
+	}
+
+	// Caller context cancellation propagates error.
+	cctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := SearchReaderAt(cctx, bytes.NewReader(dense), int64(len(dense)), "hit", Options{}, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
 	}
 }

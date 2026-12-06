@@ -128,12 +128,31 @@ func TestProtectResultAndGo(t *testing.T) {
 		t.Fatal("expected exit callback")
 	}
 
-	done := make(chan struct{})
-	SetExitFunc(func(int) { close(done) })
+	var workerExited atomic.Bool
+	var hookTouched atomic.Bool
+	unreg := RegisterEmergencyHook("ui-only-hook", func() { hookTouched.Store(true) })
+	t.Cleanup(unreg)
+	SetExitFunc(func(int) { workerExited.Store(true) })
+
+	done := make(chan string, 1)
+	prevWorker := SetWorkerPanicHandler(func(summary, reportPath string) {
+		done <- summary + "|" + reportPath
+	})
+	t.Cleanup(func() { SetWorkerPanicHandler(prevWorker) })
+
 	Go(func() { panic("bg crash") })
 	select {
-	case <-done:
+	case got := <-done:
+		if !strings.HasPrefix(got, "bg crash|") {
+			t.Fatalf("unexpected worker panic payload: %q", got)
+		}
 	case <-time.After(time.Second):
 		t.Fatal("background panic was not caught")
+	}
+	if workerExited.Load() {
+		t.Fatal("background worker panic must not invoke process exit")
+	}
+	if hookTouched.Load() {
+		t.Fatal("background worker panic must not run UI-thread emergency hooks")
 	}
 }

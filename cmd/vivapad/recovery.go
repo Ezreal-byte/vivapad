@@ -200,7 +200,7 @@ func (state *model) currentRecovery() recovery.State {
 }
 
 func (state *model) recoverySnapshot(doc *document.Document) (recovery.Tab, bool) {
-	if doc.Lightweight() || doc.LargeFile() != nil {
+	if doc.Lightweight() || doc.LargeFile() != nil || (state.isLiveStreamDoc(doc) && state.isReadOnly(doc)) {
 		return recovery.Tab{}, false
 	}
 	// Text, selection and EOL labels must all come from the same side of preedit.

@@ -1,14 +1,10 @@
 package fastsearch
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"io"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"regexp"
 	"regexp/syntax"
 	"runtime"
@@ -23,27 +19,21 @@ import (
 const (
 	// DefaultChunkBytes matches the 4 MiB chunk size specified for parallel file search.
 	DefaultChunkBytes int64 = 4 << 20
-	// DefaultMaxFileBytes skips enormous binary blobs during directory search unless overridden.
-	DefaultMaxFileBytes int64 = 128 << 20
-	maxPreviewBytes           = 200
+	maxPreviewBytes         = 200
 )
 
-// Options configures single-file and directory parallel search.
+// Options configures parallel chunked file search.
 type Options struct {
-	MatchCase     bool
-	WholeWord     bool
-	Regex         bool
-	Workers       int
-	ChunkBytes    int64
-	MaxMatches    int
-	MaxFileBytes  int64
-	RespectIgnore bool // honor .gitignore patterns in SearchDir
-	SkipBinary    bool // skip files containing NUL bytes in first 4 KiB
+	MatchCase  bool
+	WholeWord  bool
+	Regex      bool
+	Workers    int
+	ChunkBytes int64
+	MaxMatches int
 }
 
 // Match represents one search hit with exact byte offsets and 1-based line/column.
 type Match struct {
-	Path    string
 	Line    int
 	Column  int
 	Offset  int64
@@ -53,16 +43,17 @@ type Match struct {
 
 // Result collects ordered matches and truncation status.
 type Result struct {
-	Matches      []Match
-	Truncated    bool
-	FilesScanned int
-	FilesSkipped int
+	Matches   []Match
+	Truncated bool
 }
 
 // SearchReaderAt performs parallel chunked literal or prefiltered regex search over r.
 // If onMatch is non-nil, hits are streamed as chunks finish (unordered across chunks),
 // while the returned Result.Matches is strictly sorted by byte offset with exact 1-based line numbers.
 func SearchReaderAt(ctx context.Context, r io.ReaderAt, size int64, query string, opts Options, onMatch func(Match)) (Result, error) {
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
 	if query == "" || size <= 0 {
 		return Result{}, nil
 	}
@@ -81,6 +72,7 @@ func SearchReaderAt(ctx context.Context, r io.ReaderAt, size int64, query string
 
 	var (
 		re          *regexp.Regexp
+		foldRe      *regexp.Regexp
 		prefilter   []byte
 		literalFold []byte
 		literalRaw  []byte
@@ -108,11 +100,26 @@ func SearchReaderAt(ctx context.Context, r io.ReaderAt, size int64, query string
 		literalRaw = []byte(query)
 		asciiOnly = isASCII(literalRaw)
 		if !opts.MatchCase {
-			literalFold = bytes.ToLower(literalRaw)
+			if asciiOnly {
+				literalFold = asciiLowerCopy(literalRaw)
+			}
+			pat := `(?i)` + regexp.QuoteMeta(query)
+			if opts.WholeWord {
+				pat = `(?i)\b(?:` + regexp.QuoteMeta(query) + `)\b`
+			}
+			var err error
+			foldRe, err = regexp.Compile(pat)
+			if err != nil {
+				return Result{}, err
+			}
 		}
 	}
 
+	// Multiply overlap by 4 when case-insensitive so multibyte Unicode equivalents (e.g. 3-byte 'K' matching 1-byte 'k') fit across chunk edges.
 	overlap := int64(len(query) - 1)
+	if !opts.MatchCase && !opts.Regex {
+		overlap = int64(len(query)*4 - 1)
+	}
 	if opts.Regex {
 		overlap = 0
 	}
@@ -133,9 +140,11 @@ func SearchReaderAt(ctx context.Context, r io.ReaderAt, size int64, query string
 	workers = min(workers, len(chunks))
 
 	type chunkOut struct {
-		newlines int
-		matches  []Match
-		err      error
+		newlines  int
+		matches   []Match
+		truncated bool
+		skipped   bool
+		err       error
 	}
 	outs := make([]chunkOut, len(chunks))
 	jobs := make(chan chunkSpec, len(chunks))
@@ -145,7 +154,10 @@ func SearchReaderAt(ctx context.Context, r io.ReaderAt, size int64, query string
 	close(jobs)
 
 	var streamedCount atomic.Int64
-	ctx, cancel := context.WithCancel(ctx)
+	var minFullIdx atomic.Int64
+	minFullIdx.Store(int64(len(chunks)))
+	parentCtx := ctx
+	workCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	var wg sync.WaitGroup
@@ -154,8 +166,12 @@ func SearchReaderAt(ctx context.Context, r io.ReaderAt, size int64, query string
 		go func() {
 			defer wg.Done()
 			for ch := range jobs {
-				if ctx.Err() != nil {
+				if workCtx.Err() != nil {
 					return
+				}
+				if int64(ch.idx) > minFullIdx.Load() {
+					outs[ch.idx].skipped = true
+					continue
 				}
 				readEnd := min(size, ch.end+overlap)
 				buf := make([]byte, readEnd-ch.start)
@@ -170,15 +186,27 @@ func SearchReaderAt(ctx context.Context, r io.ReaderAt, size int64, query string
 				outs[ch.idx].newlines = bytes.Count(buf[:logicalLen], []byte{'\n'})
 
 				var hits []Match
+				var hitLimit bool
 				if opts.Regex {
 					if len(prefilter) > 0 && !bytes.Contains(buf, prefilter) {
 						continue
 					}
-					hits = scanRegexChunk(buf, ch.start, re, limit)
+					hits, hitLimit = scanRegexChunk(buf, logicalLen, ch.start, re, limit)
+				} else if !opts.MatchCase && (!asciiOnly || !isASCII(buf)) {
+					hits, hitLimit = scanRegexChunk(buf, logicalLen, ch.start, foldRe, limit)
 				} else {
-					hits = scanLiteralChunk(buf, logicalLen, ch.start, literalRaw, literalFold, opts.MatchCase, opts.WholeWord, asciiOnly, limit)
+					hits, hitLimit = scanLiteralChunk(buf, logicalLen, ch.start, literalRaw, literalFold, opts.MatchCase, opts.WholeWord, limit)
 				}
 				outs[ch.idx].matches = hits
+				outs[ch.idx].truncated = hitLimit
+				if hitLimit {
+					for {
+						cur := minFullIdx.Load()
+						if int64(ch.idx) >= cur || minFullIdx.CompareAndSwap(cur, int64(ch.idx)) {
+							break
+						}
+					}
+				}
 				if onMatch != nil {
 					for _, m := range hits {
 						if streamedCount.Add(1) <= int64(limit) {
@@ -191,11 +219,19 @@ func SearchReaderAt(ctx context.Context, r io.ReaderAt, size int64, query string
 	}
 	wg.Wait()
 
+	if err := parentCtx.Err(); err != nil {
+		return Result{}, err
+	}
+
 	var res Result
 	lineBase := 1
 	for _, o := range outs {
 		if o.err != nil {
 			return Result{}, o.err
+		}
+		if o.skipped {
+			res.Truncated = true
+			break
 		}
 		for _, m := range o.matches {
 			if len(res.Matches) >= limit {
@@ -204,6 +240,10 @@ func SearchReaderAt(ctx context.Context, r io.ReaderAt, size int64, query string
 			}
 			m.Line += lineBase - 1
 			res.Matches = append(res.Matches, m)
+		}
+		if o.truncated && len(res.Matches) >= limit {
+			res.Truncated = true
+			return res, nil
 		}
 		lineBase += o.newlines
 	}
@@ -262,24 +302,21 @@ func longestRequiredLiteral(re *syntax.Regexp) string {
 	return ""
 }
 
-func scanLiteralChunk(buf []byte, logicalLen int, baseOffset int64, raw, fold []byte, matchCase, wholeWord, asciiOnly bool, limit int) []Match {
+func scanLiteralChunk(buf []byte, logicalLen int, baseOffset int64, raw, fold []byte, matchCase, wholeWord bool, limit int) ([]Match, bool) {
 	haystack := buf
 	needle := raw
 	if !matchCase {
-		if asciiOnly {
-			haystack = asciiLowerCopy(buf)
-		} else {
-			haystack = bytes.ToLower(buf)
-		}
+		haystack = asciiLowerCopy(buf)
 		needle = fold
 	}
 	if len(needle) == 0 || !bytes.Contains(haystack, needle) {
-		return nil
+		return nil, false
 	}
 	var hits []Match
 	relLine := 1
 	lastLinePos := 0
 	pos := 0
+	truncated := false
 	for pos < logicalLen {
 		idx := bytes.Index(haystack[pos:], needle)
 		if idx < 0 {
@@ -291,6 +328,10 @@ func scanLiteralChunk(buf []byte, logicalLen int, baseOffset int64, raw, fold []
 		}
 		endInBuf := absInBuf + len(needle)
 		if !wholeWord || hasWordBoundaries(buf, absInBuf, endInBuf) {
+			if len(hits) >= limit {
+				truncated = true
+				break
+			}
 			relLine += bytes.Count(buf[lastLinePos:absInBuf], []byte{'\n'})
 			lineStart := bytes.LastIndexByte(buf[:absInBuf], '\n') + 1
 			lastLinePos = absInBuf
@@ -300,10 +341,7 @@ func scanLiteralChunk(buf []byte, logicalLen int, baseOffset int64, raw, fold []
 			} else {
 				lineEnd += absInBuf
 			}
-			previewBytes := bytes.TrimSuffix(buf[lineStart:lineEnd], []byte{'\r'})
-			if len(previewBytes) > maxPreviewBytes {
-				previewBytes = previewBytes[:maxPreviewBytes]
-			}
+			previewBytes := truncateUTF8Bytes(bytes.TrimSuffix(buf[lineStart:lineEnd], []byte{'\r'}), maxPreviewBytes)
 			hits = append(hits, Match{
 				Line:    relLine,
 				Column:  utf8.RuneCount(buf[lineStart:absInBuf]) + 1,
@@ -311,25 +349,30 @@ func scanLiteralChunk(buf []byte, logicalLen int, baseOffset int64, raw, fold []
 				End:     baseOffset + int64(endInBuf),
 				Preview: string(previewBytes),
 			})
-			if len(hits) >= limit {
-				break
-			}
 		}
 		pos = absInBuf + max(1, len(needle))
 	}
-	return hits
+	return hits, truncated
 }
 
-func scanRegexChunk(buf []byte, baseOffset int64, re *regexp.Regexp, limit int) []Match {
-	locs := re.FindAllIndex(buf, limit)
+func scanRegexChunk(buf []byte, logicalLen int, baseOffset int64, re *regexp.Regexp, limit int) ([]Match, bool) {
+	locs := re.FindAllIndex(buf, limit+1)
 	if len(locs) == 0 {
-		return nil
+		return nil, false
 	}
-	hits := make([]Match, 0, len(locs))
+	hits := make([]Match, 0, min(limit, len(locs)))
 	relLine := 1
 	lastPos := 0
+	truncated := false
 	for _, loc := range locs {
 		s, e := loc[0], loc[1]
+		if s >= logicalLen {
+			break
+		}
+		if len(hits) >= limit {
+			truncated = true
+			break
+		}
 		relLine += bytes.Count(buf[lastPos:s], []byte{'\n'})
 		lastPos = s
 		lineStart := bytes.LastIndexByte(buf[:s], '\n') + 1
@@ -339,10 +382,7 @@ func scanRegexChunk(buf []byte, baseOffset int64, re *regexp.Regexp, limit int) 
 		} else {
 			lineEnd += s
 		}
-		previewBytes := bytes.TrimSuffix(buf[lineStart:lineEnd], []byte{'\r'})
-		if len(previewBytes) > maxPreviewBytes {
-			previewBytes = previewBytes[:maxPreviewBytes]
-		}
+		previewBytes := truncateUTF8Bytes(bytes.TrimSuffix(buf[lineStart:lineEnd], []byte{'\r'}), maxPreviewBytes)
 		hits = append(hits, Match{
 			Line:    relLine,
 			Column:  utf8.RuneCount(buf[lineStart:s]) + 1,
@@ -351,7 +391,18 @@ func scanRegexChunk(buf []byte, baseOffset int64, re *regexp.Regexp, limit int) 
 			Preview: string(previewBytes),
 		})
 	}
-	return hits
+	return hits, truncated
+}
+
+func truncateUTF8Bytes(b []byte, maxBytes int) []byte {
+	if len(b) <= maxBytes {
+		return b
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(b[cut]) {
+		cut--
+	}
+	return b[:cut]
 }
 
 func alignNextNewline(r io.ReaderAt, pos, size int64) int64 {
@@ -409,199 +460,4 @@ func asciiLowerCopy(b []byte) []byte {
 		out[i] = c
 	}
 	return out
-}
-
-// SearchDir walks root in parallel, optionally honoring .gitignore patterns and skipping binary files.
-func SearchDir(ctx context.Context, root, query string, opts Options, onMatch func(Match)) (Result, error) {
-	if query == "" {
-		return Result{}, nil
-	}
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = max(1, runtime.NumCPU())
-	}
-	maxFile := opts.MaxFileBytes
-	if maxFile <= 0 {
-		maxFile = DefaultMaxFileBytes
-	}
-	limit := opts.MaxMatches
-	if limit <= 0 {
-		limit = 5000
-	}
-
-	var ignoreRules []ignoreRule
-	if opts.RespectIgnore {
-		ignoreRules = loadGitIgnore(filepath.Join(root, ".gitignore"))
-	}
-
-	paths := make(chan string, 256)
-	var scanned, skipped atomic.Int64
-	go func() {
-		defer close(paths)
-		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-			if err != nil || ctx.Err() != nil {
-				return nil
-			}
-			rel, relErr := filepath.Rel(root, p)
-			if relErr != nil {
-				return nil
-			}
-			rel = filepath.ToSlash(rel)
-			if d.IsDir() {
-				if d.Name() == ".git" || d.Name() == "node_modules" {
-					return filepath.SkipDir
-				}
-				if opts.RespectIgnore && rel != "." && matchIgnore(ignoreRules, rel, true) {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if opts.RespectIgnore && matchIgnore(ignoreRules, rel, false) {
-				skipped.Add(1)
-				return nil
-			}
-			info, infoErr := d.Info()
-			if infoErr != nil || !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > maxFile {
-				skipped.Add(1)
-				return nil
-			}
-			select {
-			case paths <- p:
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-			return nil
-		})
-	}()
-
-	var (
-		mu      sync.Mutex
-		allHits []Match
-		trunc   bool
-		wg      sync.WaitGroup
-	)
-	fileOpts := opts
-	fileOpts.Workers = 1 // parallelize across files to avoid oversubscription
-	for w := 0; w < workers; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for p := range paths {
-				if ctx.Err() != nil {
-					return
-				}
-				f, err := os.Open(p)
-				if err != nil {
-					skipped.Add(1)
-					continue
-				}
-				info, statErr := f.Stat()
-				if statErr != nil {
-					_ = f.Close()
-					skipped.Add(1)
-					continue
-				}
-				if opts.SkipBinary && looksBinary(f) {
-					_ = f.Close()
-					skipped.Add(1)
-					continue
-				}
-				scanned.Add(1)
-				sub, serr := SearchReaderAt(ctx, f, info.Size(), query, fileOpts, nil)
-				_ = f.Close()
-				if serr != nil || len(sub.Matches) == 0 {
-					continue
-				}
-				mu.Lock()
-				for _, m := range sub.Matches {
-					m.Path = p
-					if len(allHits) >= limit {
-						trunc = true
-						break
-					}
-					allHits = append(allHits, m)
-					if onMatch != nil {
-						onMatch(m)
-					}
-				}
-				mu.Unlock()
-			}
-		}()
-	}
-	wg.Wait()
-
-	sort.Slice(allHits, func(i, j int) bool {
-		if allHits[i].Path != allHits[j].Path {
-			return allHits[i].Path < allHits[j].Path
-		}
-		return allHits[i].Offset < allHits[j].Offset
-	})
-	return Result{
-		Matches:      allHits,
-		Truncated:    trunc,
-		FilesScanned: int(scanned.Load()),
-		FilesSkipped: int(skipped.Load()),
-	}, nil
-}
-
-func looksBinary(r io.ReaderAt) bool {
-	var head [4096]byte
-	n, _ := r.ReadAt(head[:], 0)
-	return bytes.IndexByte(head[:n], 0) >= 0
-}
-
-type ignoreRule struct {
-	pattern string
-	dirOnly bool
-	negate  bool
-}
-
-func loadGitIgnore(path string) []ignoreRule {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
-	var rules []ignoreRule
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		r := ignoreRule{}
-		if strings.HasPrefix(line, "!") {
-			r.negate = true
-			line = strings.TrimPrefix(line, "!")
-		}
-		if strings.HasSuffix(line, "/") {
-			r.dirOnly = true
-			line = strings.TrimSuffix(line, "/")
-		}
-		r.pattern = strings.TrimPrefix(line, "/")
-		if r.pattern != "" {
-			rules = append(rules, r)
-		}
-	}
-	return rules
-}
-
-func matchIgnore(rules []ignoreRule, slashRel string, isDir bool) bool {
-	base := filepath.Base(slashRel)
-	ignored := false
-	for _, r := range rules {
-		if r.dirOnly && !isDir {
-			continue
-		}
-		matched := false
-		if strings.Contains(r.pattern, "/") {
-			matched, _ = filepath.Match(r.pattern, slashRel)
-		} else {
-			matched, _ = filepath.Match(r.pattern, base)
-		}
-		if matched {
-			ignored = !r.negate
-		}
-	}
-	return ignored
 }
