@@ -93,3 +93,31 @@ func TestFindLargeDocumentSupportsLiteralRegexAndLinePCRE(t *testing.T) {
 		t.Fatalf("line-PCRE FindLargeDocument = %+v, err=%v", pcreRes, err)
 	}
 }
+
+func TestFindStreamsLargeDiskFileLineScopedPCREAndSkipsMultilinePCRE(t *testing.T) {
+	root := t.TempDir()
+	largePath := filepath.Join(root, "giant.log")
+
+	largeBody := strings.Repeat("padding info heartbeat ok line\n", 40) +
+		"target foobar ok\nfoo\nbar\n" +
+		strings.Repeat("trailing info line\n", 20)
+	writeTestFile(t, largePath, []byte(largeBody))
+
+	// Line-scoped PCRE lookahead works directly on streamed disk files via SearchLinePCREReaderAt.
+	matches, truncated, skipped, err := streamFindDiskFile(context.Background(), largePath, `foo(?=bar)`, document.SearchOptions{Regex: true}, 50)
+	if err != nil {
+		t.Fatalf("line-scoped PCRE streamFindDiskFile failed: %v", err)
+	}
+	if skipped || truncated || len(matches) != 1 || matches[0].Line != 41 {
+		t.Fatalf("expected 1 match on line 41 (skipped=%t truncated=%t), got %+v", skipped, truncated, matches)
+	}
+
+	// Multiline PCRE gracefully reports skipped=true instead of returning an RE2 syntax error.
+	multiMatches, _, multiSkipped, err := streamFindDiskFile(context.Background(), largePath, `foo\n(?=bar)`, document.SearchOptions{Regex: true}, 50)
+	if err != nil {
+		t.Fatalf("multiline PCRE streamFindDiskFile returned error instead of skip: %v", err)
+	}
+	if !multiSkipped || len(multiMatches) != 0 {
+		t.Fatalf("expected skipped=true and 0 matches for multiline PCRE, got skipped=%t matches=%+v", multiSkipped, multiMatches)
+	}
+}

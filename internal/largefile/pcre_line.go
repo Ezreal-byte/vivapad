@@ -98,6 +98,12 @@ func isInlineRegexFlagGroup(s string) bool {
 // 1 MiB line-aligned chunks, enforcing a strict per-line timeout and never returning
 // document text inside error messages.
 func (file *File) SearchLinePCRE(ctx context.Context, query string, options SearchOptions, limit int) (SearchResult, error) {
+	return SearchLinePCREReaderAt(ctx, file.handle, file.Progress().Size, query, options, limit)
+}
+
+// SearchLinePCREReaderAt evaluates a single-line PCRE (regexp2) query across any io.ReaderAt
+// in parallel 1 MiB line-aligned chunks, enforcing a strict per-line timeout.
+func SearchLinePCREReaderAt(ctx context.Context, reader io.ReaderAt, size int64, query string, options SearchOptions, limit int) (SearchResult, error) {
 	if !IsLineScopedPCRE(query) {
 		return SearchResult{}, ErrPCREMultilineUnsupported
 	}
@@ -108,9 +114,8 @@ func (file *File) SearchLinePCRE(ctx context.Context, query string, options Sear
 	if options.WholeWord {
 		pattern = `\b(?:` + pattern + `)\b`
 	}
-	flags := regexp2.RegexOptions(regexp2.RE2)
 	// Use full Perl/ECMA PCRE semantics (lookarounds, backreferences).
-	flags = regexp2.None
+	flags := regexp2.RegexOptions(regexp2.None)
 	if !options.MatchCase {
 		flags |= regexp2.IgnoreCase
 	}
@@ -121,7 +126,6 @@ func (file *File) SearchLinePCRE(ctx context.Context, query string, options Sear
 	}
 	_ = probe
 
-	size := file.Progress().Size
 	if size <= 0 {
 		return SearchResult{}, nil
 	}
@@ -136,7 +140,7 @@ func (file *File) SearchLinePCRE(ctx context.Context, query string, options Sear
 		end := min(size, offset+pcreChunkBytes)
 		if end < size {
 			// Advance end to the next newline so no line is split across chunks.
-			end = file.alignToNextNewline(end, size)
+			end = alignReaderToNextNewline(reader, end, size)
 		}
 		chunks = append(chunks, chunkRange{index: idx, start: offset, end: end})
 		offset = end
@@ -177,7 +181,7 @@ func (file *File) SearchLinePCRE(ctx context.Context, query string, options Sear
 					return
 				}
 				buf := make([]byte, ch.end-ch.start)
-				n, rerr := file.handle.ReadAt(buf, ch.start)
+				n, rerr := reader.ReadAt(buf, ch.start)
 				if rerr != nil && !errors.Is(rerr, io.EOF) {
 					results[ch.index] = chunkOut{index: ch.index, err: rerr}
 					cancel()
@@ -223,11 +227,11 @@ func (file *File) SearchLinePCRE(ctx context.Context, query string, options Sear
 	return final, nil
 }
 
-func (file *File) alignToNextNewline(pos, size int64) int64 {
+func alignReaderToNextNewline(reader io.ReaderAt, pos, size int64) int64 {
 	var probe [4096]byte
 	for cur := pos; cur < size && cur-pos < pcreMaxLineBytes; {
 		want := int(min(int64(len(probe)), size-cur))
-		n, err := file.handle.ReadAt(probe[:want], cur)
+		n, err := reader.ReadAt(probe[:want], cur)
 		if n > 0 {
 			if nl := bytes.IndexByte(probe[:n], '\n'); nl >= 0 {
 				return cur + int64(nl) + 1

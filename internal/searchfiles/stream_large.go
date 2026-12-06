@@ -46,6 +46,23 @@ func streamFindDiskFile(ctx context.Context, filePath, query string, search docu
 		return nil, false, true, nil
 	}
 
+	if search.Regex && regexengine.RequiresPCRE(query) {
+		if !largefile.IsLineScopedPCRE(query) {
+			// Multiline PCRE is unsupported on >8 MiB streaming disk files; skip gracefully
+			// instead of aborting matches found in smaller files.
+			return nil, false, true, nil
+		}
+		lres, err := largefile.SearchLinePCREReaderAt(ctx, f, size, query, largefile.SearchOptions(search), maxMatches)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, false, false, ctx.Err()
+			}
+			return nil, false, false, err
+		}
+		res := convertLargeSearchResult(filePath, document.UTF8, lres, size, 0, false)
+		return res.Matches, res.Truncated, false, nil
+	}
+
 	fres, err := fastsearch.SearchReaderAt(ctx, f, size, query, fastsearch.Options{
 		MatchCase:  search.MatchCase,
 		WholeWord:  search.WholeWord,

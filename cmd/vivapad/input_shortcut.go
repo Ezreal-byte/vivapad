@@ -113,6 +113,12 @@ func (state *model) handleShortcut(event gfx.KeyEvent) gfx.EventResult {
 		}
 		return gfx.EventResult{Handled: true}
 	}
+	if state.fileResultsVisible() && event.Target == resultsFilterID {
+		return gfx.EventResult{}
+	}
+	if doc := state.activeCSVTableDoc(); state.isCSVTableActive(doc) && (event.Target == csvTableFilterID || event.Target == csvCellInputID) {
+		return gfx.EventResult{}
+	}
 	if state.functionListVisible && state.activeDock() == "functions" && event.Target == functionFilterID {
 		return gfx.EventResult{}
 	}

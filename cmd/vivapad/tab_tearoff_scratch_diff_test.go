@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+	"vivapad/internal/document"
 )
 
 func TestScratchDiffCreatesCleanDualEditableCompare(t *testing.T) {
@@ -148,5 +149,70 @@ func TestTabTearOffCleanDiskAndDirtyDraftHandoff(t *testing.T) {
 	state.command(moveTabNewWindowCommand)
 	if len(launched) != 2 || !slices.Equal(launched[1], []string{newWindowFlag, "--", openedDiskPath}) {
 		t.Fatalf("expected clean disk tearoff args [--new-window -- %s], got %v", openedDiskPath, launched)
+	}
+}
+
+func TestTabTearOffPreservesEncodingBOMAndLineEnding(t *testing.T) {
+	state, driver := startDriver(t)
+	var launched [][]string
+	state.launchWindow = func(args ...string) error {
+		launched = append(launched, slices.Clone(args))
+		return nil
+	}
+
+	// 1. Untitled draft with GB18030 + CRLF.
+	keep := state.space.Current()
+	keep.Editor.Insert("stay\n")
+
+	draft := state.space.NewDocument()
+	draft.Name = "legacy.txt"
+	draft.Editor.Insert("中文草稿\n第二行\n")
+	draft.SetEncoding(document.GB18030)
+	draft.SetLineEnding(document.CRLF)
+	state.space.Select(1)
+	state.showInActivePane(draft)
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+
+	state.command(moveTabNewWindowCommand)
+	if len(launched) != 1 || len(launched[0]) != 3 || launched[0][1] != tearoffDraftFlag {
+		t.Fatalf("unexpected tearoff args for dirty draft: %v", launched)
+	}
+	child1, driver1 := startDriver(t)
+	child1.applyLaunchPlan(parseLaunchPlan(launched[0][1:], fileExistsOnDisk), "", false)
+	if err := driver1.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	restored1 := child1.space.Current()
+	if restored1.Encoding() != document.GB18030 || restored1.LineEnding() != document.CRLF || !restored1.Dirty() {
+		t.Fatalf("untitled draft format lost: enc=%v eol=%v dirty=%t", restored1.Encoding(), restored1.LineEnding(), restored1.Dirty())
+	}
+
+	// 2. Dirty disk file with UTF-8 BOM + CR (format-only change without text change).
+	diskPath := filepath.Join(t.TempDir(), "bom.txt")
+	if err := os.WriteFile(diskPath, []byte("hello\nworld\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state.openDocumentPaths([]string{diskPath})
+	diskDoc := state.space.Current()
+	diskDoc.SetUTF8BOM(true)
+	diskDoc.SetLineEnding(document.CR)
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+
+	state.command(moveTabNewWindowCommand)
+	if len(launched) != 2 || len(launched[1]) != 3 || launched[1][1] != tearoffDraftFlag {
+		t.Fatalf("unexpected tearoff args for dirty disk file: %v", launched)
+	}
+	child2, driver2 := startDriver(t)
+	child2.applyLaunchPlan(parseLaunchPlan(launched[1][1:], fileExistsOnDisk), "", false)
+	if err := driver2.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	restored2 := child2.space.Current()
+	if !restored2.UTF8BOM() || restored2.LineEnding() != document.CR || !restored2.Dirty() {
+		t.Fatalf("disk draft format lost: bom=%t eol=%v dirty=%t", restored2.UTF8BOM(), restored2.LineEnding(), restored2.Dirty())
 	}
 }

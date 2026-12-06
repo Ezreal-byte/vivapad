@@ -15,6 +15,7 @@ var (
 	nppLoadID          = tree.ID(page, "npp-import-load")
 	nppApplyID         = tree.ID(page, "npp-import-apply")
 	nppCloseID         = tree.ID(page, "npp-import-close")
+	nppHeaderCloseID   = tree.ID(page, "npp-import-header-close")
 	nppListID          = tree.ID(page, "npp-import-list")
 	nppPrevID          = tree.ID(page, "npp-import-previous")
 	nppNextID          = tree.ID(page, "npp-import-next")
@@ -29,9 +30,15 @@ func (state *model) paintNPPImport(canvas *gfx.Canvas, size gfx.Size) {
 	dialog := state.nppImport
 	dialog.readFields()
 	palette := state.palette()
-	panel, closeShell, _ := state.beginModalShell(canvas, size, modalShellSpec{
+	busy := dialog.job != nil
+	closeID := nppHeaderCloseID
+	if busy && dialog.job.applying {
+		closeID = gfx.ID{}
+	}
+	panel, closeShell, closed := state.beginModalShell(canvas, size, modalShellSpec{
 		PanelID:       nppPanelID,
 		EscapeID:      nppCloseID,
+		HeaderCloseID: closeID,
 		BackdropLabel: state.preferenceText(nppImportCommand),
 		Title:         state.preferenceText(nppImportCommand),
 		Width:         min(float32(820), size.Width-20),
@@ -39,12 +46,15 @@ func (state *model) paintNPPImport(canvas *gfx.Canvas, size gfx.Size) {
 		BaseLayer:     5,
 		BackdropColor: palette.dock,
 		TrapFocus:     true,
+		OnClose:       func() { state.closeNPPImportDialog() },
 	})
+	if closed {
+		return
+	}
 	defer closeShell()
 	inner := panel.Inset(gfx.All(14))
 	left, top, right := inner.X, inner.Y, inner.X+inner.Width
 	row := func(y, h float32) gfx.Rect { return gfx.Rect{X: left, Y: y, Width: inner.Width, Height: h} }
-	busy := dialog.job != nil
 	line := top + 31
 	state.paintBatchField(canvas, gfx.Rect{X: left, Y: line, Width: inner.Width - 100, Height: 25}, nppRootID, state.tr("Notepad++ configuration directory", "Notepad++ 配置目录"), state.tr("Paste or type a directory path", "粘贴或输入目录路径"), nppImportText(dialog.root.String()), busy)
 	if palette.m5Button(canvas, nppBrowseID, gfx.Rect{X: right - 92, Y: line, Width: 92, Height: 25}, state.tr("Browse…", "选择目录…"), busy) {

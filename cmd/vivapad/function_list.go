@@ -298,6 +298,8 @@ func (state *model) paintLeftDockTabs(canvas *gfx.Canvas, bounds gfx.Rect) {
 			state.activeLeftDock = tab.mode
 			state.functionFilterFocus = tab.mode == "functions"
 			state.outlineFilterFocus = tab.mode == "outline"
+			state.archiveExplorer.filterFocus = tab.mode == "archive"
+			state.documentListFocusRequested = tab.mode == "documents"
 		}
 	}
 }

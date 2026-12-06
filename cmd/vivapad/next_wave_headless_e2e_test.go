@@ -108,6 +108,34 @@ func TestNextWaveAllTiersHeadlessE2E(t *testing.T) {
 		}
 		checkDualViewport(t, session, "search-results-grouped-dark")
 		saveShot(session, "29-search-results-grouped-tree-dark.png")
+
+		// Verify Review Fix #1: shortcut chords on resultsFilterID must NOT leak to main editor,
+		// and Escape returns focus to editor cleanly.
+		if res := st.handleShortcut(gfx.KeyEvent{Key: gfx.KeyUnknown, Text: "a", Modifiers: primary(), Target: resultsFilterID}); res.Handled {
+			t.Fatal("Primary+A on resultsFilterID leaked into global shortcut dispatcher")
+		}
+		if res := st.handleKey(gfx.KeyEvent{Key: gfx.KeyEscape, Target: resultsFilterID}); !res.Handled || res.Focus != st.commandEditorFocusID() {
+			t.Fatalf("Escape on resultsFilterID did not return focus to editor: %+v", res)
+		}
+
+		// Verify Review Fix #3: F4 navigation respects secondary filter, auto-expands collapsed groups,
+		// and maps resultOffset to displayRows; a new Find All resets filter & collapsed groups.
+		st.ensureResultsFilter().Insert("raft-node")
+		st.resultCollapsedGroups = map[string]bool{largeLogPath: true}
+		st.resultSelected = -1
+		if !st.navigateFileResult(false) {
+			t.Fatal("navigateFileResult failed with active secondary filter")
+		}
+		if st.fileResults.Matches[st.resultSelected].Path != largeLogPath {
+			t.Fatalf("F4 navigated to filtered-out match %+v", st.fileResults.Matches[st.resultSelected])
+		}
+		if st.resultCollapsedGroups[largeLogPath] {
+			t.Fatal("F4 navigation did not expand collapsed file group")
+		}
+		st.command("Find All in Open Documents")
+		if st.resultFilter.String() != "" || len(st.resultCollapsedGroups) != 0 {
+			t.Fatalf("new Find All did not reset secondary filter/collapsed groups: filter=%q collapsed=%v", st.resultFilter.String(), st.resultCollapsedGroups)
+		}
 	})
 
 	// =========================================================================
@@ -169,6 +197,13 @@ func TestNextWaveAllTiersHeadlessE2E(t *testing.T) {
 		}
 		checkDualViewport(t, session, "large-csv-virtual-inspector-dark")
 		saveShot(session, "30-large-csv-virtual-table-inspector-dark.png")
+
+		// Verify Review Fix #1: shortcut chords on csvTableFilterID and csvCellInputID must not leak.
+		for _, id := range []gfx.ID{csvTableFilterID, csvCellInputID} {
+			if res := st.handleShortcut(gfx.KeyEvent{Key: gfx.KeyUnknown, Text: "v", Modifiers: primary(), Target: id}); res.Handled {
+				t.Fatalf("Primary+V on %v leaked into global shortcut dispatcher", id)
+			}
+		}
 	})
 
 	// =========================================================================
@@ -352,6 +387,31 @@ func TestNextWaveAllTiersHeadlessE2E(t *testing.T) {
 		clickID(t, drv, eolScope.At(0))
 		if doc.LineEnding() != document.CRLF {
 			t.Fatalf("expected CRLF after clicking eolScope.At(0), got %v", doc.LineEnding())
+		}
+
+		// 5. Verify Review Fix #5: NPP Import modal header × close button + Archive tab click focus.
+		st.command(archiveExplorerCommand)
+		st.invalidator.Invalidate()
+		if err := drv.Pump(); err != nil {
+			t.Fatal(err)
+		}
+		st.archiveExplorer.filterFocus = false
+		clickID(t, drv, leftDockFunctionsID)
+		clickID(t, drv, leftDockArchiveID)
+		if st.activeDock() != "archive" {
+			t.Fatalf("expected activeDock=archive after clicking leftDockArchiveID, got %q", st.activeDock())
+		}
+
+		st.command(nppImportCommand)
+		st.invalidator.Invalidate()
+		if err := drv.Pump(); err != nil {
+			t.Fatal(err)
+		}
+		checkDualViewport(t, session, "npp-import-header-close-light")
+		saveShot(session, "35-npp-import-header-close-light.png")
+		clickID(t, drv, nppHeaderCloseID)
+		if st.nppImport != nil {
+			t.Fatal("expected NPP Import dialog closed after clicking nppHeaderCloseID")
 		}
 	})
 }

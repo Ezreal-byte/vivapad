@@ -273,6 +273,11 @@ func (state *model) handleKey(event gfx.KeyEvent) gfx.EventResult {
 	if result, handled := state.handlePipelineKey(event); handled {
 		return result
 	}
+	if state.fileResultsVisible() && event.Target == resultsFilterID {
+		if result, handled := state.outlineFilterKey(event); handled {
+			return result
+		}
+	}
 	if state.outlineVisible && state.activeDock() == "outline" && event.Target == outlineFilterID {
 		if result, handled := state.outlineFilterKey(event); handled {
 			return result

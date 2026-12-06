@@ -18,11 +18,14 @@ const (
 )
 
 type tearoffDraftPayload struct {
-	Name     string `json:"name"`
-	Path     string `json:"path,omitempty"`
-	Language string `json:"language,omitempty"`
-	Content  string `json:"content"`
-	Dirty    bool   `json:"dirty"`
+	Name       string              `json:"name"`
+	Path       string              `json:"path,omitempty"`
+	Language   string              `json:"language,omitempty"`
+	Content    string              `json:"content"`
+	Dirty      bool                `json:"dirty"`
+	HasFormat  bool                `json:"has_format,omitempty"`
+	Encoding   document.Encoding   `json:"encoding,omitempty"`
+	LineEnding document.LineEnding `json:"line_ending,omitempty"`
 }
 
 func launchVivaPadWindow(args ...string) error {
@@ -74,7 +77,7 @@ func (state *model) isTabDragTearoffPoint(x, y float32, vp gfx.Size) bool {
 
 func (state *model) moveTabToNewWindow(doc *document.Document) {
 	if doc == nil {
-		doc = state.activeCSVTableDoc()
+		doc = state.paneDocument(state.activePane)
 	}
 	if !state.canTearOffTab(doc) {
 		if doc != nil && doc.LargeFile() != nil && doc.Dirty() {
@@ -106,11 +109,14 @@ func (state *model) moveTabToNewWindow(doc *document.Document) {
 	}
 
 	payload := tearoffDraftPayload{
-		Name:     doc.Name,
-		Path:     doc.Path,
-		Language: state.languages[doc],
-		Content:  state.cachedDocText(doc),
-		Dirty:    doc.Dirty(),
+		Name:       doc.Name,
+		Path:       doc.Path,
+		Language:   state.languages[doc],
+		Content:    state.cachedDocText(doc),
+		Dirty:      doc.Dirty(),
+		HasFormat:  true,
+		Encoding:   doc.Encoding(),
+		LineEnding: doc.LineEnding(),
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
@@ -177,7 +183,13 @@ func (state *model) applyTearoffDraft(draftPath string) {
 		state.openDocumentPaths([]string{payload.Path})
 		doc := state.space.Current()
 		if doc != nil && doc.Path == payload.Path && payload.Dirty && doc.Editor != nil {
-			_ = replaceDocumentText(doc, payload.Content)
+			if doc.Editor.String() != payload.Content {
+				_ = replaceDocumentText(doc, payload.Content)
+			}
+			if payload.HasFormat {
+				doc.SetEncoding(payload.Encoding)
+				doc.SetLineEnding(payload.LineEnding)
+			}
 		}
 		if doc != nil && payload.Language != "" {
 			state.languages[doc] = payload.Language
@@ -196,6 +208,10 @@ func (state *model) applyTearoffDraft(draftPath string) {
 		if !payload.Dirty {
 			doc.Editor.ClearHistory()
 		}
+	}
+	if payload.HasFormat {
+		doc.SetEncoding(payload.Encoding)
+		doc.SetLineEnding(payload.LineEnding)
 	}
 	if payload.Language != "" {
 		state.languages[doc] = payload.Language

@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"vivapad/internal/crashguard"
@@ -77,17 +78,17 @@ func (state *model) replaceFileResults(result searchfiles.Result) {
 		state.resultNextRowID = (state.resultNextRowID + 1) & resultRowIndexMask
 	}
 	state.fileResults = result
+	state.resultCollapsedGroups = nil
+	if state.resultFilter != nil && state.resultFilter.RuneCount() > 0 {
+		state.resultFilter = text.NewEditor("")
+	}
+	state.resultLastFilter = ""
 }
 
 func (state *model) discardFileResults() {
 	state.replaceFileResults(searchfiles.Result{})
 	state.resultQuery, state.resultOffset, state.resultSelected = "", 0, -1
 	state.resultsOpen, state.resultDocument, state.resultDocuments, state.resultOpenDocuments = false, nil, nil, false
-	state.resultCollapsedGroups = nil
-	if state.resultFilter != nil && state.resultFilter.RuneCount() > 0 {
-		state.resultFilter = text.NewEditor("")
-	}
-	state.resultLastFilter = ""
 	state.clearResultFocus()
 }
 
@@ -361,28 +362,54 @@ func (state *model) navigateFileResult(previous bool) bool {
 		state.notice = "No search results"
 		return false
 	}
-	index := state.resultSelected + 1
+	indices := state.resultFilteredIndices()
+	if len(indices) == 0 {
+		state.notice = "No search results"
+		return false
+	}
+	pos := slices.Index(indices, state.resultSelected)
 	if previous {
-		index = state.resultSelected - 1
-		if state.resultSelected < 0 {
-			index = len(state.fileResults.Matches) - 1
+		if pos <= 0 {
+			pos = len(indices) - 1
+		} else {
+			pos--
+		}
+	} else {
+		if pos < 0 || pos >= len(indices)-1 {
+			pos = 0
+		} else {
+			pos++
 		}
 	}
-	if index < 0 {
-		index = len(state.fileResults.Matches) - 1
-	} else if index >= len(state.fileResults.Matches) {
-		index = 0
+	target := indices[pos]
+	if state.resultGroupByFile && state.resultCollapsedGroups != nil {
+		key, _ := state.resultMatchGroupKey(target, state.fileResults.Matches[target])
+		delete(state.resultCollapsedGroups, key)
 	}
-	return state.openFileResult(index)
+	return state.openFileResult(target)
 }
 
 func (state *model) selectFileResult(index int) {
 	state.resultSelected = index
 	visible := max(1, state.resultVisible)
-	if index < state.resultOffset {
-		state.resultOffset = index
-	} else if index >= state.resultOffset+visible {
-		state.resultOffset = index - visible + 1
+	rowPos := index
+	filterActive := state.resultFilter != nil && strings.TrimSpace(state.resultFilter.String()) != ""
+	if state.resultGroupByFile || filterActive {
+		rowPos = -1
+		for i, row := range state.buildResultDisplayRows() {
+			if !row.isHeader && row.matchIdx == index {
+				rowPos = i
+				break
+			}
+		}
+		if rowPos < 0 {
+			return
+		}
+	}
+	if rowPos < state.resultOffset {
+		state.resultOffset = rowPos
+	} else if rowPos >= state.resultOffset+visible {
+		state.resultOffset = rowPos - visible + 1
 	}
 }
 
