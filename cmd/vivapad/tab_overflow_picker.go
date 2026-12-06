@@ -195,12 +195,13 @@ func (state *model) paintTabOverflowPicker(canvas *gfx.Canvas, size gfx.Size) {
 		state.tabPicker.selected = min(max(0, state.tabPicker.selected), len(entries)-1)
 	}
 
-	topY := state.menuBarHeight() + toolbarHeight + tabHeight + 4
-	if state.fullscreen {
-		topY = tabHeight + 4
+	topY := state.tabBarTopY() + tabHeight + 4
+	var trailing float32
+	if state.tabsInTitlebar() {
+		_, trailing = state.titlebarInsets(canvas)
 	}
 	panelW := min(float32(360), max(220, size.Width-24))
-	panelX := max(12, size.Width-panelW-10)
+	panelX := max(12, size.Width-trailing-panelW-10)
 	const headerH = float32(44)
 	const rowH = float32(30)
 	maxListH := max(rowH, min(float32(330), size.Height-topY-statusHeight-headerH-20))

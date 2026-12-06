@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"log"
 	"os"
 	"runtime"
@@ -98,12 +99,12 @@ func main() {
 	var runErr error
 	crashguard.Protect(func() {
 		runErr = app.RunApplication(func(application *app.Application) error {
+			state.application = application
+			state.syncNativeMenuBar()
 			window, err := application.OpenWindow(config, &canvas)
 			if err != nil {
 				return err
 			}
-			state.application = application
-			state.syncNativeMenuBar()
 			state.closeWindow = func() { config.OnCloseRequest(window.Close) }
 			state.bindWindowModeControls(window)
 			state.postBrowserResult = func(fn func()) {
@@ -176,7 +177,16 @@ func main() {
 func (state *model) bindWindowModeControls(window *app.Window) {
 	state.requestFullscreen = window.SetFullscreen
 	state.requestAlwaysOnTop = window.SetAlwaysOnTop
-	state.requestDecoration = window.SetDecorated
+	state.requestDecoration = func(decorated bool, done func(error)) error {
+		err := window.SetDecorated(decorated, done)
+		if err != nil && state.customTitlebar && errors.Is(err, app.ErrUnsupported) {
+			if done != nil {
+				done(nil)
+			}
+			return nil
+		}
+		return err
+	}
 }
 
 const launchUsage = `Usage: vivapad [options] [--] [file[:line[:col]] ...]
@@ -210,5 +220,7 @@ func parseLaunchArguments(args []string) (paths []string, help bool) {
 
 func newNativeConfig(state *model) app.Config {
 	state.requestLinuxComposition = runtime.GOOS == "linux"
-	return wrapConfigWithCrashGuard(newConfig(state))
+	config := newConfig(state)
+	config.TitlebarHeight = customTitlebarHeightFor(state, true)
+	return wrapConfigWithCrashGuard(config)
 }

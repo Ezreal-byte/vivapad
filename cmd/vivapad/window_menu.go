@@ -129,8 +129,10 @@ func (state *model) paintOverflowMenu(canvas *gfx.Canvas, size gfx.Size) {
 		return
 	}
 	canvas.PopLayer()
-	width := min(float32(180), size.Width-8)
-	x := size.Width - width - 4
+	_, trailing := state.titlebarInsets(canvas)
+	usableRight := max(0, size.Width-trailing)
+	width := min(float32(180), max(80, size.Width-8))
+	x := max(4, min(usableRight-width-4, size.Width-width-4))
 	count := 0
 	for pos := state.menuFirstHidden; pos < len(topMenuBarOrder); pos++ {
 		index := topMenuBarOrder[pos]

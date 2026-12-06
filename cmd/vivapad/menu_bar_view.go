@@ -88,8 +88,14 @@ func toolsCommandHasSubmenu(command string) bool {
 
 func (state *model) paintMenuBar(canvas *gfx.Canvas, width float32) {
 	palette := state.palette()
+	leading, trailing := state.titlebarInsets(canvas)
+	usableRight := max(leading, width-trailing)
+	usableWidth := max(0, usableRight-leading)
 	canvas.Fill(gfx.Rect{Width: width, Height: menuHeight}, palette.menuBar)
 	canvas.Fill(gfx.Rect{Y: menuHeight - 1, Width: width, Height: 1}, palette.chromeLine)
+	if state.customTitlebar && !state.fullscreen {
+		canvas.MoveRegion(gfx.Rect{Y: 0, Width: usableRight, Height: menuHeight})
+	}
 	allWidth := float32(8)
 	fontSize := state.interfaceSize(11)
 	for _, index := range topMenuBarOrder {
@@ -99,10 +105,10 @@ func (state *model) paintMenuBar(canvas *gfx.Canvas, width float32) {
 		allWidth += canvas.TextWidth(state.preferenceText(menuLabels[index]), fontSize) + 19
 	}
 	reserve := float32(0)
-	if allWidth > width-4 {
+	if allWidth > usableWidth-4 {
 		reserve = 30
 	}
-	x := float32(8)
+	x := 8 + leading
 	state.menuFirstHidden = len(topMenuBarOrder)
 	hovered := canvas.Hovered()
 	for pos, index := range topMenuBarOrder {
@@ -111,7 +117,7 @@ func (state *model) paintMenuBar(canvas *gfx.Canvas, width float32) {
 		}
 		label := state.preferenceText(menuLabels[index])
 		itemWidth := canvas.TextWidth(label, fontSize) + 19
-		if x+itemWidth > width-reserve-4 {
+		if x+itemWidth > usableRight-reserve-4 {
 			state.menuFirstHidden = pos
 			break
 		}
@@ -143,7 +149,7 @@ func (state *model) paintMenuBar(canvas *gfx.Canvas, width float32) {
 	}
 	state.lastMenuHover = hovered
 	if reserve != 0 {
-		button := gfx.Rect{X: width - 28, Y: 1, Width: 25, Height: 24}
+		button := gfx.Rect{X: max(leading, usableRight-28), Y: 1, Width: 25, Height: 24}
 		if state.menuOverflowOpen || canvas.Hovered() == menuOverflowID {
 			canvas.Rounded(button.Inset(gfx.All(2)), 4, palette.toolbarHover)
 		}
@@ -197,7 +203,8 @@ func (state *model) paintOpenMenu(canvas *gfx.Canvas, size gfx.Size) {
 	case 6, 8, 9:
 		anchorIndex = 7 // Settings, Macro, Run anchored under Tools
 	}
-	x := float32(8)
+	leading, _ := state.titlebarInsets(canvas)
+	x := 8 + leading
 	for _, index := range topMenuBarOrder {
 		if index == anchorIndex {
 			break

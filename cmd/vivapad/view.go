@@ -4,6 +4,7 @@ import (
 	"runtime"
 	"slices"
 
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -93,8 +94,58 @@ func (state *model) activeResultPaneHeight(windowHeight float32) float32 {
 	return min(max(110, state.resultCustomHeight), max(120, windowHeight*0.65))
 }
 
+func customTitlebarHeightFor(state *model, nativeLaunch bool) float32 {
+	if state != nil && state.usesNativeMenuBar() || (nativeLaunch && runtime.GOOS == "darwin") {
+		return tabHeight
+	}
+	return menuHeight
+}
+
+func (state *model) windowControlsStyle() app.WindowControlsStyle {
+	palette := state.effectivePalette()
+	return app.WindowControlsStyle{
+		Foreground:      palette.text,
+		Hover:           palette.toolbarHover,
+		Pressed:         palette.selectedRow,
+		Close:           gfx.Color{Red: 0.91, Green: 0.07, Blue: 0.14, Alpha: 1},
+		CloseForeground: gfx.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1},
+		Minimize:        state.tr("Minimize", "最小化"),
+		Maximize:        state.tr("Maximize", "最大化"),
+		Restore:         state.tr("Restore", "还原"),
+		CloseName:       state.tr("Close", "关闭"),
+	}
+}
+
+func (state *model) titlebarInsets(canvas *gfx.Canvas) (leading, trailing float32) {
+	if state != nil && state.fullscreen {
+		return 0, 0
+	}
+	if state != nil && state.testTitlebarInsets != nil {
+		return state.testTitlebarInsets[0], state.testTitlebarInsets[1]
+	}
+	return canvas.TitlebarInsets()
+}
+
 func (state *model) usesNativeMenuBar() bool {
 	return state != nil && state.nativeMenuBar
+}
+
+func (state *model) tabsInTitlebar() bool {
+	return state != nil && state.usesNativeMenuBar() && !state.fullscreen && !state.distractionFree && !state.postIt.active
+}
+
+func (state *model) toolbarTopY() float32 {
+	if state.tabsInTitlebar() {
+		return tabHeight
+	}
+	return state.menuBarHeight()
+}
+
+func (state *model) tabBarTopY() float32 {
+	if state != nil && (state.fullscreen || state.tabsInTitlebar()) {
+		return 0
+	}
+	return state.menuBarHeight() + toolbarHeight
 }
 
 func (state *model) menuBarHeight() float32 {
@@ -116,14 +167,21 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 	window := gfx.Rect{Width: size.Width, Height: size.Height}
 	canvas.Fill(window, palette.editorBackground)
 	postIt := state.postIt.active
-	if !state.fullscreen && !postIt {
-		if !state.usesNativeMenuBar() {
-			state.paintMenuBar(canvas, size.Width)
-		}
-		state.paintToolbar(canvas, size.Width)
-	}
 	if !state.distractionFree && !postIt {
-		state.paintTabs(canvas, size.Width)
+		if state.tabsInTitlebar() {
+			state.paintTabs(canvas, size.Width)
+			if !state.fullscreen {
+				state.paintToolbar(canvas, size.Width)
+			}
+		} else {
+			if !state.fullscreen {
+				if !state.usesNativeMenuBar() {
+					state.paintMenuBar(canvas, size.Width)
+				}
+				state.paintToolbar(canvas, size.Width)
+			}
+			state.paintTabs(canvas, size.Width)
+		}
 	}
 	if state.incrementOpen && state.space.Current().LargeFile() != nil {
 		state.closeIncrementalSearch()
@@ -131,8 +189,14 @@ func (state *model) paint(canvas *gfx.Canvas, size gfx.Size) {
 		state.notice = "Incremental search is unavailable for large files; use Find"
 	}
 	if postIt {
+		leading, trailing := state.titlebarInsets(canvas)
+		restoreW := min(float32(30), max(0, size.Width-leading-trailing))
+		restoreX := max(leading, size.Width-trailing-restoreW)
 		canvas.Fill(gfx.Rect{Width: size.Width, Height: tabHeight}, palette.tabs)
-		bounds := gfx.Rect{X: max(0, size.Width-30), Width: min(30, size.Width), Height: tabHeight}
+		if state.customTitlebar && !state.fullscreen {
+			canvas.MoveRegion(gfx.Rect{Y: 0, Width: restoreX, Height: tabHeight})
+		}
+		bounds := gfx.Rect{X: restoreX, Width: restoreW, Height: tabHeight}
 		canvas.Border(bounds, 1, palette.border, palette.tabs)
 		canvas.DrawIcon(fullscreenRestoreIcon, bounds.Inset(gfx.All(6)), palette.text)
 		hint := state.postIt.failure

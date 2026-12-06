@@ -510,6 +510,8 @@ type modelEditorAuxState struct {
 	requestAlwaysOnTop      func(bool) error
 	alwaysOnTop             bool
 	requestDecoration       func(bool, func(error)) error
+	customTitlebar          bool
+	testTitlebarInsets      *[2]float32
 	postIt                  postItMode
 	characterVisible        bool
 	characterHTML           bool

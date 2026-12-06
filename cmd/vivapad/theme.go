@@ -162,6 +162,28 @@ func (state *model) palette() *themePalette {
 	}
 }
 
+func (state *model) effectivePalette() *themePalette {
+	if state == nil {
+		return &classicPalette
+	}
+	if state.activeCustomPalette != nil {
+		return state.styledPalette(state.activeCustomPalette)
+	}
+	switch state.themeChoice.Normalized() {
+	case preferences.ModernDark:
+		return state.styledPalette(&modernPalette)
+	case preferences.Monokai:
+		return state.styledPalette(&monokaiPalette)
+	case preferences.FollowSystem:
+		if app.SystemAppearance() == app.AppearanceDark {
+			return state.styledPalette(&modernPalette)
+		}
+		return state.styledPalette(&classicPalette)
+	default:
+		return state.styledPalette(&classicPalette)
+	}
+}
+
 func (state *model) uiTheme() gfx.Theme {
 	palette := state.palette()
 	if state.renderTheme == syntax.ClassicLight {

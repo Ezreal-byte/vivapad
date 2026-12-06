@@ -11,7 +11,7 @@ import (
 
 func (state *model) paintToolbar(canvas *gfx.Canvas, width float32) {
 	palette := state.palette()
-	y := state.menuBarHeight()
+	y := state.toolbarTopY()
 	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: toolbarHeight}, palette.toolbarBar)
 	canvas.Fill(gfx.Rect{Y: y + toolbarHeight - 1, Width: width, Height: 1}, palette.chromeLine)
 	const edge, buttonWidth, stride = 10, 26, 30
@@ -215,17 +215,24 @@ func (state *model) paintTabs(canvas *gfx.Canvas, width float32) {
 		state.paintSplitTabs(canvas, width-origin, origin)
 		return
 	}
-	y := state.menuBarHeight() + toolbarHeight
-	if state.fullscreen {
-		y = 0
+	inTitlebar := state.tabsInTitlebar()
+	var leading, trailing float32
+	if inTitlebar {
+		leading, trailing = state.titlebarInsets(canvas)
 	}
+	y := state.tabBarTopY()
 	canvas.Fill(gfx.Rect{Y: y, Width: width, Height: tabHeight}, palette.tabs)
 	canvas.Fill(gfx.Rect{Y: y + tabHeight - 1, Width: width, Height: 1}, palette.chromeLine)
-	contentWidth := width
+	leftEdge := leading
+	rightEdge := max(leftEdge, width-trailing)
 	if state.fullscreen {
-		contentWidth -= 30
+		rightEdge = max(leftEdge, width-30)
 	}
-	canvas.HitWithOptions(tabBarID, gfx.Rect{Y: y, Width: contentWidth, Height: tabHeight}, state.tr("Double-click to create new tab", "双击空白处新建标签页"), gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
+	contentWidth := max(0, rightEdge-leftEdge)
+	canvas.HitWithOptions(tabBarID, gfx.Rect{X: leftEdge, Y: y, Width: contentWidth, Height: tabHeight}, state.tr("Double-click to create new tab", "双击空白处新建标签页"), gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
+	if inTitlebar && state.customTitlebar {
+		canvas.MoveRegion(gfx.Rect{Y: y, Width: rightEdge, Height: tabHeight})
+	}
 	const tabGap = float32(4)
 	if state.tabCloseLockedWidth > 0 {
 		h := canvas.Hovered()
@@ -294,7 +301,7 @@ func (state *model) paintTabs(canvas *gfx.Canvas, width float32) {
 	dragSlot := -1
 	renderedCount := min(visible, len(state.space.Documents)-start)
 	slotXs := make([]float32, renderedCount+1)
-	slotXs[0] = 7
+	slotXs[0] = leftEdge + 7
 	for s := 0; s < renderedCount; s++ {
 		slotXs[s+1] = slotXs[s] + tabWidthFor(start+s) + tabGap
 	}
@@ -383,12 +390,12 @@ func (state *model) paintTabs(canvas *gfx.Canvas, width float32) {
 	if pinning >= 0 {
 		state.togglePinned(state.space.Documents[pinning], 0)
 	}
-	plusLimit := contentWidth - 6
+	plusLimit := rightEdge - 6
 	showQuickPicker := overflow || len(state.space.Documents) >= 2
 	if overflow {
-		plusLimit = contentWidth - 78
+		plusLimit = rightEdge - 78
 	} else if showQuickPicker {
-		plusLimit = contentWidth - 32
+		plusLimit = rightEdge - 32
 	}
 	plusRect := gfx.Rect{X: slotXs[renderedCount] + 2, Y: y + 6, Width: 22, Height: 22}
 	if plusRect.X+plusRect.Width <= plusLimit {
@@ -407,8 +414,8 @@ func (state *model) paintTabs(canvas *gfx.Canvas, width float32) {
 		}
 	}
 	if overflow {
-		left := gfx.Rect{X: contentWidth - 73, Y: y + 5, Width: 22, Height: 22}
-		right := gfx.Rect{X: contentWidth - 49, Y: y + 5, Width: 22, Height: 22}
+		left := gfx.Rect{X: rightEdge - 73, Y: y + 5, Width: 22, Height: 22}
+		right := gfx.Rect{X: rightEdge - 49, Y: y + 5, Width: 22, Height: 22}
 		canvas.RoundedBorder(left, 5, 1, palette.border, palette.toolbar)
 		canvas.RoundedBorder(right, 5, 1, palette.border, palette.toolbar)
 		canvas.DrawIcon(leftIcon, controlIconBounds(left), palette.text)
@@ -421,7 +428,7 @@ func (state *model) paintTabs(canvas *gfx.Canvas, width float32) {
 		}
 	}
 	if showQuickPicker {
-		pickerRect := gfx.Rect{X: contentWidth - 25, Y: y + 5, Width: 22, Height: 22}
+		pickerRect := gfx.Rect{X: rightEdge - 25, Y: y + 5, Width: 22, Height: 22}
 		pickerBg := palette.toolbar
 		if state.tabPicker.open {
 			pickerBg = palette.selectedRow

@@ -156,34 +156,60 @@ func (state *model) tabHitIndex(doc *document.Document) int {
 
 func (state *model) paintSplitTabs(canvas *gfx.Canvas, width, origin float32) {
 	palette := state.palette()
-	y := state.menuBarHeight() + toolbarHeight
-	if state.fullscreen {
-		y = 0
+	totalWidth := origin + width
+	inTitlebar := state.tabsInTitlebar()
+	var leading, trailing float32
+	if inTitlebar {
+		leading, trailing = state.titlebarInsets(canvas)
 	}
+	y := state.tabBarTopY()
 	if origin > 0 {
 		stub := gfx.Rect{X: 0, Y: y, Width: origin, Height: tabHeight}
 		canvas.Fill(stub, palette.tabs)
 		canvas.Fill(gfx.Rect{X: 0, Y: y + tabHeight - 1, Width: origin, Height: 1}, palette.chromeLine)
 		canvas.Fill(gfx.Rect{X: origin - 1, Y: y, Width: 1, Height: tabHeight}, palette.border)
+		if inTitlebar && state.customTitlebar {
+			canvas.MoveRegion(stub)
+		}
 	}
+	startX := origin
+	if leading > startX {
+		leadPad := gfx.Rect{X: startX, Y: y, Width: leading - startX, Height: tabHeight}
+		canvas.Fill(leadPad, palette.tabs)
+		canvas.Fill(gfx.Rect{X: leadPad.X, Y: y + tabHeight - 1, Width: leadPad.Width, Height: 1}, palette.chromeLine)
+		if inTitlebar && state.customTitlebar {
+			canvas.MoveRegion(leadPad)
+		}
+		startX = leading
+	}
+	rightEdge := max(startX, totalWidth-trailing)
+	if trailing > 0 {
+		trailPad := gfx.Rect{X: rightEdge, Y: y, Width: totalWidth - rightEdge, Height: tabHeight}
+		canvas.Fill(trailPad, palette.tabs)
+		canvas.Fill(gfx.Rect{X: trailPad.X, Y: y + tabHeight - 1, Width: trailPad.Width, Height: 1}, palette.chromeLine)
+	}
+	spanWidth := max(0, rightEdge-startX)
 	if state.splitHorizontal {
-		fullW := width
+		fullW := spanWidth
 		if state.fullscreen {
 			fullW -= 30
 		}
-		state.paintPaneTabs(canvas, 0, gfx.Rect{X: origin, Y: y, Width: max(60, fullW), Height: tabHeight})
+		state.paintPaneTabs(canvas, 0, gfx.Rect{X: startX, Y: y, Width: max(60, fullW), Height: tabHeight})
 		return
 	}
-	position := state.splitPosition(width)
-	state.paintPaneTabs(canvas, 0, gfx.Rect{X: origin, Y: y, Width: position, Height: tabHeight})
-	divider := gfx.Rect{X: origin + position, Y: y, Width: 8, Height: tabHeight}
+	position := state.splitPosition(spanWidth)
+	state.paintPaneTabs(canvas, 0, gfx.Rect{X: startX, Y: y, Width: position, Height: tabHeight})
+	divider := gfx.Rect{X: startX + position, Y: y, Width: 8, Height: tabHeight}
 	canvas.Fill(divider, palette.tabs)
 	canvas.Fill(gfx.Rect{X: divider.X + 3, Y: y, Width: 1, Height: tabHeight}, palette.chromeLine)
-	rightWidth := width - position - 8
+	if inTitlebar && state.customTitlebar {
+		canvas.MoveRegion(divider)
+	}
+	rightWidth := spanWidth - position - 8
 	if state.fullscreen {
 		rightWidth -= 30
 	}
-	state.paintPaneTabs(canvas, 1, gfx.Rect{X: origin + position + 8, Y: y, Width: rightWidth, Height: tabHeight})
+	state.paintPaneTabs(canvas, 1, gfx.Rect{X: startX + position + 8, Y: y, Width: rightWidth, Height: tabHeight})
 }
 
 func (state *model) paintPaneTabs(canvas *gfx.Canvas, pane int, bounds gfx.Rect) {
@@ -200,6 +226,9 @@ func (state *model) paintPaneTabs(canvas *gfx.Canvas, pane int, bounds gfx.Rect)
 		pinScope = rightPinScope
 	}
 	canvas.HitWithOptions(paneID, bounds, state.preferenceText("Activate editor view"), gfx.HitOptions{Role: gfx.RoleGroup})
+	if state.tabsInTitlebar() && state.customTitlebar {
+		canvas.MoveRegion(bounds)
+	}
 	if canvas.Clicked(paneID) {
 		state.activatePane(pane)
 	}

@@ -33,7 +33,8 @@ func TestNativeMenuBarHidesInWindowMenuAndShiftsLayout(t *testing.T) {
 	}
 
 	// Simulate active native macOS menu bar and verify in-window menu disappears
-	// while toolbar, tabs, and editor shift up by menuHeight.
+	// while tabs merge into the top custom titlebar row [0, tabHeight) and the
+	// toolbar moves directly underneath [tabHeight, tabHeight+toolbarHeight).
 	state.nativeMenuBar = true
 	state.menuOpen = 0
 	state.invalidator.Invalidate()
@@ -59,11 +60,11 @@ func TestNativeMenuBarHidesInWindowMenuAndShiftsLayout(t *testing.T) {
 	if state.menuOpen != -1 {
 		t.Fatalf("expected menuOpen=-1 when nativeMenuBar=true, got %d", state.menuOpen)
 	}
-	if newBtnAfter.Height == 0 || newBtnAfter.Y >= toolbarHeight {
-		t.Fatalf("expected toolbar shifted into [0, %v), got %+v", toolbarHeight, newBtnAfter)
+	if tabBarAfter.Height != tabHeight || tabBarAfter.Y != 0 {
+		t.Fatalf("expected merged titlebar tab strip at Y=0 height=%v, got %+v", tabHeight, tabBarAfter)
 	}
-	if tabBarAfter.Y != toolbarHeight {
-		t.Fatalf("expected tab bar at Y=%v, got %+v", toolbarHeight, tabBarAfter)
+	if newBtnAfter.Height == 0 || newBtnAfter.Y < tabHeight || newBtnAfter.Y+newBtnAfter.Height > tabHeight+toolbarHeight {
+		t.Fatalf("expected toolbar below merged tab strip in [%v, %v), got %+v", tabHeight, tabHeight+toolbarHeight, newBtnAfter)
 	}
 	if editorAfter.Y != toolbarHeight+tabHeight {
 		t.Fatalf("expected editor at Y=%v (was %+v), got %+v", toolbarHeight+tabHeight, editorBefore, editorAfter)

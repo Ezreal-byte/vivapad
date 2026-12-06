@@ -77,8 +77,14 @@ func (state *model) paintTabFace(canvas *gfx.Canvas, doc *document.Document, bou
 	if selected {
 		rounded := bounds
 		rounded.Height += 6
-		canvas.Clip(gfx.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: bounds.Height + 1})
-		canvas.RoundedBorder(rounded, 7, 1, palette.chromeLine, palette.editorBackground)
+		clipH := bounds.Height + 1
+		selectedFill := palette.editorBackground
+		if state.tabsInTitlebar() {
+			clipH = bounds.Height
+			selectedFill = palette.toolbarBar
+		}
+		canvas.Clip(gfx.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: clipH})
+		canvas.RoundedBorder(rounded, 7, 1, palette.chromeLine, selectedFill)
 		canvas.Clip(gfx.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: 2})
 		canvas.Rounded(rounded, 7, accent)
 		canvas.Unclip()
