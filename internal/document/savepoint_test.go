@@ -118,3 +118,45 @@ func TestSavePointResetKeepsSavedByteAndFormatSafeguards(t *testing.T) {
 		t.Fatal("save point hid recovered-buffer protection")
 	}
 }
+
+func TestEmptyUntitledDocumentBecomesCleanWhenCleared(t *testing.T) {
+	doc := New("new 3")
+	if doc.Dirty() {
+		t.Fatal("brand-new untitled document should be clean")
+	}
+	doc.Editor.Insert("hello\nworld")
+	if !doc.Dirty() {
+		t.Fatal("non-empty untitled document should be dirty")
+	}
+	// Delete all characters via ReplaceRange/Backspace rather than Undo.
+	doc.Editor.SetSelection(text.Range{Start: 0, End: doc.Editor.RuneCount()})
+	doc.Editor.DeleteBackward()
+	if doc.Editor.String() != "" {
+		t.Fatalf("expected empty buffer, got %q", doc.Editor.String())
+	}
+	if doc.Dirty() {
+		t.Fatal("empty untitled document without format changes or recovery flag must not stay dirty")
+	}
+	// Undo still restores the deleted text and marks the document dirty again.
+	if !doc.Editor.Undo() || doc.Editor.String() != "hello\nworld" || !doc.Dirty() {
+		t.Fatalf("Undo after clearing untitled failed: text=%q dirty=%v", doc.Editor.String(), doc.Dirty())
+	}
+	// Redo back to empty clears Dirty again.
+	if !doc.Editor.Redo() || doc.Editor.String() != "" || doc.Dirty() {
+		t.Fatalf("Redo back to empty failed: text=%q dirty=%v", doc.Editor.String(), doc.Dirty())
+	}
+	// Explicit format selection on an empty untitled tab still counts as dirty until reverted.
+	doc.SetLineEnding(CRLF)
+	if !doc.Dirty() {
+		t.Fatal("explicit CRLF choice on empty untitled should be dirty")
+	}
+	doc.SetLineEnding(LF)
+	if doc.Dirty() {
+		t.Fatal("reverting explicit CRLF choice back to LF should be clean")
+	}
+	// Recovered empty untitled tab remains protected.
+	doc.MarkRecovered()
+	if !doc.Dirty() {
+		t.Fatal("recovered untitled buffer must remain dirty")
+	}
+}

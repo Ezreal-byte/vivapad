@@ -28,6 +28,9 @@ func (state *model) navigateChange(previous bool) {
 		state.notice = err.Error()
 		return
 	}
+	if doc.Path == "" && doc.Editor.RuneCount() == 0 && !doc.Dirty() {
+		runs, points = nil, nil
+	}
 	editor := doc.Editor
 	target, ok := changehistory.ChangedLineOffset(editor.String(), editor.ByteOffset(editor.Caret()), previous, runs, points)
 	if !ok {

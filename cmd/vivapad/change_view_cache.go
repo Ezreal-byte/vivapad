@@ -15,6 +15,7 @@ type changeViewCache struct {
 	value                   string
 	consumer                *changehistory.Consumer
 	atSave                  bool
+	cleanEmptyUntitled      bool
 	revision                uint64
 	margin, indicator, both components.CodeEditorDecorations
 }

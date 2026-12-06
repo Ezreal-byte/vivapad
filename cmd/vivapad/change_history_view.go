@@ -26,15 +26,19 @@ func (state *model) changeDecorations(doc *document.Document) *changeViewCache {
 	}
 	value := state.cachedDocText(doc)
 	atSave := doc.Editor.AtSavePoint()
+	cleanEmptyUntitled := doc.Path == "" && value == "" && !doc.Dirty()
 	revision := consumer.Revision()
 	cached, ok := state.changeView[doc]
-	if ok && cached.value == value && cached.consumer == consumer && cached.atSave == atSave && cached.revision == revision {
+	if ok && cached.value == value && cached.consumer == consumer && cached.atSave == atSave && cached.cleanEmptyUntitled == cleanEmptyUntitled && cached.revision == revision {
 		return cached
 	}
 	runs, points, err := consumer.Decorations()
 	if err != nil {
 		delete(state.changeView, doc)
 		return nil
+	}
+	if cleanEmptyUntitled {
+		runs, points = nil, nil
 	}
 	colors := state.palette().changeMarginColors()
 	bars := changeMarginBars(value, runs, points, colors)
@@ -64,7 +68,7 @@ func (state *model) changeDecorations(doc *document.Document) *changeViewCache {
 	combined := margin
 	combined.IndicatorLayers = layers
 	cached = &changeViewCache{
-		value: value, consumer: consumer, atSave: atSave, revision: revision,
+		value: value, consumer: consumer, atSave: atSave, cleanEmptyUntitled: cleanEmptyUntitled, revision: revision,
 		margin: margin, indicator: components.CodeEditorDecorations{IndicatorLayers: layers}, both: combined,
 	}
 	if state.changeView == nil {

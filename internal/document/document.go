@@ -50,6 +50,23 @@ type Document struct {
 	eolCache      []string
 	uniformEOL    bool
 
+	savedMatchValid  bool
+	savedMatchEditor *text.Editor
+	savedMatchRev    uint64
+	savedMatches     bool
+
+	lineCountValid  bool
+	lineCountEditor *text.Editor
+	lineCountRev    uint64
+	lineCountVal    int
+
+	posCacheValid  bool
+	posCacheEditor *text.Editor
+	posCacheRev    uint64
+	posCacheCaret  int
+	posCacheLine   int
+	posCacheCol    int
+
 	// history is the change-history consumer bound to historyEditor when the
 	// document was created. It is never rebound in place: a replaced editor
 	// retires the source and reads as an explicit unavailable history.
@@ -204,7 +221,10 @@ func (doc *Document) Dirty() bool {
 		return doc.recovered || doc.overlayRebasePending || doc.overlay != nil && doc.overlay.Dirty()
 	}
 	history := doc.syncFormatHistory()
-	return doc.recovered || doc.uniformEOL || !doc.Editor.AtSavePoint() || doc.Editor.String() != doc.saved || doc.newline != doc.savedNewline || doc.encoding != doc.savedEncoding || history != nil && doc.EOLSequence() != doc.savedEOL
+	if doc.Path == "" && doc.saved == "" && !doc.recovered && doc.newline == doc.savedNewline && doc.encoding == doc.savedEncoding && doc.Editor.RuneCount() == 0 && !doc.Editor.CompositionActive() {
+		return false
+	}
+	return doc.recovered || doc.uniformEOL || !doc.Editor.AtSavePoint() || !doc.matchesSaved() || doc.newline != doc.savedNewline || doc.encoding != doc.savedEncoding || history != nil && doc.EOLSequence() != doc.savedEOL
 }
 
 func (doc *Document) MarkRecovered()  { doc.recovered = true }
@@ -338,6 +358,7 @@ func (doc *Document) saveWithPermission(path string, write func(string, []byte) 
 		}
 	}
 	doc.Path, doc.Name, doc.saved = absolute, filepath.Base(absolute), value
+	doc.savedMatchValid = false
 	doc.savedDisk = data
 	doc.savedDigest = digest(data)
 	doc.savedNewline, doc.savedEncoding = doc.newline, doc.encoding
@@ -543,16 +564,54 @@ func (doc *Document) ReplaceAll(query, replacement string) int {
 	return count
 }
 
+func (doc *Document) matchesSaved() bool {
+	if doc.Editor == nil {
+		return doc.saved == ""
+	}
+	rev := doc.Editor.TrackEdits()
+	if doc.savedMatchValid && doc.savedMatchEditor == doc.Editor && doc.savedMatchRev == rev {
+		return doc.savedMatches
+	}
+	matches := doc.Editor.String() == doc.saved
+	doc.savedMatchValid = true
+	doc.savedMatchEditor = doc.Editor
+	doc.savedMatchRev = rev
+	doc.savedMatches = matches
+	return matches
+}
+
 func (doc *Document) Position() (line, column int) {
+	rev := doc.Editor.TrackEdits()
+	caret := doc.Editor.Caret()
+	if doc.posCacheValid && doc.posCacheEditor == doc.Editor && doc.posCacheRev == rev && doc.posCacheCaret == caret {
+		return doc.posCacheLine, doc.posCacheCol
+	}
 	value := doc.Editor.String()
-	prefix := value[:doc.Editor.ByteOffset(doc.Editor.Caret())]
+	prefix := value[:doc.Editor.ByteOffset(caret)]
 	lineStart := strings.LastIndexByte(prefix, '\n') + 1
-	return strings.Count(prefix, "\n") + 1, utf8.RuneCountInString(prefix[lineStart:]) + 1
+	line = strings.Count(prefix, "\n") + 1
+	column = utf8.RuneCountInString(prefix[lineStart:]) + 1
+	doc.posCacheValid = true
+	doc.posCacheEditor = doc.Editor
+	doc.posCacheRev = rev
+	doc.posCacheCaret = caret
+	doc.posCacheLine = line
+	doc.posCacheCol = column
+	return line, column
 }
 
 func (doc *Document) LineCount() int {
 	if doc.large != nil {
 		return doc.LargeLineCount()
 	}
-	return strings.Count(doc.Editor.String(), "\n") + 1
+	rev := doc.Editor.TrackEdits()
+	if doc.lineCountValid && doc.lineCountEditor == doc.Editor && doc.lineCountRev == rev {
+		return doc.lineCountVal
+	}
+	count := strings.Count(doc.Editor.String(), "\n") + 1
+	doc.lineCountValid = true
+	doc.lineCountEditor = doc.Editor
+	doc.lineCountRev = rev
+	doc.lineCountVal = count
+	return count
 }
