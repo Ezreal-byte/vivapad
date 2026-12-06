@@ -1,8 +1,10 @@
 package main
 
 import (
+	"slices"
 	"testing"
 
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -68,5 +70,30 @@ func TestNativeMenuBarHidesInWindowMenuAndShiftsLayout(t *testing.T) {
 	}
 	if editorAfter.Y != toolbarHeight+tabHeight {
 		t.Fatalf("expected editor at Y=%v (was %+v), got %+v", toolbarHeight+tabHeight, editorBefore, editorAfter)
+	}
+}
+
+func TestOpenPrimaryWindowSyncsNativeMenuBeforeAndAfterOpenWindow(t *testing.T) {
+	state := newModel()
+	var events []string
+	var activeMenuCount int
+	_, err := state.openPrimaryWindowWith(nil, func() (*app.Window, error) {
+		events = append(events, "open")
+		// Simulate Viva macOS viva_install_main_menu wiping NSApp.mainMenu to [App, Window].
+		activeMenuCount = 2
+		return nil, nil
+	}, func() {
+		events = append(events, "sync")
+		activeMenuCount = 9 // [App, 7 VivaPad menus, Window]
+	})
+	if err != nil {
+		t.Fatalf("openPrimaryWindowWith returned error: %v", err)
+	}
+	want := []string{"sync", "open", "sync"}
+	if !slices.Equal(events, want) {
+		t.Fatalf("startup sequence = %v, want %v", events, want)
+	}
+	if activeMenuCount != 9 {
+		t.Fatalf("expected native menu bar re-installed after OpenWindow reset, got %d menus", activeMenuCount)
 	}
 }

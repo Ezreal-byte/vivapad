@@ -99,9 +99,7 @@ func main() {
 	var runErr error
 	crashguard.Protect(func() {
 		runErr = app.RunApplication(func(application *app.Application) error {
-			state.application = application
-			state.syncNativeMenuBar()
-			window, err := application.OpenWindow(config, &canvas)
+			window, err := state.openPrimaryWindow(application, config, &canvas)
 			if err != nil {
 				return err
 			}
@@ -172,6 +170,32 @@ func main() {
 	if runErr != nil {
 		log.Fatal(runErr)
 	}
+}
+
+func (state *model) openPrimaryWindow(application *app.Application, config app.Config, canvas *gfx.Canvas) (*app.Window, error) {
+	return state.openPrimaryWindowWith(application, func() (*app.Window, error) {
+		return application.OpenWindow(config, canvas)
+	}, state.syncNativeMenuBar)
+}
+
+func (state *model) openPrimaryWindowWith(application *app.Application, open func() (*app.Window, error), syncMenu func()) (*app.Window, error) {
+	state.application = application
+	// Pre-sync before OpenWindow so frame 1 paints with the merged macOS titlebar
+	// layout without flashing an in-window menu bar.
+	if syncMenu != nil {
+		syncMenu()
+	}
+	window, err := open()
+	if err != nil {
+		return nil, err
+	}
+	// Re-install the native menu bar AFTER the first OpenWindow returns: on macOS,
+	// Viva's first OpenWindow calls viva_install_main_menu, which resets NSApp.mainMenu
+	// back to only [App, Window] and captures viva_application_name.
+	if syncMenu != nil {
+		syncMenu()
+	}
+	return window, nil
 }
 
 func (state *model) bindWindowModeControls(window *app.Window) {
