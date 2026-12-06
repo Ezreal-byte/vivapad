@@ -178,8 +178,10 @@ func (state *model) bindWindowModeControls(window *app.Window) {
 	state.requestFullscreen = window.SetFullscreen
 	state.requestAlwaysOnTop = window.SetAlwaysOnTop
 	state.requestDecoration = func(decorated bool, done func(error)) error {
+		state.postIt.retainedNativeFrame = false
 		err := window.SetDecorated(decorated, done)
 		if err != nil && state.customTitlebar && errors.Is(err, app.ErrUnsupported) {
+			state.postIt.retainedNativeFrame = !decorated
 			if done != nil {
 				done(nil)
 			}

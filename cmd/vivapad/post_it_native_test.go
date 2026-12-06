@@ -169,8 +169,12 @@ func runNativePostIt(scenario string) error {
 				if !state.postIt.active || state.postIt.pending || !postItNativeHits(&canvas, postItRestoreID, editorID, rightEditorID) {
 					break
 				}
+				wantDecorated := false
+				if fullscreen || state.postIt.retainedNativeFrame {
+					wantDecorated = original.decorated
+				}
 				if !available || now != frame || native.id != original.id || !native.focused || !native.topmost || state.alwaysOnTop != initiallyTopmost ||
-					state.fullscreen != fullscreen || !fullscreen && native.decorated {
+					state.fullscreen != fullscreen || native.decorated != wantDecorated {
 					finish(fmt.Errorf("active Post-It changed native window: %+v %v, before %+v %v", native, now, original, frame))
 					return
 				}

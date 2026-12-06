@@ -8,9 +8,10 @@ type postItMode struct {
 	active  bool
 	pending bool
 	// Track effects separately so a failed restoration can be retried.
-	raised    bool
-	frameless bool
-	failure   string
+	raised              bool
+	frameless           bool
+	retainedNativeFrame bool
+	failure             string
 }
 
 func (state *model) togglePostIt() {
