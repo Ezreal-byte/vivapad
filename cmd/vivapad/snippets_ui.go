@@ -354,38 +354,25 @@ func (state *model) paintSnippetsDialog(canvas *gfx.Canvas, size gfx.Size) {
 	state.syncSnippetsFilter(ui)
 	palette := state.palette()
 	surface := state.settingsColors()
-	canvas.SetEscapeTarget(snippetsCloseID)
-	canvas.PushLayer(3)
-	viewport := gfx.Rect{Width: size.Width, Height: size.Height}
-	canvas.Fill(viewport, gfx.RGBA(10, 12, 18, 0.36))
-	canvas.HitWithOptions(dialogBackdropID, viewport, state.tr("Snippets", "代码片段库"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
-	canvas.PushLayer(4)
-	canvas.PushFocusScope(snippetsPanelID)
-	canvas.TrapFocus(snippetsPanelID)
-
 	width, height := min(float32(820), max(0, size.Width-28)), min(float32(520), max(0, size.Height-36))
-	x, y := (size.Width-width)/2, (size.Height-height)/2
-	shell := gfx.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.Elevate(shell, 14, gfx.ShadowLG)
-	canvas.RoundedBorder(shell, 14, 1, surface.border, surface.canvas)
-	canvas.HitWithOptions(snippetsPanelID, shell, state.tr("Snippets", "代码片段库"), gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
-
-	// Header
-	badge := gfx.Rect{X: x + 18, Y: y + 14, Width: 30, Height: 30}
-	canvas.Rounded(badge, 8, surface.accentSoft)
-	canvas.DrawIcon(sparklesIcon, badge.Inset(gfx.All(7)), surface.accent)
-	closeBtn := gfx.Rect{X: x + width - 46, Y: y + 14, Width: 28, Height: 28}
-	state.settingsLabel(canvas, state.tr("Code Snippets & Templates", "代码片段与模板库"), gfx.Rect{X: x + 56, Y: y + 12, Width: closeBtn.X - x - 68, Height: 20}, palette.text, 15, gfx.WeightSemibold)
-	state.interfaceLabel(canvas, state.tr("Type prefix + Tab in editor to expand · Supports ${DATE}, ${FILENAME}, ${SELECTION}, $0", "编辑器内输入触发词按 Tab 快速展开 · 支持 ${DATE}、${FILENAME}、${SELECTION} 与 $0 光标落点"), gfx.Rect{X: x + 56, Y: y + 32, Width: closeBtn.X - x - 68, Height: 15}, palette.muted, 10.5)
-	canvas.RoundedBorder(closeBtn, 8, 1, surface.border, surface.tile)
-	canvas.DrawIcon(closeIcon, closeBtn.Inset(gfx.All(7)), palette.muted)
-	if hitButton(canvas, snippetsCloseID, closeBtn, state.tr("Close", "关闭")) {
-		state.closeSnippetsDialog()
-		canvas.PopFocusScope()
-		canvas.PopLayer()
-		canvas.PopLayer()
+	shell, closeShell, closed := state.beginModalShell(canvas, size, modalShellSpec{
+		PanelID:       snippetsPanelID,
+		EscapeID:      snippetsCloseID,
+		HeaderCloseID: snippetsCloseID,
+		BackdropLabel: state.tr("Snippets", "代码片段库"),
+		Title:         state.tr("Code Snippets & Templates", "代码片段与模板库"),
+		Subtitle:      state.tr("Type prefix + Tab in editor to expand · Supports ${DATE}, ${FILENAME}, ${SELECTION}, $0", "编辑器内输入触发词按 Tab 快速展开 · 支持 ${DATE}、${FILENAME}、${SELECTION} 与 $0 光标落点"),
+		Icon:          sparklesIcon,
+		Width:         width,
+		Height:        height,
+		TrapFocus:     true,
+		OnClose:       state.closeSnippetsDialog,
+	})
+	if closed {
 		return
 	}
+	defer closeShell()
+	x, y := shell.X, shell.Y
 
 	bodyTop := y + 54
 	bodyH := max(120, height-68)
@@ -586,8 +573,4 @@ func (state *model) paintSnippetsDialog(canvas *gfx.Canvas, size gfx.Size) {
 			state.insertSelectedSnippet()
 		}
 	}
-
-	canvas.PopFocusScope()
-	canvas.PopLayer()
-	canvas.PopLayer()
 }

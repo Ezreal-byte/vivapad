@@ -36,7 +36,7 @@ func (state *model) paintToolbar(canvas *gfx.Canvas, width float32) {
 		switch {
 		case lang == ".md" || ext == ".md" || ext == ".markdown":
 			ctxBtn = &toolbarToggleItem{toolbarContextModeID, eyeIcon, state.tr("Toggle Markdown Preview", "切换 Markdown 实时预览"), markdownPreviewCommand, state.markdownPreviewOpen}
-		case lang == ".csv" || ext == ".csv" || ext == ".tsv" || state.isCSVTableActive(curDoc):
+		case lang == ".csv" || ext == ".csv" || ext == ".tsv" || ext == ".jsonl" || ext == ".ndjson" || state.isCSVTableActive(curDoc):
 			ctxBtn = &toolbarToggleItem{toolbarContextModeID, codeIcon, state.tr("Toggle CSV Table View", "切换 CSV 表格视图"), csvTableCommand, state.isCSVTableActive(curDoc)}
 		case lang == ".json" || lang == ".json5" || lang == ".yaml" || lang == ".xml":
 			ctxBtn = &toolbarToggleItem{toolbarContextModeID, codeIcon, state.tr("Toggle Outline Panel", "切换结构大纲面板"), outlinePanelCommand, state.outlineVisible}

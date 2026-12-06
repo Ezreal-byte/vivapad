@@ -1,0 +1,307 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+	"vivapad/internal/csvtable"
+	"vivapad/internal/document"
+	"vivapad/internal/texttools"
+)
+
+var (
+	csvInspectorPanelID   = tree.ID(page, "csv-inspector-panel")
+	csvInspectorCopyRowID = tree.ID(page, "csv-inspector-copy-row")
+	csvInspectorCopyScope = tree.Sub(page, tree.Name("csv-inspector-copy-field"))
+)
+
+func (state *model) sortCSVColumn(st *csvTableState, colIdx int) {
+	if st == nil {
+		return
+	}
+	if st.sortCol == colIdx {
+		st.sortAsc = !st.sortAsc
+	} else {
+		st.sortCol, st.sortAsc = colIdx, true
+	}
+	st.selectedCol = colIdx
+	if st.isVirtual() {
+		if !st.virtual.SetSort(colIdx, st.sortAsc) {
+			msg := state.tr("Filter rows first (< 50k) before sorting huge streaming tables", "超大流式表格（> 5 万行）请先输入筛选词缩小范围后再排序")
+			state.notice = msg
+			state.showToast(msg)
+		}
+	} else if st.table != nil {
+		st.table.SortRows(st.filtered, colIdx, st.sortAsc)
+	}
+	state.invalidator.Invalidate()
+}
+
+func (st *csvTableState) selectedRowCells() (srcRow int, cells []string, ok bool) {
+	if st == nil || st.activeRowCount() == 0 {
+		return 0, nil, false
+	}
+	pos := st.selectedRow
+	if pos < 0 || pos >= st.activeRowCount() {
+		pos = st.scrollRow
+	}
+	if pos < 0 || pos >= st.activeRowCount() {
+		return 0, nil, false
+	}
+	if st.isVirtual() {
+		vr, found := st.virtual.RowAt(pos)
+		if !found {
+			return 0, nil, false
+		}
+		return vr.RowIndex, vr.Cells, true
+	}
+	if st.table == nil || pos >= len(st.filtered) {
+		return 0, nil, false
+	}
+	idx := st.filtered[pos]
+	if idx < 0 || idx >= len(st.table.Rows) {
+		return 0, nil, false
+	}
+	return idx, st.table.Rows[idx], true
+}
+
+func (state *model) copySelectedCSVRowJSON(st *csvTableState) {
+	cols := st.headers()
+	_, cells, ok := st.selectedRowCells()
+	if !ok || len(cols) == 0 {
+		return
+	}
+	tmp := &csvtable.Table{
+		Headers: cols,
+		Rows:    [][]string{cells},
+	}
+	if out, err := tmp.ExportJSON([]int{0}); err == nil {
+		_ = app.SetClipboardText(out)
+		msg := state.tr("Copied row JSON to clipboard", "已复制当前行 JSON")
+		state.notice = msg
+		state.showToast(msg)
+	}
+}
+
+func (state *model) applyCSVCellEdit(doc *document.Document, st *csvTableState) {
+	if doc == nil || st == nil || st.table == nil || st.isVirtual() || doc.LargeFile() != nil || state.isReadOnly(doc) {
+		return
+	}
+	if !st.table.SetCell(st.editRow, st.editCol, st.cellEditor.String()) {
+		return
+	}
+	serialized, err := st.table.Serialize()
+	if err != nil {
+		state.notice = err.Error()
+		return
+	}
+	state.recordLocalHistory(doc, "format")
+	if err := replaceDocumentText(doc, serialized); err != nil {
+		state.notice = err.Error()
+		return
+	}
+	st.sigLen, st.sigHash = contentSignature(serialized)
+	msg := state.tr("Updated CSV cell (Ctrl/Cmd+Z to undo)", "已更新单元格并写回源码（支持 Ctrl/Cmd+Z 撤销）")
+	state.notice = msg
+	state.showToast(msg)
+	state.invalidator.Invalidate()
+}
+
+func formatInspectorFieldPreview(raw string) (lines []string, prettyCopy string, isJSON bool) {
+	trimmed := strings.TrimSpace(raw)
+	if len(trimmed) >= 2 && ((trimmed[0] == '{' && trimmed[len(trimmed)-1] == '}') || (trimmed[0] == '[' && trimmed[len(trimmed)-1] == ']')) && json.Valid([]byte(trimmed)) {
+		var indented bytes.Buffer
+		if err := json.Indent(&indented, []byte(trimmed), "", "  "); err == nil {
+			prettyCopy = indented.String()
+			split := strings.Split(prettyCopy, "\n")
+			if len(split) > 5 {
+				split = append(split[:5], "  …")
+			}
+			return split, prettyCopy, true
+		}
+	}
+	if raw == "" {
+		return []string{"—"}, "", false
+	}
+	flat := strings.ReplaceAll(raw, "\r\n", "\n")
+	split := strings.Split(flat, "\n")
+	if len(split) == 1 && utf8.RuneCountInString(flat) > 34 {
+		runes := []rune(flat)
+		var wrapped []string
+		for len(runes) > 0 && len(wrapped) < 3 {
+			take := min(34, len(runes))
+			chunk := string(runes[:take])
+			runes = runes[take:]
+			if len(wrapped) == 2 && len(runes) > 0 {
+				chunk += "…"
+			}
+			wrapped = append(wrapped, chunk)
+		}
+		return wrapped, raw, false
+	}
+	if len(split) > 3 {
+		split = append(split[:3], "…")
+	}
+	return split, raw, false
+}
+
+func (state *model) paintCSVRecordInspector(canvas *gfx.Canvas, bounds gfx.Rect, st *csvTableState, cols []string) {
+	palette := state.palette()
+	surface := state.settingsColors()
+
+	canvas.Fill(bounds, surface.sidebar)
+	canvas.Fill(gfx.Rect{X: bounds.X, Y: bounds.Y, Width: 1, Height: bounds.Height}, surface.border)
+
+	headerH := float32(28)
+	hdr := gfx.Rect{X: bounds.X + 1, Y: bounds.Y, Width: bounds.Width - 1, Height: headerH}
+	canvas.Fill(hdr, surface.tile)
+	canvas.Fill(gfx.Rect{X: hdr.X, Y: hdr.Y + headerH - 1, Width: hdr.Width, Height: 1}, surface.border)
+
+	srcRow, cells, ok := st.selectedRowCells()
+	title := state.tr("Record Inspector", "行字段详情")
+	if ok {
+		title = fmt.Sprintf(state.tr("Row #%d · %d fields", "第 #%d 行 · %d 列"), srcRow+1, len(cols))
+	}
+	copyLbl := state.tr("Copy JSON", "复制 JSON")
+	copyW := state.settingsButtonWidth(canvas, copyLbl)
+	copyBtn := gfx.Rect{X: hdr.X + hdr.Width - copyW - 8, Y: hdr.Y + 3, Width: copyW, Height: 22}
+
+	canvas.Label(canvas.FitLine(title, 11, gfx.WeightSemibold, max(40, copyBtn.X-hdr.X-12)), hdr.Inset(gfx.Insets{Left: 10, Right: copyW + 14}), gfx.TextStyle{Size: 11, Weight: gfx.WeightSemibold, Color: palette.text})
+	if ok && state.settingsButton(canvas, csvInspectorCopyRowID, copyBtn, copyLbl, false) {
+		state.copySelectedCSVRowJSON(st)
+	}
+
+	body := gfx.Rect{X: bounds.X + 1, Y: bounds.Y + headerH, Width: bounds.Width - 1, Height: max(0, bounds.Height-headerH)}
+	canvas.HitWithOptions(csvInspectorPanelID, body, state.tr("Record Inspector", "行字段详情"), gfx.HitOptions{Role: gfx.RoleGroup})
+
+	if !ok {
+		state.interfaceLabel(canvas, state.tr("Select any row to inspect fields", "点击左侧任意行查看全部字段详情"), body.Inset(gfx.All(14)), palette.muted, 11)
+		return
+	}
+
+	st.inspectorVis = max(1, int(body.Height/62))
+	st.inspectorScroll = min(max(0, st.inspectorScroll), max(0, len(cols)-st.inspectorVis))
+
+	canvas.Clip(body)
+	y := body.Y + 8
+	for c := st.inspectorScroll; c < len(cols) && y < body.Y+body.Height; c++ {
+		val := ""
+		if c < len(cells) {
+			val = cells[c]
+		}
+		previewLines, copyPayload, isJSON := formatInspectorFieldPreview(val)
+		lineH := float32(15)
+		cardH := 24 + float32(len(previewLines))*lineH + 8
+		card := gfx.Rect{X: body.X + 8, Y: y, Width: body.Width - 16, Height: cardH}
+		cardBg := surface.card
+		if st.selectedCol == c {
+			cardBg = surface.accentSoft
+		}
+		canvas.RoundedBorder(card, 6, 1, surface.border, cardBg)
+
+		cpID := csvInspectorCopyScope.At(c)
+		cpLabel := state.tr("Copy", "复制")
+		cpW := canvas.TextWidthWeight(cpLabel, 9.5, gfx.WeightMedium) + 12
+		cpRect := gfx.Rect{X: card.X + card.Width - cpW - 6, Y: card.Y + 4, Width: cpW, Height: 18}
+		if canvas.Hovered() == cpID {
+			canvas.Rounded(cpRect, 4, surface.navHover)
+		}
+		canvas.LabelCenter(cpLabel, cpRect, gfx.TextStyle{Size: 9.5, Weight: gfx.WeightMedium, Color: palette.accent})
+		canvas.HitWithOptions(cpID, cpRect, cpLabel+" "+cols[c], gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+		if canvas.Clicked(cpID) && copyPayload != "" {
+			_ = app.SetClipboardText(copyPayload)
+			msg := fmt.Sprintf(state.tr("Copied %q", "已复制字段 %q"), cols[c])
+			state.notice = msg
+			state.showToast(msg)
+		}
+
+		hdrBadge := cols[c]
+		if isJSON {
+			hdrBadge += "  {JSON}"
+		}
+		canvas.Label(canvas.FitLine(hdrBadge, 10.5, gfx.WeightSemibold, max(30, cpRect.X-card.X-10)), gfx.Rect{X: card.X + 8, Y: card.Y + 4, Width: max(30, cpRect.X-card.X-10), Height: 18}, gfx.TextStyle{Size: 10.5, Weight: gfx.WeightSemibold, Color: palette.muted})
+
+		valColor := palette.text
+		if val == "" {
+			valColor = palette.muted
+		}
+		for li, pl := range previewLines {
+			ly := card.Y + 24 + float32(li)*lineH
+			canvas.Label(canvas.FitLine(pl, 10.5, gfx.WeightRegular, card.Width-16), gfx.Rect{X: card.X + 8, Y: ly, Width: card.Width - 16, Height: lineH}, gfx.TextStyle{Size: 10.5, Color: valColor, Mono: true})
+		}
+		y += cardH + 6
+	}
+	canvas.Unclip()
+}
+
+func (state *model) autoFitCSVColumnWidth(st *csvTableState, colIdx int) {
+	cols := st.headers()
+	if st == nil || colIdx < 0 || colIdx >= len(cols) {
+		return
+	}
+	maxCells := texttools.DisplayWidth(cols[colIdx]) + 4
+	if st.isVirtual() {
+		rows, _ := st.virtual.Window(st.scrollRow, max(20, st.visibleRows))
+		for _, r := range rows {
+			if colIdx < len(r.Cells) {
+				maxCells = max(maxCells, min(64, texttools.DisplayWidth(r.Cells[colIdx])+2))
+			}
+		}
+	} else if st.table != nil {
+		end := min(len(st.filtered), st.scrollRow+max(30, st.visibleRows))
+		for pos := st.scrollRow; pos < end; pos++ {
+			row := st.table.Rows[st.filtered[pos]]
+			if colIdx < len(row) {
+				maxCells = max(maxCells, min(64, texttools.DisplayWidth(row[colIdx])+2))
+			}
+		}
+	}
+	st.colWidths[colIdx] = min(520, max(64, float32(maxCells)*7.4+20))
+}
+
+func (state *model) handleCSVColResizePointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
+	if state.csvResizeDoc != nil {
+		if event.Kind == gfx.PointerMove || event.Kind == gfx.PointerUp {
+			if st := state.csvTables[state.csvResizeDoc]; st != nil && state.csvResizeCol >= 0 {
+				nextW := min(float32(720), max(float32(56), state.csvResizeStartW+(event.X-state.csvResizeStartX)))
+				st.colWidths[state.csvResizeCol] = nextW
+			}
+			if event.Kind == gfx.PointerUp {
+				state.csvResizeDoc = nil
+				state.csvResizeCol = -1
+			}
+			return gfx.EventResult{Handled: true, Repaint: true}, true
+		}
+	}
+	if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary && event.Target.Scope() == csvColResizeScope {
+		doc := state.activeCSVTableDoc()
+		if !state.isCSVTableActive(doc) {
+			return gfx.EventResult{}, false
+		}
+		st := state.ensureCSVTable(doc)
+		cols := st.headers()
+		for c := range cols {
+			if event.Target == csvColResizeScope.At(c) {
+				if event.ClickCount >= 2 {
+					state.autoFitCSVColumnWidth(st, c)
+					return gfx.EventResult{Handled: true, Repaint: true}, true
+				}
+				startW := st.renderedWidths[c]
+				if startW < 56 {
+					startW = 140
+				}
+				state.csvResizeDoc = doc
+				state.csvResizeCol = c
+				state.csvResizeStartX = event.X
+				state.csvResizeStartW = startW
+				return gfx.EventResult{Handled: true, Repaint: true}, true
+			}
+		}
+	}
+	return gfx.EventResult{}, false
+}

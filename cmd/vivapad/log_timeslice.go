@@ -327,34 +327,25 @@ func (state *model) paintTimeSliceDialog(canvas *gfx.Canvas, size gfx.Size) {
 	}
 	palette := state.palette()
 	surface := state.settingsColors()
-	canvas.SetEscapeTarget(timeSliceCloseID)
-	canvas.PushLayer(3)
-	viewport := gfx.Rect{Width: size.Width, Height: size.Height}
-	canvas.Fill(viewport, gfx.RGBA(0, 0, 0, 0.30))
-	canvas.HitWithOptions(dialogBackdropID, viewport, state.tr("Slice Log by Time Window", "按时间窗截取日志"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
-	canvas.PushLayer(4)
-	canvas.PushFocusScope(timeSlicePanelID)
-	canvas.TrapFocus(timeSlicePanelID)
-
 	width := min(float32(540), max(280, size.Width-28))
 	height := min(float32(288), max(220, size.Height-32))
-	x, y := (size.Width-width)/2, (size.Height-height)/2
-	shell := gfx.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.Elevate(shell, 12, gfx.ShadowLG)
-	canvas.RoundedBorder(shell, 12, 1, surface.border, surface.canvas)
-	canvas.HitWithOptions(timeSlicePanelID, shell, state.tr("Slice Log by Time Window", "按时间窗截取日志"), gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
-
-	title := state.tr("Slice Log by Time Window", "按时间窗截取日志")
-	subtitle := state.tr("Stream matching entries and multi-line stack traces into a new tab.", "流式提取区间内日志及跟随的多行堆栈到新标签页（支持 GB 级大文件）。")
-	state.settingsLabel(canvas, title, gfx.Rect{X: x + 20, Y: y + 13, Width: width - 68, Height: 22}, palette.text, 15, gfx.WeightSemibold)
-	state.interfaceLabel(canvas, subtitle, gfx.Rect{X: x + 20, Y: y + 34, Width: width - 68, Height: 16}, palette.muted, 10.5)
-	if state.paintDialogHeaderClose(canvas, timeSliceHeaderCloseID, gfx.Rect{X: x + width - 42, Y: y + 13, Width: 26, Height: 26}, state.tr("Close", "关闭")) {
-		state.closeTimeSliceDialog()
-		canvas.PopFocusScope()
-		canvas.PopLayer()
-		canvas.PopLayer()
+	shell, closeShell, closed := state.beginModalShell(canvas, size, modalShellSpec{
+		PanelID:       timeSlicePanelID,
+		EscapeID:      timeSliceCloseID,
+		HeaderCloseID: timeSliceHeaderCloseID,
+		BackdropLabel: state.tr("Slice Log by Time Window", "按时间窗截取日志"),
+		Title:         state.tr("Slice Log by Time Window", "按时间窗截取日志"),
+		Subtitle:      state.tr("Stream matching entries and multi-line stack traces into a new tab.", "流式提取区间内日志及跟随的多行堆栈到新标签页（支持 GB 级大文件）。"),
+		Width:         width,
+		Height:        height,
+		TrapFocus:     true,
+		OnClose:       state.closeTimeSliceDialog,
+	})
+	if closed {
 		return
 	}
+	defer closeShell()
+	x, y := shell.X, shell.Y
 
 	curY := y + 58
 	rangeInfo := state.tr("No recognizable timestamps detected in head/tail preview; enter range manually.", "首尾未检测到标准时间戳，可手动输入 YYYY-MM-DD HH:MM:SS 或 HH:MM:SS。")
@@ -443,21 +434,9 @@ func (state *model) paintTimeSliceDialog(canvas *gfx.Canvas, size gfx.Size) {
 
 	if state.settingsButton(canvas, timeSliceCloseID, closeRect, closeLabel, false) {
 		state.closeTimeSliceDialog()
-		canvas.PopFocusScope()
-		canvas.PopLayer()
-		canvas.PopLayer()
 		return
 	}
-	if !ui.running {
-		if state.settingsButton(canvas, timeSliceExtractID, extractRect, extractLabel, true) {
-			state.runTimeSliceExtract()
-		}
-	} else {
-		canvas.RoundedBorder(extractRect, 7, 1, surface.border, surface.tile)
-		canvas.LabelCenter(extractLabel, extractRect, gfx.TextStyle{Size: 11.5, Color: palette.muted})
+	if state.paintDialogButton(canvas, timeSliceExtractID, extractRect, extractLabel, !ui.running, ui.running) {
+		state.runTimeSliceExtract()
 	}
-
-	canvas.PopFocusScope()
-	canvas.PopLayer()
-	canvas.PopLayer()
 }

@@ -147,6 +147,11 @@ type modelSearchReplaceState struct {
 	resultOffset                  int
 	resultVisible                 int
 	resultScrolled                bool
+	resultGroupByFile             bool
+	resultCollapsedGroups         map[string]bool
+	resultFilter                  *text.Editor
+	resultLastFilter              string
+	resultCopyFn                  func(string) error
 	resultFocusRequested          bool
 	resultFocusArmed              bool
 	resultFocusMode               bool
@@ -329,6 +334,10 @@ type modelTabDockState struct {
 	folderWatchUnavailable     bool
 	readOnlyDragPane           int
 	csvTables                  map[*document.Document]*csvTableState
+	csvResizeDoc               *document.Document
+	csvResizeCol               int
+	csvResizeStartX            float32
+	csvResizeStartW            float32
 	windowsDialogPane          int
 	viewTabOffset              int
 	viewTabVisible             int

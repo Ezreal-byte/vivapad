@@ -78,13 +78,7 @@ func makeCharacterRow(encoding document.Encoding, value byte) characterRow {
 }
 
 func (state *model) toggleCharacterPanel() {
-	state.characterVisible = !state.characterVisible
-	if state.characterVisible {
-		state.activeLeftDock = "characters"
-	} else {
-		state.characterTable = nil
-		state.activeLeftDock = state.activeDock()
-	}
+	state.toggleLeftDock("characters")
 }
 
 func (state *model) insertPanelCharacter(value string) {

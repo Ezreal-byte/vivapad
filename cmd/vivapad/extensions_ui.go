@@ -462,37 +462,27 @@ func (state *model) paintExtensionsDialog(canvas *gfx.Canvas, size gfx.Size) {
 		return
 	}
 	palette := state.palette()
-	canvas.PushLayer(3)
-	viewport := gfx.Rect{Width: size.Width, Height: size.Height}
-	canvas.Fill(viewport, gfx.RGBA(0, 0, 0, 0.30))
-	canvas.HitWithOptions(dialogBackdropID, viewport, state.tr("Extensions", "扩展管理"), gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
-	canvas.PushLayer(4)
-	canvas.PushFocusScope(extensionsPanelID)
-	canvas.TrapFocus(extensionsPanelID)
-
 	if es.pending != nil {
 		state.paintExtensionConsentDialog(canvas, size, palette)
-		canvas.PopFocusScope()
-		canvas.PopLayer()
-		canvas.PopLayer()
 		return
 	}
-
-	canvas.SetEscapeTarget(extensionsCloseID)
-	width, height := min(float32(720), max(0, size.Width-24)), min(float32(510), max(0, size.Height-32))
-	x, y := (size.Width-width)/2, (size.Height-height)/2
-	shell := gfx.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.Elevate(shell, 10, gfx.ShadowLG)
-	canvas.RoundedBorder(shell, 10, 1, palette.border, palette.popup)
-
-	state.interfaceLabel(canvas, state.tr("External Extensions", "外部扩展管理"), gfx.Rect{X: x + 20, Y: y + 14, Width: width - 76, Height: 26}, palette.text, 15)
-	if state.paintDialogHeaderClose(canvas, extensionsHeaderCloseID, gfx.Rect{X: x + width - 44, Y: y + 13, Width: 26, Height: 26}, state.tr("Close", "关闭")) {
-		state.closeExtensionsDialog()
-		canvas.PopFocusScope()
-		canvas.PopLayer()
-		canvas.PopLayer()
+	shell, closeShell, closed := state.beginModalShell(canvas, size, modalShellSpec{
+		PanelID:       extensionsPanelID,
+		EscapeID:      extensionsCloseID,
+		HeaderCloseID: extensionsHeaderCloseID,
+		BackdropLabel: state.tr("Extensions", "扩展管理"),
+		Title:         state.tr("External Extensions", "外部扩展管理"),
+		Width:         min(float32(720), max(0, size.Width-24)),
+		Height:        min(float32(510), max(0, size.Height-32)),
+		BackdropColor: gfx.RGBA(0, 0, 0, 0.30),
+		TrapFocus:     true,
+		OnClose:       state.closeExtensionsDialog,
+	})
+	if closed {
 		return
 	}
+	defer closeShell()
+	x, y, width, height := shell.X, shell.Y, shell.Width, shell.Height
 
 	rx := x + 20
 	reloadLabel := state.tr("Reload", "刷新")
@@ -630,25 +620,22 @@ func (state *model) paintExtensionsDialog(canvas *gfx.Canvas, size gfx.Size) {
 	if state.settingsButton(canvas, extensionsCloseID, gfx.Rect{X: x + width - closeW - 20, Y: footerY, Width: closeW, Height: 28}, closeLabel, false) {
 		state.closeExtensionsDialog()
 	}
-
-	canvas.PopFocusScope()
-	canvas.PopLayer()
-	canvas.PopLayer()
 }
 
 func (state *model) paintExtensionConsentDialog(canvas *gfx.Canvas, size gfx.Size, palette *themePalette) {
-	es := state.extensions
-	req := es.pending
-	canvas.SetEscapeTarget(extConsentDenyID)
-
-	width, height := min(float32(560), max(0, size.Width-24)), float32(310)
-	x, y := (size.Width-width)/2, (size.Height-height)/2
-	shell := gfx.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.Elevate(shell, 10, gfx.ShadowLG)
-	canvas.RoundedBorder(shell, 10, 1, palette.border, palette.popup)
-
-	title := state.tr("Authorize Extension Execution", "确认扩展权限")
-	state.interfaceLabel(canvas, title, gfx.Rect{X: x + 20, Y: y + 14, Width: width - 40, Height: 24}, palette.text, 15)
+	req := state.extensions.pending
+	shell, closeShell, _ := state.beginModalShell(canvas, size, modalShellSpec{
+		PanelID:       extensionsPanelID,
+		EscapeID:      extConsentDenyID,
+		BackdropLabel: state.tr("Extensions", "扩展管理"),
+		Title:         state.tr("Authorize Extension Execution", "确认扩展权限"),
+		Width:         min(float32(560), max(0, size.Width-24)),
+		Height:        310,
+		BackdropColor: gfx.RGBA(0, 0, 0, 0.30),
+		TrapFocus:     true,
+	})
+	defer closeShell()
+	x, y, width, height := shell.X, shell.Y, shell.Width, shell.Height
 	meta := fmt.Sprintf("%s (v%s) — %s", req.ext.Manifest.Name, req.ext.Manifest.Version, req.cmd.Title.Display(state.chineseUI))
 	state.interfaceLabel(canvas, meta, gfx.Rect{X: x + 20, Y: y + 42, Width: width - 40, Height: 20}, palette.text, 12)
 	state.interfaceLabel(canvas, req.ext.Executable, gfx.Rect{X: x + 20, Y: y + 64, Width: width - 40, Height: 18}, palette.muted, 10)

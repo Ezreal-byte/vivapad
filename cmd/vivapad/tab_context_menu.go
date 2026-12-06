@@ -38,13 +38,14 @@ func (state *model) paintTabContextMenu(canvas *gfx.Canvas, size gfx.Size) {
 	}
 	active := state.space.Current()
 	canCompare := ctx.doc != active && canCompareDocument(ctx.doc) && canCompareDocument(active)
+	canTearOff := state.canTearOffTab(ctx.doc)
 	canCloseOthers := len(state.space.Documents) > 1
 
 	const rowHeight = float32(26)
 	const menuWidth = float32(238)
 	menu := components.BeginContextMenu(canvas, state.uiTheme(), gfx.Rect{
 		X: ctx.point.X, Y: ctx.point.Y,
-		Width: menuWidth, Height: 3*rowHeight + 17,
+		Width: menuWidth, Height: 4*rowHeight + 17,
 	}, components.ContextMenuOptions{
 		Layer: 6, Scope: tabContextScope, DismissID: tabContextDismissID,
 		Viewport: gfx.Rect{Width: size.Width, Height: size.Height}, RowHeight: rowHeight,
@@ -53,12 +54,19 @@ func (state *model) paintTabContextMenu(canvas *gfx.Canvas, size gfx.Size) {
 	compareItemID := tabContextItems.At(0)
 	closeItemID := tabContextItems.At(1)
 	closeOthersID := tabContextItems.At(2)
+	moveNewWinID := tabContextItems.At(3)
 
 	menu.AddItem(components.ContextMenuItem{
 		ID:       compareItemID,
 		Label:    state.tr("Compare with Active Tab", "与当前标签页对比"),
 		Icon:     diffIcon,
 		Disabled: !canCompare,
+	})
+	menu.AddItem(components.ContextMenuItem{
+		ID:       moveNewWinID,
+		Label:    state.preferenceText(moveTabNewWindowCommand),
+		Icon:     windowIcon,
+		Disabled: !canTearOff,
 	})
 	menu.AddSeparator()
 	menu.AddItem(components.ContextMenuItem{
@@ -78,6 +86,11 @@ func (state *model) paintTabContextMenu(canvas *gfx.Canvas, size gfx.Size) {
 		target := ctx.doc
 		ctx.state = ctx.state.Dismiss()
 		state.compareWithTab(target)
+	case canTearOff && canvas.Clicked(moveNewWinID):
+		target := ctx.doc
+		ctx.state = ctx.state.Dismiss()
+		state.cancelMacroForCommand()
+		state.moveTabToNewWindow(target)
 	case canvas.Clicked(closeItemID):
 		target := ctx.doc
 		pane := ctx.pane

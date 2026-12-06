@@ -126,10 +126,7 @@ func (state *model) detectSmartPill(doc *document.Document, value string) (smart
 			}
 		}
 	}
-	isJSONL := false
-	if !doc.Lightweight() && doc.LargeFile() == nil {
-		isJSONL = looksLikeJSONLines(value)
-	}
+	isJSONL := looksLikeJSONLines(value)
 	// 2a-extra. Escaped or Dirty JSON auto-rescue pill (skip valid multi-line JSONL streams).
 	if !isJSONL && !doc.Lightweight() && doc.LargeFile() == nil && len(value) >= 12 && len(value) <= 256<<10 {
 		trimmed := strings.TrimSpace(value)
@@ -225,16 +222,19 @@ func (state *model) detectSmartPill(doc *document.Document, value string) (smart
 		}
 	}
 	// 2d. JSON Lines (multi-line JSON objects).
-	if !state.isLogDocument(doc) && !state.logFilterVisible() && !state.pipelineVisible() && !doc.Lightweight() && doc.LargeFile() == nil && isJSONL {
+	if !state.isLogDocument(doc) && !state.logFilterVisible() && !state.pipelineVisible() && !state.isCSVTableActive(doc) && isJSONL {
 		if dismissed != "jsonl" {
-			return smartPillSpec{
+			spec := smartPillSpec{
 				kind:  "jsonl",
 				badge: state.tr("JSON Lines", "检测到 JSON Lines"),
 				act1:  state.tr("Table View", "表格视图"),
 				cmd1:  func(s *model, _ *document.Document) { s.command(csvTableCommand) },
-				act2:  state.tr("Pipeline", "流式管道"),
-				cmd2:  func(s *model, _ *document.Document) { s.command(textPipelineCommand) },
-			}, true
+			}
+			if !doc.Lightweight() && doc.LargeFile() == nil {
+				spec.act2 = state.tr("Pipeline", "流式管道")
+				spec.cmd2 = func(s *model, _ *document.Document) { s.command(textPipelineCommand) }
+			}
+			return spec, true
 		}
 	}
 	// 3. Log file workbench entry.
@@ -262,16 +262,19 @@ func (state *model) detectSmartPill(doc *document.Document, value string) (smart
 		}
 	}
 	// 5. CSV / TSV quick tools.
-	if (lang == ".csv" || lang == ".tsv") && !doc.Lightweight() && doc.LargeFile() == nil && strings.Contains(value, "\n") && !state.isCSVTableActive(doc) {
+	if (lang == ".csv" || lang == ".tsv") && strings.Contains(value, "\n") && !state.isCSVTableActive(doc) {
 		if dismissed != "csv" {
-			return smartPillSpec{
+			spec := smartPillSpec{
 				kind:  "csv",
 				badge: state.tr("Tabular Data", "表格数据"),
 				act1:  state.tr("Table View", "表格视图"),
 				cmd1:  func(s *model, _ *document.Document) { s.command(csvTableCommand) },
-				act2:  state.tr("Align", "对齐列"),
-				cmd2:  func(s *model, _ *document.Document) { s.command("Align CSV Columns") },
-			}, true
+			}
+			if !doc.Lightweight() && doc.LargeFile() == nil {
+				spec.act2 = state.tr("Align", "对齐列")
+				spec.cmd2 = func(s *model, _ *document.Document) { s.command("Align CSV Columns") }
+			}
+			return spec, true
 		}
 	}
 	return smartPillSpec{}, false

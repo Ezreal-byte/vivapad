@@ -60,25 +60,23 @@ func (state *model) paintM5Dialog(canvas *gfx.Canvas, size gfx.Size) {
 	if dialog.kind == projectPanelCommand {
 		width, height = 388, 158
 	}
-	width, height = min(width, size.Width-20), min(height, size.Height-20)
-	panel := gfx.Rect{X: (size.Width - width) / 2, Y: (size.Height - height) / 2, Width: width, Height: height}
-	viewport := gfx.Rect{Width: size.Width, Height: size.Height}
-	canvas.SetEscapeTarget(m5CancelID)
-	canvas.PushFocusScope(m5DialogID)
-	canvas.TrapFocus(m5DialogID)
-	canvas.PushLayer(5)
-	canvas.Fill(viewport, gfx.RGBA(0, 0, 0, .3))
-	canvas.HitWithOptions(dialogBackdropID, viewport, state.preferenceText(dialog.kind), gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
-	canvas.PushLayer(6)
-	state.paintDialogSurface(canvas, panel)
-	inner := panel.Inset(gfx.All(16))
-	if state.paintDialogHeaderClose(canvas, m5HeaderCloseID, gfx.Rect{X: inner.X + inner.Width - 26, Y: inner.Y - 2, Width: 26, Height: 26}, state.tr("Close", "关闭")) {
-		state.closeM5Dialog()
-		canvas.PopLayer()
-		canvas.PopLayer()
-		canvas.PopFocusScope()
+	panel, closeShell, closed := state.beginModalShell(canvas, size, modalShellSpec{
+		PanelID:       m5DialogID,
+		EscapeID:      m5CancelID,
+		HeaderCloseID: m5HeaderCloseID,
+		BackdropLabel: state.preferenceText(dialog.kind),
+		Width:         min(width, size.Width-20),
+		Height:        min(height, size.Height-20),
+		BaseLayer:     5,
+		BackdropColor: gfx.RGBA(0, 0, 0, .3),
+		TrapFocus:     true,
+		OnClose:       state.closeM5Dialog,
+	})
+	if closed {
 		return
 	}
+	defer closeShell()
+	inner := panel.Inset(gfx.All(16))
 	switch dialog.kind {
 	case styleConfiguratorCommand:
 		state.paintStyleConfigurator(canvas, inner, dialog)
@@ -95,9 +93,6 @@ func (state *model) paintM5Dialog(canvas *gfx.Canvas, size gfx.Size) {
 	if state.m5 == dialog && palette.m5Button(canvas, m5CancelID, gfx.Rect{X: inner.X + inner.Width - 74, Y: inner.Y + inner.Height - 29, Width: 74, Height: 29}, cancel, false) {
 		state.closeM5Dialog()
 	}
-	canvas.PopLayer()
-	canvas.PopLayer()
-	canvas.PopFocusScope()
 }
 
 func (state *model) paintM5Field(canvas *gfx.Canvas, bounds gfx.Rect, index int, label, placeholder string, invalid bool) {

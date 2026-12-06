@@ -44,12 +44,13 @@ func truncateMiddlePath(canvas *gfx.Canvas, value string, fontSize, maxW float32
 }
 
 var (
-	emptyLaunchOpenID       = tree.ID(page, "empty-launch-open")
-	emptyLaunchSwitcherID   = tree.ID(page, "empty-launch-switcher")
-	emptyLaunchPaletteID    = tree.ID(page, "empty-launch-palette")
-	emptyLaunchPrefsID      = tree.ID(page, "empty-launch-prefs")
-	emptyLaunchQuickSetupID = tree.ID(page, "empty-launch-quick-setup")
-	emptyLaunchRecentScope  = tree.Sub(page, tree.Name("empty-launch-recent"))
+	emptyLaunchOpenID        = tree.ID(page, "empty-launch-open")
+	emptyLaunchSwitcherID    = tree.ID(page, "empty-launch-switcher")
+	emptyLaunchPaletteID     = tree.ID(page, "empty-launch-palette")
+	emptyLaunchPrefsID       = tree.ID(page, "empty-launch-prefs")
+	emptyLaunchQuickSetupID  = tree.ID(page, "empty-launch-quick-setup")
+	emptyLaunchScratchDiffID = tree.ID(page, "empty-launch-scratch-diff")
+	emptyLaunchRecentScope   = tree.Sub(page, tree.Name("empty-launch-recent"))
 )
 
 func (state *model) paintEmptyEditorWatermark(canvas *gfx.Canvas, bounds gfx.Rect) {
@@ -128,6 +129,7 @@ func (state *model) paintEmptyEditorWatermark(canvas *gfx.Canvas, bounds gfx.Rec
 	verRect := gfx.Rect{X: card.X + card.Width - padX - verW, Y: card.Y + padY + 5, Width: verW, Height: 18}
 	rightHeaderX := verRect.X
 	openQuickSetup := false
+	openScratchDiff := false
 	setupText := state.tr("Quick Setup", "30s 上手")
 	setupW := max(52, canvas.TextWidthWeight(setupText, 9.5, gfx.WeightMedium)+14)
 	setupRect := gfx.Rect{X: rightHeaderX - setupW - 6, Y: card.Y + padY + 4, Width: setupW, Height: 20}
@@ -141,6 +143,20 @@ func (state *model) paintEmptyEditorWatermark(canvas *gfx.Canvas, bounds gfx.Rec
 		canvas.HitWithOptions(emptyLaunchQuickSetupID, setupRect, setupText, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, SkipFocus: true})
 		openQuickSetup = canvas.Clicked(emptyLaunchQuickSetupID)
 		rightHeaderX = setupRect.X
+	}
+	diffPillText := state.tr("Scratch Diff", "双栏速比")
+	diffPillW := max(54, canvas.TextWidthWeight(diffPillText, 9.5, gfx.WeightMedium)+14)
+	diffPillRect := gfx.Rect{X: rightHeaderX - diffPillW - 6, Y: card.Y + padY + 4, Width: diffPillW, Height: 20}
+	if diffPillRect.X > titleX+96 {
+		diffBg, diffBorder := surface.tile, borderColor
+		if canvas.Hovered() == emptyLaunchScratchDiffID {
+			diffBg, diffBorder = surface.navHover, surface.accentBorder
+		}
+		canvas.RoundedBorder(diffPillRect, 10, 1, diffBorder, diffBg)
+		canvas.LabelCenter(diffPillText, diffPillRect, gfx.TextStyle{Size: 9.5, Weight: gfx.WeightMedium, Color: palette.text})
+		canvas.HitWithOptions(emptyLaunchScratchDiffID, diffPillRect, diffPillText, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, SkipFocus: true})
+		openScratchDiff = canvas.Clicked(emptyLaunchScratchDiffID)
+		rightHeaderX = diffPillRect.X
 	}
 	draftCount := state.draftTrashCount()
 	openDraftTrash := false
@@ -168,6 +184,10 @@ func (state *model) paintEmptyEditorWatermark(canvas *gfx.Canvas, bounds gfx.Rec
 	canvas.LabelCenter(verText, verRect, gfx.TextStyle{Size: 9.5, Weight: gfx.WeightSemibold, Color: surface.accent})
 	if openQuickSetup {
 		state.openOnboardingDialog()
+		return
+	}
+	if openScratchDiff {
+		state.command(scratchDiffCommand)
 		return
 	}
 	if openDraftTrash {

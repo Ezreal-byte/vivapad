@@ -255,6 +255,77 @@ func (state *model) paintElevatedSurface(canvas *gfx.Canvas, bounds gfx.Rect, ra
 	canvas.RoundedBorder(bounds, radius, 1, palette.border, palette.popup)
 }
 
+type submenuSpec struct {
+	Scope     gfx.Scope
+	Commands  []string
+	MaxWidth  float32
+	Width     float32
+	X         float32
+	AnchorY   float32
+	Checkable bool
+	Checked   func(index int, command string) bool
+	Disabled  func(index int, command string) bool
+}
+
+func (state *model) paintSubmenu(canvas *gfx.Canvas, size gfx.Size, parentRight float32, spec submenuSpec) int {
+	palette := state.palette()
+	width, x := spec.Width, spec.X
+	if width <= 0 {
+		width = min(spec.MaxWidth, size.Width-parentRight-4)
+		x = parentRight
+	}
+	height := float32(len(spec.Commands))*27 + 8
+	y := min(spec.AnchorY, max(menuHeight, size.Height-statusHeight-height-4))
+	canvas.PushLayer(3)
+	state.paintElevatedSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: height}, 8)
+	hot := canvas.Hovered()
+	if focus := canvas.FocusVisible(); focus.Scope() == spec.Scope {
+		hot = focus
+	}
+	selected := -1
+	hasCheckCol := spec.Checkable || spec.Checked != nil
+	for index, command := range spec.Commands {
+		item := gfx.Rect{X: x + 4, Y: y + 4 + float32(index)*27, Width: width - 8, Height: 27}
+		id := spec.Scope.At(index)
+		disabled := spec.Disabled != nil && spec.Disabled(index, command)
+		if !disabled && hot == id {
+			canvas.Rounded(item, 5, palette.hover)
+		}
+		checked := false
+		if spec.Checked != nil {
+			checked = spec.Checked(index, command)
+		} else if spec.Checkable {
+			checked = state.menuSelected(command)
+		}
+		if checked {
+			canvas.DrawIcon(checkIcon, gfx.Rect{X: item.X + 5, Y: item.Y + 6, Width: 14, Height: 14}, palette.accent)
+		}
+		color := palette.text
+		if disabled {
+			color = palette.muted
+		}
+		display := state.preferenceText(command)
+		padLeft, padWidth := float32(9), float32(18)
+		if hasCheckCol {
+			padLeft, padWidth = 25, 35
+		}
+		label := canvas.FitLine(display, 11, gfx.WeightRegular, item.Width-padWidth)
+		smallLabel(canvas, label, gfx.Rect{X: item.X + padLeft, Y: item.Y, Width: item.Width - padLeft - 5, Height: item.Height}, color, 11)
+		canvas.HitWithOptions(id, item, command, gfx.HitOptions{Role: gfx.RoleMenuItem, Checked: checked, Disabled: disabled, Hint: display})
+		if !disabled && canvas.Clicked(id) {
+			selected = index
+		}
+	}
+	canvas.PopLayer()
+	return selected
+}
+
+func (state *model) paintCommandSubmenu(canvas *gfx.Canvas, size gfx.Size, parentRight float32, spec submenuSpec) {
+	if selected := state.paintSubmenu(canvas, size, parentRight, spec); selected >= 0 {
+		state.command(spec.Commands[selected])
+	}
+}
+
 func (state *model) paintThemeMenu(canvas *gfx.Canvas, size gfx.Size, parentRight, anchorY float32) {
 	palette := state.palette()
 	portable := state.allPortableThemes()

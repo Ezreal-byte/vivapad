@@ -205,40 +205,34 @@ func (state *model) paintSharePackDialog(canvas *gfx.Canvas, size gfx.Size) {
 	}
 	palette := state.palette()
 	surface := state.settingsColors()
-	canvas.PushLayer(4)
-	defer canvas.PopLayer()
-	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(15, 23, 42, 0.40))
-
 	w := min(float32(600), max(340, size.Width-28))
 	h := min(float32(430), max(290, size.Height-20))
 	compact := h < 405
 	gap := float32(12)
 	sec1H, sec2H, sec3H := float32(120), float32(62), float32(74)
 	headerBottom := float32(68)
+	subtitle := state.tr("Bundle themes, log rule sets, and snippets into one JSON file to share directly in chat.", "将主题、日志过滤规则集、代码片段打包为单个 JSON 文件，直接发到群里即可一键导入。")
 	if compact {
 		gap = 7
 		sec1H, sec2H, sec3H = 100, 52, 62
 		headerBottom = 56
+		subtitle = state.tr("Single-file bundle for chat sharing & serverless sync.", "单文件群内分享包与无服务同步。")
 	}
-	box := gfx.Rect{X: (size.Width - w) / 2, Y: (size.Height - h) / 2, Width: w, Height: h}
-	state.paintDialogSurface(canvas, box)
-
-	canvas.Label(state.tr("Share Pack, Language Packs & Config Sync", "群内分享包 · 语言包 · 无服务配置同步"),
-		gfx.Rect{X: box.X + 22, Y: box.Y + 12, Width: w - 70, Height: 22},
-		gfx.TextStyle{Size: state.interfaceSize(14.5), Weight: gfx.WeightSemibold, Color: palette.text})
-	if !compact {
-		canvas.Label(canvas.FitLine(state.tr("Bundle themes, log rule sets, and snippets into one JSON file to share directly in chat.", "将主题、日志过滤规则集、代码片段打包为单个 JSON 文件，直接发到群里即可一键导入。"), 11, gfx.WeightRegular, w-44),
-			gfx.Rect{X: box.X + 22, Y: box.Y + 38, Width: w - 44, Height: 18},
-			gfx.TextStyle{Size: 11, Color: palette.muted})
-	} else {
-		canvas.Label(canvas.FitLine(state.tr("Single-file bundle for chat sharing & serverless sync.", "单文件群内分享包与无服务同步。"), 10.5, gfx.WeightRegular, w-70),
-			gfx.Rect{X: box.X + 22, Y: box.Y + 34, Width: w - 70, Height: 16},
-			gfx.TextStyle{Size: 10.5, Color: palette.muted})
-	}
-	if state.paintDialogHeaderClose(canvas, shareCloseID, gfx.Rect{X: box.X + w - 44, Y: box.Y + 12, Width: 28, Height: 28}, state.tr("Close", "关闭")) {
-		state.closeSharePackDialog()
+	box, closeShell, closed := state.beginModalShell(canvas, size, modalShellSpec{
+		EscapeID:      shareCloseID,
+		HeaderCloseID: shareCloseID,
+		Title:         state.tr("Share Pack, Language Packs & Config Sync", "群内分享包 · 语言包 · 无服务配置同步"),
+		Subtitle:      subtitle,
+		Width:         w,
+		Height:        h,
+		BaseLayer:     4,
+		SingleLayer:   true,
+		OnClose:       state.closeSharePackDialog,
+	})
+	if closed {
 		return
 	}
+	defer closeShell()
 
 	// Section 1: Bundle contents
 	sec1 := gfx.Rect{X: box.X + 22, Y: box.Y + headerBottom, Width: w - 44, Height: sec1H}

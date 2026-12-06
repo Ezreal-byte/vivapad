@@ -32,32 +32,30 @@ func (state *model) paintBatchConvert(canvas *gfx.Canvas, size gfx.Size) {
 	dialog.readFields()
 	palette := state.palette()
 	title := state.preferenceText(batchConvertCommand)
-	width, height := min(float32(780), size.Width-20), min(float32(530), size.Height-20)
-	panel := gfx.Rect{X: (size.Width - width) / 2, Y: (size.Height - height) / 2, Width: width, Height: height}
-	viewport := gfx.Rect{Width: size.Width, Height: size.Height}
-	canvas.PushFocusScope(batchPanelID)
-	canvas.TrapFocus(batchPanelID)
-	canvas.SetEscapeTarget(batchCloseID)
-	canvas.PushLayer(5)
-	canvas.Fill(viewport, gfx.RGBA(0, 0, 0, .3))
-	canvas.HitWithOptions(dialogBackdropID, viewport, title, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
-	canvas.PushLayer(6)
-	state.paintDialogSurface(canvas, panel)
-	defer func() {
-		canvas.PopLayer()
-		canvas.PopLayer()
-		canvas.PopFocusScope()
-	}()
+	busy := dialog.job != nil
+	closeID := batchHeaderCloseID
+	if busy && dialog.job.applying {
+		closeID = gfx.ID{}
+	}
+	panel, closeShell, closed := state.beginModalShell(canvas, size, modalShellSpec{
+		PanelID:       batchPanelID,
+		EscapeID:      batchCloseID,
+		HeaderCloseID: closeID,
+		BackdropLabel: title,
+		Title:         state.tr("Batch Convert", "批量转换"),
+		Width:         min(float32(780), size.Width-20),
+		Height:        min(float32(530), size.Height-20),
+		BaseLayer:     5,
+		BackdropColor: gfx.RGBA(0, 0, 0, .3),
+		TrapFocus:     true,
+		OnClose:       func() { state.closeBatchConvertDialog() },
+	})
+	if closed {
+		return
+	}
+	defer closeShell()
 	inner := panel.Inset(gfx.All(14))
 	left, top, right := inner.X, inner.Y, inner.X+inner.Width
-	busy := dialog.job != nil
-	state.interfaceLabel(canvas, state.tr("Batch Convert", "批量转换"), gfx.Rect{X: left, Y: top, Width: inner.Width - 34, Height: 23}, palette.text, 16)
-	if !(busy && dialog.job.applying) {
-		if state.paintDialogHeaderClose(canvas, batchHeaderCloseID, gfx.Rect{X: right - 26, Y: top - 2, Width: 26, Height: 26}, state.tr("Close", "关闭")) {
-			state.closeBatchConvertDialog()
-			return
-		}
-	}
 	selectedScope := 0
 	if dialog.inputs.directory {
 		selectedScope = 1

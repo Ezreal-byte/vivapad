@@ -16,6 +16,8 @@ import (
 	"github.com/vivaui/viva/text"
 	"golang.org/x/text/unicode/norm"
 	"vivapad/internal/document"
+	"vivapad/internal/largefile"
+	"vivapad/internal/regexengine"
 	"vivapad/internal/searchfiles"
 )
 
@@ -81,12 +83,18 @@ func (state *model) discardFileResults() {
 	state.replaceFileResults(searchfiles.Result{})
 	state.resultQuery, state.resultOffset, state.resultSelected = "", 0, -1
 	state.resultsOpen, state.resultDocument, state.resultDocuments, state.resultOpenDocuments = false, nil, nil, false
+	state.resultCollapsedGroups = nil
+	if state.resultFilter != nil && state.resultFilter.RuneCount() > 0 {
+		state.resultFilter = text.NewEditor("")
+	}
+	state.resultLastFilter = ""
 	state.clearResultFocus()
 }
 
 func (state *model) dismissFileResults(focused gfx.ID) gfx.ID {
 	state.discardFileResults()
-	if focused == resultsCloseID || focused == resultsPaneID || focused.Scope() == resultScope {
+	if focused == resultsCloseID || focused == resultsPaneID || focused == resultsFilterID ||
+		focused.Scope() == resultScope || focused.Scope() == resultsGroupHeaderScope {
 		return state.commandEditorFocusID()
 	}
 	return gfx.ID{}
@@ -117,7 +125,12 @@ func (state *model) startFileSearch() {
 	state.filesSearching = true
 	state.notice = "Searching files..."
 	crashguard.Go(func() {
-		result, err := searchfiles.Find(ctx, root, query, options, searchfiles.Options{Pattern: pattern, Recursive: recursive, Encoding: encoding})
+		result, err := searchfiles.Find(ctx, root, query, options, searchfiles.Options{
+			Pattern:          pattern,
+			Recursive:        recursive,
+			Encoding:         encoding,
+			StreamLargeFiles: encoding == document.UTF8,
+		})
 		reply := fileSearchResponse{generation: generation, query: query, result: result, err: err}
 		state.sendFileReply(reply)
 	})
@@ -464,6 +477,38 @@ func (state *model) openFileResult(index int) bool {
 				return false
 			}
 		}
+		if doc.LargeFile() != nil {
+			if match.LargeSize > 0 && doc.LargeContentLen() != match.LargeSize {
+				state.notice = staleSearchResultNotice
+				return false
+			}
+			if !alreadyOpen {
+				if err := state.openIntoWorkspace(func() error { return state.space.AddOpened(doc) }); err != nil {
+					state.notice = err.Error()
+					return false
+				}
+			}
+			state.cancelLiveComposition()
+			state.space.Select(state.documentIndex(doc))
+			state.activateOpenedDocument(doc)
+			if !inMemory {
+				state.rememberRecent(doc)
+			}
+			off, endOff := match.LargeOffset, match.LargeEnd
+			if !match.LargeMatch {
+				off, endOff = int64(match.Start), int64(match.End)
+			}
+			state.jumpLarge(doc, match.Line, largefile.Match{
+				Line:    match.Line,
+				Column:  match.Column,
+				Offset:  off,
+				End:     endOff,
+				Preview: match.Preview,
+			})
+			state.selectFileResult(index)
+			state.notice = ""
+			return true
+		}
 		// A pending save conversion does not change how the tab was decoded.
 		if doc.SavedEncoding() != match.Encoding {
 			state.notice = staleSearchResultNotice
@@ -580,19 +625,23 @@ func (state *model) findAllOpenDocuments() {
 	result := searchfiles.Result{}
 	var sources []*document.Document
 	for _, doc := range state.space.Documents {
-		if doc.LargeFile() != nil {
-			result.FilesSkipped++
-		}
-	}
-	for _, doc := range state.space.Documents {
-		if doc.LargeFile() != nil {
-			continue
-		}
 		remaining := 2000 - len(result.Matches)
 		if remaining == 0 {
 			remaining = 1
 		}
-		part, err := searchfiles.FindDocument(doc, query, state.searchOptions, remaining)
+		var (
+			part searchfiles.Result
+			err  error
+		)
+		if doc.LargeFile() != nil {
+			part, err = searchfiles.FindLargeDocument(context.Background(), doc, query, state.searchOptions, remaining)
+			if errors.Is(err, regexengine.ErrRE2OnlySearch) {
+				result.FilesSkipped++
+				continue
+			}
+		} else {
+			part, err = searchfiles.FindDocument(doc, query, state.searchOptions, remaining)
+		}
 		if err != nil {
 			state.discardFileResults()
 			state.notice = err.Error()

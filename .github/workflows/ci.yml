@@ -206,7 +206,7 @@ jobs:
         run: go test ./cmd/vivapad -run '^TestNativePostIt$' -count=1 -v -timeout=2m
       - name: Cache pinned Notepad++ portable archive (Windows)
         if: runner.os == 'Windows'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: build/npp-cache
           key: npp-8.9.8.1-x64
@@ -285,13 +285,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/go/pkg/mod
           key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
           restore-keys: |
             go-mod-${{ runner.os }}-
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.cache/go-build
           key: go-race-internal-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}
@@ -318,13 +318,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/go/pkg/mod
           key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
           restore-keys: |
             go-mod-${{ runner.os }}-
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.cache/go-build
           key: go-race-ui-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}

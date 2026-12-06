@@ -98,15 +98,7 @@ func (state *model) paintFolderPanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 			case folderRefreshID:
 				state.refreshFolderTree()
 			case folderCloseID:
-				state.folderVisible = false
-				state.stopFolderWatching()
-				if state.functionListVisible {
-					state.activeLeftDock = "functions"
-				} else if state.documentListVisible {
-					state.activeLeftDock = "documents"
-				} else {
-					state.activeLeftDock = ""
-				}
+				state.closeLeftDock("workspace")
 				return
 			}
 		}

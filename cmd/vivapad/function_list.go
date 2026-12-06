@@ -26,45 +26,95 @@ func (state *model) restoreFunctionDock(stored session.State) {
 	state.activeLeftDock = state.activeDock()
 }
 
+var leftDockFallbackOrder = [...]string{
+	"workspace",
+	"functions",
+	"documents",
+	"characters",
+	"projects",
+	"outline",
+	"archive",
+}
+
+func (state *model) leftDockVisible(mode string) bool {
+	switch mode {
+	case "workspace":
+		return state.folderVisible
+	case "functions":
+		return state.functionListVisible
+	case "documents":
+		return state.documentListVisible
+	case "characters":
+		return state.characterVisible
+	case "projects":
+		return state.projects.visible
+	case "outline":
+		return state.outlineVisible
+	case "archive":
+		return state.archiveExplorer.visible
+	default:
+		return false
+	}
+}
+
+func (state *model) setLeftDockVisible(mode string, visible bool) {
+	switch mode {
+	case "workspace":
+		state.folderVisible = visible
+		if !visible {
+			state.stopFolderWatching()
+		}
+	case "functions":
+		state.functionListVisible = visible
+		if visible {
+			state.functionFilterFocus = true
+		}
+	case "documents":
+		state.documentListVisible = visible
+		if visible {
+			state.documentListFocusRequested = true
+		}
+	case "characters":
+		state.characterVisible = visible
+		if !visible {
+			state.characterTable = nil
+		}
+	case "projects":
+		state.projects.visible = visible
+	case "outline":
+		state.outlineVisible = visible
+		if visible {
+			state.outlineFilterFocus = true
+		}
+	case "archive":
+		state.archiveExplorer.visible = visible
+		if visible {
+			state.archiveExplorer.filterFocus = true
+		}
+	}
+	if visible {
+		state.activeLeftDock = mode
+	} else {
+		state.activeLeftDock = state.activeDock()
+	}
+}
+
+func (state *model) toggleLeftDock(mode string) {
+	state.setLeftDockVisible(mode, !state.leftDockVisible(mode))
+}
+
+func (state *model) closeLeftDock(mode string) {
+	state.setLeftDockVisible(mode, false)
+}
+
 func (state *model) activeDock() string {
-	if state.projects.visible && state.activeLeftDock == "projects" {
-		return "projects"
+	if state.activeLeftDock != "" && state.leftDockVisible(state.activeLeftDock) {
+		return state.activeLeftDock
 	}
-	if state.archiveExplorer.visible && state.activeLeftDock == "archive" {
-		return "archive"
-	}
-	if state.outlineVisible && state.activeLeftDock == "outline" {
-		return "outline"
-	}
-	if state.characterVisible && state.activeLeftDock == "characters" {
-		return "characters"
-	}
-	if state.documentListVisible && state.activeLeftDock == "documents" {
-		return "documents"
-	}
-	if state.functionListVisible && state.activeLeftDock == "functions" {
-		return "functions"
-	}
-	if state.folderVisible {
-		return "workspace"
-	}
-	if state.functionListVisible {
-		return "functions"
-	}
-	if state.documentListVisible {
-		return "documents"
-	}
-	if state.characterVisible {
-		return "characters"
-	}
-	if state.projects.visible {
-		return "projects"
-	}
-	if state.outlineVisible {
-		return "outline"
-	}
-	if state.archiveExplorer.visible {
-		return "archive"
+	for _, mode := range leftDockFallbackOrder {
+		if state.leftDockVisible(mode) {
+			return mode
+		}
 	}
 	return ""
 }
@@ -167,65 +217,67 @@ func (state *model) functionListKey(event gfx.KeyEvent) (gfx.EventResult, bool) 
 	return gfx.EventResult{}, false
 }
 
+func (state *model) paintLeftDockChrome(canvas *gfx.Canvas, bounds gfx.Rect, title string, rightReserve float32, closeID gfx.ID, closeLabel, mode string) bool {
+	palette := state.palette()
+	canvas.Fill(bounds, palette.dock)
+	canvas.Fill(gfx.Rect{X: bounds.Width - 1, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
+	canvas.Fill(gfx.Rect{X: 0, Y: bounds.Y + 32, Width: bounds.Width, Height: 1}, palette.border)
+	state.interfaceLabel(canvas, title, gfx.Rect{X: 9, Y: bounds.Y + 3, Width: max(20, bounds.Width-39-rightReserve), Height: 27}, palette.text, 11)
+	closeBounds := gfx.Rect{X: bounds.Width - 25, Y: bounds.Y + 7, Width: 18, Height: 18}
+	if canvas.Hovered() == closeID {
+		canvas.Rounded(closeBounds, 5, palette.hover)
+	}
+	canvas.DrawIcon(closeIcon, closeBounds.Inset(gfx.All(3)), palette.muted)
+	if hitButton(canvas, closeID, closeBounds, closeLabel) {
+		state.closeLeftDock(mode)
+		return true
+	}
+	return false
+}
+
+func (state *model) paintLeftDockFilter(canvas *gfx.Canvas, bounds gfx.Rect, id gfx.ID, label, placeholder, value string, focus *bool) {
+	palette := state.palette()
+	theme := state.uiTheme()
+	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 26, 11, 6
+	theme.Border, theme.Ring = palette.border, palette.accent
+	components.PaintInput(canvas, theme, bounds, components.InputSnapshot{
+		ID:              id,
+		Label:           label,
+		Placeholder:     placeholder,
+		Value:           value,
+		PlatformEditing: canvas.Focused() == id,
+	})
+	if focus != nil && *focus {
+		canvas.RequestFocus(id)
+		*focus = false
+	}
+}
+
 func (state *model) paintLeftDockTabs(canvas *gfx.Canvas, bounds gfx.Rect) {
 	palette := state.palette()
 	canvas.Fill(bounds, palette.tabs)
 	canvas.Fill(gfx.Rect{X: bounds.Width - 1, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
 	canvas.Fill(gfx.Rect{Y: bounds.Y + bounds.Height - 1, Width: bounds.Width, Height: 1}, palette.border)
-	var tabs [7]struct {
-		id    gfx.ID
-		label string
-		mode  string
+	type dockTabSpec struct {
+		mode, label, short string
+		id                 gfx.ID
 	}
+	specs := [...]dockTabSpec{
+		{"documents", "Documents", "Files", leftDockDocumentsID},
+		{"workspace", "Workspace", "Folder", leftDockWorkspaceID},
+		{"functions", "Functions", "Funcs", leftDockFunctionsID},
+		{"characters", "Characters", "Chars", leftDockCharactersID},
+		{"projects", "Projects", "Projects", leftDockProjectsID},
+		{"outline", "Outline", "Outline", leftDockOutlineID},
+		{"archive", state.tr("Archive", "归档"), state.tr("Archive", "归档"), leftDockArchiveID},
+	}
+	var tabs [len(specs)]dockTabSpec
 	count := 0
-	if state.documentListVisible {
-		tabs[count] = struct {
-			id          gfx.ID
-			label, mode string
-		}{leftDockDocumentsID, "Documents", "documents"}
-		count++
-	}
-	if state.folderVisible {
-		tabs[count] = struct {
-			id          gfx.ID
-			label, mode string
-		}{leftDockWorkspaceID, "Workspace", "workspace"}
-		count++
-	}
-	if state.functionListVisible {
-		tabs[count] = struct {
-			id          gfx.ID
-			label, mode string
-		}{leftDockFunctionsID, "Functions", "functions"}
-		count++
-	}
-	if state.characterVisible {
-		tabs[count] = struct {
-			id          gfx.ID
-			label, mode string
-		}{leftDockCharactersID, "Characters", "characters"}
-		count++
-	}
-	if state.projects.visible {
-		tabs[count] = struct {
-			id          gfx.ID
-			label, mode string
-		}{leftDockProjectsID, "Projects", "projects"}
-		count++
-	}
-	if state.outlineVisible {
-		tabs[count] = struct {
-			id          gfx.ID
-			label, mode string
-		}{leftDockOutlineID, "Outline", "outline"}
-		count++
-	}
-	if state.archiveExplorer.visible {
-		tabs[count] = struct {
-			id          gfx.ID
-			label, mode string
-		}{leftDockArchiveID, state.tr("Archive", "归档"), "archive"}
-		count++
+	for _, spec := range specs {
+		if state.leftDockVisible(spec.mode) {
+			tabs[count] = spec
+			count++
+		}
 	}
 	for index, tab := range tabs[:count] {
 		item := gfx.Rect{X: float32(index) * bounds.Width / float32(count), Y: bounds.Y, Width: bounds.Width / float32(count), Height: bounds.Height - 1}
@@ -236,18 +288,7 @@ func (state *model) paintLeftDockTabs(canvas *gfx.Canvas, bounds gfx.Rect) {
 		}
 		label := tab.label
 		if item.Width < 75 {
-			switch tab.mode {
-			case "documents":
-				label = "Files"
-			case "workspace":
-				label = "Folder"
-			case "functions":
-				label = "Funcs"
-			case "characters":
-				label = "Chars"
-			case "outline":
-				label = "Outline"
-			}
+			label = tab.short
 		}
 		size := state.interfaceSize(11)
 		label = canvas.FitLine(state.preferenceText(label), size, gfx.WeightRegular, item.Width-8)
@@ -263,35 +304,9 @@ func (state *model) paintLeftDockTabs(canvas *gfx.Canvas, bounds gfx.Rect) {
 
 func (state *model) paintFunctionPanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 	palette := state.palette()
-	canvas.Fill(bounds, palette.dock)
-	canvas.Fill(gfx.Rect{X: bounds.Width - 1, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
-	canvas.Fill(gfx.Rect{X: 0, Y: bounds.Y + 32, Width: bounds.Width, Height: 1}, palette.border)
-	state.interfaceLabel(canvas, state.preferenceText("Function List"), gfx.Rect{X: 9, Y: bounds.Y + 3, Width: bounds.Width - 39, Height: 27}, palette.text, 11)
-	closeBounds := gfx.Rect{X: bounds.Width - 26, Y: bounds.Y + 7, Width: 18, Height: 18}
-	if canvas.Hovered() == functionCloseID {
-		canvas.Rounded(closeBounds, 5, palette.hover)
-	}
-	canvas.DrawIcon(closeIcon, closeBounds.Inset(gfx.All(3)), palette.muted)
-	if hitButton(canvas, functionCloseID, closeBounds, state.tr("Close Function List", "关闭函数列表")) {
-		state.functionListVisible = false
-		if state.folderVisible {
-			state.activeLeftDock = "workspace"
-		} else if state.documentListVisible {
-			state.activeLeftDock = "documents"
-		} else {
-			state.activeLeftDock = ""
-		}
-	}
-	theme := state.uiTheme()
-	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 26, 11, 6
-	theme.Border, theme.Ring = palette.border, palette.accent
-	components.PaintInput(canvas, theme, gfx.Rect{X: 8, Y: bounds.Y + 39, Width: bounds.Width - 17, Height: 26}, components.InputSnapshot{
-		ID: functionFilterID, Label: state.tr("Filter functions", "过滤函数"), Placeholder: state.tr("Filter", "过滤"), Value: state.functionFilter.String(), PlatformEditing: canvas.Focused() == functionFilterID,
-	})
-	if state.functionFilterFocus {
-		canvas.RequestFocus(functionFilterID)
-		state.functionFilterFocus = false
-	}
+	state.paintLeftDockChrome(canvas, bounds, state.preferenceText("Function List"), 0, functionCloseID, state.tr("Close Function List", "关闭函数列表"), "functions")
+	state.paintLeftDockFilter(canvas, gfx.Rect{X: 8, Y: bounds.Y + 39, Width: bounds.Width - 17, Height: 26},
+		functionFilterID, state.tr("Filter functions", "过滤函数"), state.tr("Filter", "过滤"), state.functionFilter.String(), &state.functionFilterFocus)
 	rowArea := gfx.Rect{X: 1, Y: bounds.Y + 72, Width: bounds.Width - 2, Height: max(0, bounds.Height-72)}
 	canvas.HitWithOptions(functionPanelID, rowArea, state.tr("Function List results", "函数列表结果"), gfx.HitOptions{Role: gfx.RoleGroup})
 	doc := state.space.Current()

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/url"
+	"strings"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -73,35 +74,26 @@ func (state *model) paintFeedbackDialog(canvas *gfx.Canvas, size gfx.Size) {
 	}
 	palette := state.palette()
 	surface := state.settingsColors()
-	canvas.PushLayer(4)
-	defer canvas.PopLayer()
-	backdrop := gfx.Rect{Width: size.Width, Height: size.Height}
-	canvas.Fill(backdrop, gfx.RGBA(15, 23, 42, 0.36))
-
 	w := min(float32(560), max(320, size.Width-40))
 	h := min(float32(390), max(260, size.Height-40))
-	box := gfx.Rect{X: (size.Width - w) / 2, Y: (size.Height - h) / 2, Width: w, Height: h}
-	state.paintDialogSurface(canvas, box)
-
-	// Header
-	headerY := box.Y + 16
-	title := state.tr("Send Feedback & Diagnostics", "反馈问题与诊断信息")
-	canvas.Label(title, gfx.Rect{X: box.X + 20, Y: headerY, Width: w - 68, Height: 26}, gfx.TextStyle{
-		Size: state.interfaceSize(15), Weight: gfx.WeightSemibold, Color: palette.text,
+	box, closeShell, closed := state.beginModalShell(canvas, size, modalShellSpec{
+		EscapeID:      feedbackCloseID,
+		HeaderCloseID: feedbackCloseID,
+		Title:         state.tr("Send Feedback & Diagnostics", "反馈问题与诊断信息"),
+		Subtitle: state.tr(
+			"Privacy-safe diagnostics: excludes all document contents, filenames, and paths. Paste directly in chat or GitHub Issues.",
+			"不含任何文件内容、文件名和本地路径，一键复制后可直接发到交流群或提交 GitHub Issue。",
+		),
+		Width:       w,
+		Height:      h,
+		BaseLayer:   4,
+		SingleLayer: true,
+		OnClose:     state.closeFeedbackDialog,
 	})
-	closeRect := gfx.Rect{X: box.X + w - 44, Y: box.Y + 14, Width: 28, Height: 28}
-	if state.paintDialogHeaderClose(canvas, feedbackCloseID, closeRect, state.tr("Close", "关闭")) {
-		state.closeFeedbackDialog()
+	if closed {
 		return
 	}
-
-	sub := state.tr(
-		"Privacy-safe diagnostics: excludes all document contents, filenames, and paths. Paste directly in chat or GitHub Issues.",
-		"不含任何文件内容、文件名和本地路径，一键复制后可直接发到交流群或提交 GitHub Issue。",
-	)
-	canvas.Label(canvas.FitLine(sub, state.interfaceSize(11.5), gfx.WeightRegular, w-40),
-		gfx.Rect{X: box.X + 20, Y: box.Y + 46, Width: w - 40, Height: 20},
-		gfx.TextStyle{Size: state.interfaceSize(11.5), Color: palette.muted})
+	defer closeShell()
 
 	// Diagnostics preview box
 	codeBox := gfx.Rect{X: box.X + 20, Y: box.Y + 74, Width: w - 40, Height: h - 140}
@@ -113,7 +105,7 @@ func (state *model) paintFeedbackDialog(canvas *gfx.Canvas, size gfx.Size) {
 	remaining := state.feedback.diagnostics
 	for len(remaining) > 0 && y+lineH <= inner.Y+inner.Height+2 {
 		line := remaining
-		if idx := indexByte(remaining, '\n'); idx >= 0 {
+		if idx := strings.IndexByte(remaining, '\n'); idx >= 0 {
 			line = remaining[:idx]
 			remaining = remaining[idx+1:]
 		} else {
@@ -172,13 +164,4 @@ func (state *model) paintFeedbackDialog(canvas *gfx.Canvas, size gfx.Size) {
 			state.closeFeedbackDialog()
 		}
 	}
-}
-
-func indexByte(s string, b byte) int {
-	for i := 0; i < len(s); i++ {
-		if s[i] == b {
-			return i
-		}
-	}
-	return -1
 }

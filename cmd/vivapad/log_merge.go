@@ -186,25 +186,23 @@ func (state *model) paintLogMergeDialog(canvas *gfx.Canvas, size gfx.Size) {
 	}
 	palette := state.palette()
 	surface := state.settingsColors()
-	canvas.PushLayer(4)
-	defer canvas.PopLayer()
-	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, gfx.RGBA(15, 23, 42, 0.40))
-
 	w := min(float32(580), max(330, size.Width-36))
 	h := min(float32(390), max(260, size.Height-36))
-	box := gfx.Rect{X: (size.Width - w) / 2, Y: (size.Height - h) / 2, Width: w, Height: h}
-	state.paintDialogSurface(canvas, box)
-
-	canvas.Label(state.tr("Merge Logs by Timestamp", "多文件按时间戳合并（时间线排障）"),
-		gfx.Rect{X: box.X + 20, Y: box.Y + 16, Width: w - 68, Height: 24},
-		gfx.TextStyle{Size: state.interfaceSize(15), Weight: gfx.WeightSemibold, Color: palette.text})
-	canvas.Label(canvas.FitLine(state.tr("Supports plain .log/.txt and .gz archives. Stack traces stay attached to parent lines.", "支持 .log / .txt 与 .gz 压缩日志流式 k 路合并，多行堆栈自动跟随所属记录。"), 11, gfx.WeightRegular, w-40),
-		gfx.Rect{X: box.X + 20, Y: box.Y + 42, Width: w - 40, Height: 18},
-		gfx.TextStyle{Size: 11, Color: palette.muted})
-	if state.paintDialogHeaderClose(canvas, mergeCloseID, gfx.Rect{X: box.X + w - 44, Y: box.Y + 14, Width: 28, Height: 28}, state.tr("Close", "关闭")) {
-		state.closeLogMergeDialog()
+	box, closeShell, closed := state.beginModalShell(canvas, size, modalShellSpec{
+		EscapeID:      mergeCloseID,
+		HeaderCloseID: mergeCloseID,
+		Title:         state.tr("Merge Logs by Timestamp", "多文件按时间戳合并（时间线排障）"),
+		Subtitle:      state.tr("Supports plain .log/.txt and .gz archives. Stack traces stay attached to parent lines.", "支持 .log / .txt 与 .gz 压缩日志流式 k 路合并，多行堆栈自动跟随所属记录。"),
+		Width:         w,
+		Height:        h,
+		BaseLayer:     4,
+		SingleLayer:   true,
+		OnClose:       state.closeLogMergeDialog,
+	})
+	if closed {
 		return
 	}
+	defer closeShell()
 
 	// Toolbar row
 	tbY := box.Y + 68

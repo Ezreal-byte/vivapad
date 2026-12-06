@@ -118,7 +118,7 @@ jobs:
             --base-url https://example.invalid/preview
           node -e 'const feed=require("./build/feed-check/latest.json"); if (feed.channel !== "beta" || feed.latest.version !== process.argv[1] || !feed.latest.assets.some(asset => asset.os === process.argv[2])) process.exit(1)' "$preview_version" "$target"
       - name: Cache immutable beta-base archive (4038ce95)
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: build/beta-base-cache
           key: beta-base-4038ce95-${{ runner.os }}-${{ runner.arch }}

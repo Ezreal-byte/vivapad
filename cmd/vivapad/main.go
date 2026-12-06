@@ -45,7 +45,7 @@ func main() {
 		}
 		return
 	}
-	independent := len(args) >= 2 && args[0] == newWindowFlag && args[1] == "--"
+	independent := len(args) >= 1 && args[0] == newWindowFlag
 	if independent {
 		args = args[1:]
 	}

@@ -67,40 +67,9 @@ func (state *model) bookmarkMenuKey(event gfx.KeyEvent) (gfx.EventResult, bool) 
 }
 
 func (state *model) paintBookmarkMenu(canvas *gfx.Canvas, size gfx.Size, parentRight, parentY float32) {
-	palette := state.palette()
-	width := min(float32(320), size.Width-parentRight-4)
-	height := float32(len(bookmarkCommands))*27 + 8
-	x := parentRight
-	y := min(parentY, max(menuHeight, size.Height-statusHeight-height-4))
-	canvas.PushLayer(3)
-	state.paintElevatedSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: height}, 8)
 	readOnly := state.isReadOnly(state.space.Current())
-	hot := canvas.Hovered()
-	if focus := canvas.FocusVisible(); focus.Scope() == bookmarkScope {
-		hot = focus
-	}
-	selected := -1
-	for index, command := range bookmarkCommands {
-		item := gfx.Rect{X: x + 4, Y: y + 4 + float32(index)*27, Width: width - 8, Height: 27}
-		id := bookmarkScope.At(index)
-		disabled := readOnly && state.textMutation(command)
-		if hot == id && !disabled {
-			canvas.Rounded(item, 5, palette.hover)
-		}
-		color := palette.text
-		if disabled {
-			color = palette.muted
-		}
-		display := state.preferenceText(command)
-		label := canvas.FitLine(display, 11, gfx.WeightRegular, item.Width-18)
-		smallLabel(canvas, label, gfx.Rect{X: item.X + 9, Y: item.Y, Width: item.Width - 18, Height: item.Height}, color, 11)
-		canvas.HitWithOptions(id, item, command, gfx.HitOptions{Role: gfx.RoleMenuItem, Disabled: disabled, Hint: display})
-		if !disabled && canvas.Clicked(id) {
-			selected = index
-		}
-	}
-	canvas.PopLayer()
-	if selected >= 0 {
-		state.command(bookmarkCommands[selected])
-	}
+	state.paintCommandSubmenu(canvas, size, parentRight, submenuSpec{
+		Scope: bookmarkScope, Commands: bookmarkCommands[:], MaxWidth: 320, AnchorY: parentY,
+		Disabled: func(_ int, command string) bool { return readOnly && state.textMutation(command) },
+	})
 }

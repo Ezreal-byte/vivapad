@@ -132,35 +132,14 @@ func (state *model) copyHashResult() {
 }
 
 func (state *model) paintHashMenu(canvas *gfx.Canvas, size gfx.Size, parentLeft, parentRight, rowY float32) {
-	palette := state.palette()
 	width := min(float32(252), size.Width-8)
-	height := float32(len(hashCommands))*27 + 8
 	x := parentRight
 	if x+width > size.Width-2 {
 		x = max(2, parentLeft-width)
 	}
-	y := min(rowY-4, max(menuHeight, size.Height-statusHeight-height-4))
-	canvas.PushLayer(3)
-	state.paintElevatedSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: height}, 8)
-	selected := -1
-	for index, command := range hashCommands {
-		item := gfx.Rect{X: x + 4, Y: y + 4 + float32(index)*27, Width: width - 8, Height: 27}
-		id := hashScope.At(index)
-		if canvas.Hovered() == id {
-			canvas.Rounded(item, 5, palette.hover)
-		}
-		display := state.preferenceText(command)
-		label := canvas.FitLine(display, 11, gfx.WeightRegular, item.Width-18)
-		smallLabel(canvas, label, gfx.Rect{X: item.X + 9, Y: item.Y, Width: item.Width - 18, Height: item.Height}, palette.text, 11)
-		canvas.HitWithOptions(id, item, command, gfx.HitOptions{Role: gfx.RoleMenuItem, Hint: display})
-		if canvas.Clicked(id) {
-			selected = index
-		}
-	}
-	canvas.PopLayer()
-	if selected >= 0 {
-		state.command(hashCommands[selected])
-	}
+	state.paintCommandSubmenu(canvas, size, parentRight, submenuSpec{
+		Scope: hashScope, Commands: hashCommands[:], Width: width, X: x, AnchorY: rowY - 4,
+	})
 }
 
 func (state *model) paintHashDialog(canvas *gfx.Canvas, size gfx.Size) {

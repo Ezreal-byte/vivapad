@@ -218,8 +218,19 @@ func (state *model) consumeLargeSearch() {
 		}
 		result := searchfiles.Result{FilesSearched: 1, Truncated: reply.result.Truncated}
 		for _, match := range reply.result.Matches {
-			result.Matches = append(result.Matches, searchfiles.Match{Path: job.doc.Path, Line: match.Line, Column: match.Column,
-				Start: int(match.Offset), End: int(match.End), Preview: match.Preview})
+			result.Matches = append(result.Matches, searchfiles.Match{
+				Path:          job.doc.Path,
+				Line:          match.Line,
+				Column:        match.Column,
+				Start:         int(match.Offset),
+				End:           int(match.End),
+				Preview:       match.Preview,
+				LargeMatch:    true,
+				LargeOffset:   match.Offset,
+				LargeEnd:      match.End,
+				LargeRevision: job.revision,
+				LargeOverlay:  job.overlayMode,
+			})
 		}
 		state.replaceFileResults(result)
 		state.resultDocument, state.resultQuery, state.largeResultRevision = job.doc, job.query, job.revision
@@ -235,19 +246,29 @@ func (state *model) consumeLargeSearch() {
 }
 
 func (state *model) openLargeResult(doc *document.Document, match searchfiles.Match, index int) bool {
-	if state.largeResultOverlay {
-		if ov := doc.Overlay(); !doc.OverlayEditing() || ov == nil || ov.Version() != state.largeResultOverlayVersion {
+	overlayExpected := state.largeResultOverlay
+	wantOverlayVer := state.largeResultOverlayVersion
+	wantRev := state.largeResultRevision
+	off, endOff := int64(match.Start), int64(match.End)
+	if match.LargeMatch {
+		overlayExpected = match.LargeOverlay
+		wantOverlayVer = match.LargeRevision
+		wantRev = match.LargeRevision
+		off, endOff = match.LargeOffset, match.LargeEnd
+	}
+	if overlayExpected {
+		if ov := doc.Overlay(); !doc.OverlayEditing() || ov == nil || ov.Version() != wantOverlayVer {
 			state.notice = staleSearchResultNotice
 			return false
 		}
-	} else if doc.LargeFile().Progress().Revision != state.largeResultRevision {
+	} else if doc.LargeFile().Progress().Revision != wantRev {
 		state.notice = staleSearchResultNotice
 		return false
 	}
 	state.cancelLiveComposition()
 	state.space.Select(state.documentIndex(doc))
 	state.activateOpenedDocument(doc)
-	state.jumpLarge(doc, match.Line, largefile.Match{Line: match.Line, Column: match.Column, Offset: int64(match.Start), End: int64(match.End)})
+	state.jumpLarge(doc, match.Line, largefile.Match{Line: match.Line, Column: match.Column, Offset: off, End: endOff, Preview: match.Preview})
 	state.selectFileResult(index)
 	state.notice = ""
 	return true

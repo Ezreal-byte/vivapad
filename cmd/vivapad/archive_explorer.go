@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"vivapad/internal/compressedlog"
@@ -50,13 +49,7 @@ func (state *model) ensureArchiveFilter() *text.Editor {
 }
 
 func (state *model) toggleArchiveExplorer() {
-	state.archiveExplorer.visible = !state.archiveExplorer.visible
-	if state.archiveExplorer.visible {
-		state.activeLeftDock = "archive"
-		state.archiveExplorer.filterFocus = true
-	} else {
-		state.activeLeftDock = state.activeDock()
-	}
+	state.toggleLeftDock("archive")
 	state.invalidator.Invalidate()
 }
 
@@ -182,23 +175,7 @@ func (state *model) paintArchivePanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 	palette := state.palette()
 	surface := state.settingsColors()
 	doc, meta := state.activeArchiveMeta()
-
-	canvas.Fill(bounds, palette.dock)
-	canvas.Fill(gfx.Rect{X: bounds.Width - 1, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
-	canvas.Fill(gfx.Rect{X: 0, Y: bounds.Y + 32, Width: bounds.Width, Height: 1}, palette.border)
-
-	title := state.tr("Archive Explorer", "归档包浏览器")
-	state.interfaceLabel(canvas, title, gfx.Rect{X: 9, Y: bounds.Y + 3, Width: max(20, bounds.Width-40), Height: 27}, palette.text, 11)
-
-	closeBounds := gfx.Rect{X: bounds.Width - 25, Y: bounds.Y + 7, Width: 18, Height: 18}
-	if canvas.Hovered() == archiveCloseID {
-		canvas.Rounded(closeBounds, 5, palette.hover)
-	}
-	canvas.DrawIcon(closeIcon, closeBounds.Inset(gfx.All(3)), palette.muted)
-	if hitButton(canvas, archiveCloseID, closeBounds, state.tr("Close Archive Explorer", "关闭归档包浏览器")) {
-		state.archiveExplorer.visible = false
-		state.activeLeftDock = state.activeDock()
-	}
+	state.paintLeftDockChrome(canvas, bounds, state.tr("Archive Explorer", "归档包浏览器"), 0, archiveCloseID, state.tr("Close Archive Explorer", "关闭归档包浏览器"), "archive")
 
 	if meta == nil {
 		empty := state.tr("Open a .zip or .tar.gz bundle to browse & merge logs", "打开 .zip 或 .tar.gz 诊断包即可浏览并合并多日志")
@@ -208,20 +185,8 @@ func (state *model) paintArchivePanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 	}
 
 	filterEd := state.ensureArchiveFilter()
-	theme := state.uiTheme()
-	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 26, 11, 6
-	theme.Border, theme.Ring = palette.border, palette.accent
-	components.PaintInput(canvas, theme, gfx.Rect{X: 8, Y: bounds.Y + 39, Width: max(40, bounds.Width-16), Height: 26}, components.InputSnapshot{
-		ID:              archiveFilterID,
-		Label:           state.tr("Filter archive files", "筛选归档内文件"),
-		Placeholder:     state.tr("Filter archive files...", "筛选包内文件..."),
-		Value:           filterEd.String(),
-		PlatformEditing: canvas.Focused() == archiveFilterID,
-	})
-	if state.archiveExplorer.filterFocus {
-		canvas.RequestFocus(archiveFilterID)
-		state.archiveExplorer.filterFocus = false
-	}
+	state.paintLeftDockFilter(canvas, gfx.Rect{X: 8, Y: bounds.Y + 39, Width: max(40, bounds.Width-16), Height: 26},
+		archiveFilterID, state.tr("Filter archive files", "筛选归档内文件"), state.tr("Filter archive files...", "筛选包内文件..."), filterEd.String(), &state.archiveExplorer.filterFocus)
 
 	allInfos := state.archiveEntryInfos(meta)
 	filtered := compressedlog.FilterEntries(allInfos, filterEd.String())

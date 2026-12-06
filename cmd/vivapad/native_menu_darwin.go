@@ -197,6 +197,7 @@ func (state *model) syncNativeMenuBar() {
 				action("Explorer", state.preferenceText("Open Containing Folder"), false),
 				prefItem("Open in Default Viewer"),
 				prefItem(newWindowCommand),
+				prefItem(moveTabNewWindowCommand),
 				sep(),
 				prefItem("Print..."),
 				prefItem("Print Now"),

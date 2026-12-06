@@ -19,11 +19,13 @@ import (
 )
 
 type Options struct {
-	Pattern      string
-	Recursive    bool
-	MaxFileBytes int64
-	MaxMatches   int
-	Encoding     document.Encoding
+	Pattern           string
+	Recursive         bool
+	MaxFileBytes      int64
+	StreamLargeFiles  bool
+	MaxLargeFileBytes int64
+	MaxMatches        int
+	Encoding          document.Encoding
 }
 
 func (options Options) fileByteLimit() int64 {
@@ -33,19 +35,32 @@ func (options Options) fileByteLimit() int64 {
 	return 8 << 20
 }
 
+func (options Options) largeByteLimit() int64 {
+	if options.MaxLargeFileBytes > 0 {
+		return options.MaxLargeFileBytes
+	}
+	return 2 << 30
+}
+
 type Match struct {
 	Path       string
 	DiskDigest string
 	// Source and Text share an open document's immutable snapshot.
-	Source       string
-	Encoding     document.Encoding
-	Line         int
-	Column       int
-	Preview      string
-	Text         string
-	Start        int
-	End          int
-	fileSnapshot *fileSnapshot
+	Source        string
+	Encoding      document.Encoding
+	Line          int
+	Column        int
+	Preview       string
+	Text          string
+	Start         int
+	End           int
+	LargeMatch    bool
+	LargeOffset   int64
+	LargeEnd      int64
+	LargeSize     int64
+	LargeRevision uint64
+	LargeOverlay  bool
+	fileSnapshot  *fileSnapshot
 }
 
 type fileSnapshot struct {
@@ -132,8 +147,9 @@ func find(ctx context.Context, root, query string, search document.SearchOptions
 		return Result{}, fmt.Errorf("search root is not a directory: %s", absolute)
 	}
 	type walkItem struct {
-		path    string
-		skipped bool
+		path        string
+		skipped     bool
+		streamLarge bool
 	}
 	var items []walkItem
 	visit := func(path string, entry fs.DirEntry, walkErr error) error {
@@ -166,7 +182,15 @@ func find(ctx context.Context, root, query string, search document.SearchOptions
 			return nil
 		}
 		info, err := entry.Info()
-		if err != nil || info.Size() > maxFileBytes {
+		if err != nil {
+			items = append(items, walkItem{skipped: true})
+			return nil
+		}
+		if info.Size() > maxFileBytes {
+			if options.StreamLargeFiles && options.Encoding == document.UTF8 && info.Size() <= options.largeByteLimit() {
+				items = append(items, walkItem{path: path, streamLarge: true})
+				return nil
+			}
 			items = append(items, walkItem{skipped: true})
 			return nil
 		}
@@ -211,14 +235,28 @@ func find(ctx context.Context, root, query string, search document.SearchOptions
 			}
 			wg.Add(1)
 			sem <- struct{}{}
-			go func(idx int, filePath string) {
+			go func(idx int, item walkItem) {
 				defer wg.Done()
 				defer func() { <-sem }()
 				if err := ctx.Err(); err != nil {
 					outcomes[idx].err = err
 					return
 				}
-				source, err := document.ReadSearchSource(filePath, options.Encoding, maxFileBytes)
+				if item.streamLarge {
+					matches, truncated, skipped, err := streamFindDiskFile(ctx, item.path, query, search, max(1, remainingBudget))
+					if err != nil {
+						outcomes[idx].err = err
+						return
+					}
+					if skipped {
+						outcomes[idx].readSkipped = true
+						return
+					}
+					outcomes[idx].matches = matches
+					outcomes[idx].truncated = truncated
+					return
+				}
+				source, err := document.ReadSearchSource(item.path, options.Encoding, maxFileBytes)
 				if err != nil {
 					outcomes[idx].readSkipped = true
 					return
@@ -235,7 +273,7 @@ func find(ctx context.Context, root, query string, search document.SearchOptions
 				}
 				outcomes[idx].matches = local.Matches
 				outcomes[idx].truncated = truncated || local.Truncated
-			}(i, it.path)
+			}(i, it)
 		}
 		wg.Wait()
 

@@ -36,11 +36,11 @@ func TestFindAllOpenCancelsPendingLargeSearchResult(t *testing.T) {
 	if state.largeSearch != nil || ctx.Err() != context.Canceled || state.largeNoticeDoc != nil {
 		t.Fatalf("scope switch kept old job: job=%v canceled=%v marker=%v", state.largeSearch, ctx.Err(), state.largeNoticeDoc)
 	}
-	job.reply <- largeSearchReply{result: largefile.SearchResult{Matches: []largefile.Match{{Line: 1, Offset: 0, End: 5}}}}
+	job.reply <- largeSearchReply{result: largefile.SearchResult{Matches: []largefile.Match{{Line: 99, Offset: 0, End: 5}}}}
 	state.consumeLargeSearch()
-	if !state.resultOpenDocuments || state.fileResults.FilesSkipped != 1 || len(state.fileResults.Matches) != 1 ||
-		len(state.resultDocuments) != 1 || state.resultDocuments[0] != ordinary ||
-		!strings.Contains(state.notice, "1 large files skipped") {
+	if !state.resultOpenDocuments || state.fileResults.FilesSkipped != 0 || len(state.fileResults.Matches) < 2 ||
+		state.resultDocuments[len(state.resultDocuments)-1] != ordinary ||
+		state.fileResults.Matches[0].Line == 99 {
 		t.Fatalf("old large-file reply replaced open-document result: result=%+v open=%t docs=%v notice=%q", state.fileResults, state.resultOpenDocuments, state.resultDocuments, state.notice)
 	}
 }

@@ -5,7 +5,6 @@ import (
 	"encoding/csv"
 	"fmt"
 	"strings"
-	"unicode/utf8"
 )
 
 // DetectDelimitedRune chooses tab when the first non-empty line looks TSV-formatted,
@@ -31,15 +30,14 @@ func formatCSVField(field string, delim rune) string {
 	return `"` + strings.ReplaceAll(field, `"`, `""`) + `"`
 }
 
-// AlignCSV pads columns in delimited text so delimiters align vertically.
-func AlignCSV(src string, delim rune) (string, error) {
+func parseDelimitedRecords(src string, delim rune) ([][]string, rune, bool, error) {
 	if delim == 0 {
 		delim = DetectDelimitedRune(src)
 	}
 	normalized := strings.ReplaceAll(strings.ReplaceAll(src, "\r\n", "\n"), "\r", "\n")
 	trailingNL := strings.HasSuffix(normalized, "\n")
 	if strings.TrimSpace(normalized) == "" {
-		return src, nil
+		return nil, delim, trailingNL, nil
 	}
 	reader := csv.NewReader(strings.NewReader(normalized))
 	reader.Comma = delim
@@ -47,16 +45,20 @@ func AlignCSV(src string, delim rune) (string, error) {
 	reader.LazyQuotes = true
 	records, err := reader.ReadAll()
 	if err != nil {
-		return "", fmt.Errorf("CSV parse error: %w", err)
+		return nil, delim, trailingNL, fmt.Errorf("CSV parse error: %w", err)
 	}
-	if len(records) == 0 {
-		return src, nil
+	return records, delim, trailingNL, nil
+}
+
+// AlignCSV pads columns in delimited text so delimiters align vertically.
+func AlignCSV(src string, delim rune) (string, error) {
+	records, delim, trailingNL, err := parseDelimitedRecords(src, delim)
+	if err != nil || len(records) == 0 {
+		return src, err
 	}
 	maxCols := 0
 	for _, rec := range records {
-		if len(rec) > maxCols {
-			maxCols = len(rec)
-		}
+		maxCols = max(maxCols, len(rec))
 	}
 	widths := make([]int, maxCols)
 	formatted := make([][]string, len(records))
@@ -65,9 +67,7 @@ func AlignCSV(src string, delim rune) (string, error) {
 		for c, raw := range rec {
 			f := formatCSVField(strings.TrimSpace(raw), delim)
 			row[c] = f
-			if w := utf8.RuneCountInString(f); w > widths[c] {
-				widths[c] = w
-			}
+			widths[c] = max(widths[c], DisplayWidth(f))
 		}
 		formatted[r] = row
 	}
@@ -86,8 +86,7 @@ func AlignCSV(src string, delim rune) (string, error) {
 			}
 			out.WriteString(val)
 			if c < len(row)-1 {
-				pad := widths[c] - utf8.RuneCountInString(val)
-				if pad > 0 {
+				if pad := widths[c] - DisplayWidth(val); pad > 0 {
 					out.WriteString(strings.Repeat(" ", pad))
 				}
 			}
@@ -101,21 +100,9 @@ func AlignCSV(src string, delim rune) (string, error) {
 
 // DeduplicateCSV removes duplicate rows while preserving column header and order.
 func DeduplicateCSV(src string, delim rune) (string, error) {
-	if delim == 0 {
-		delim = DetectDelimitedRune(src)
-	}
-	normalized := strings.ReplaceAll(strings.ReplaceAll(src, "\r\n", "\n"), "\r", "\n")
-	trailingNL := strings.HasSuffix(normalized, "\n")
-	if strings.TrimSpace(normalized) == "" {
-		return src, nil
-	}
-	reader := csv.NewReader(strings.NewReader(normalized))
-	reader.Comma = delim
-	reader.FieldsPerRecord = -1
-	reader.LazyQuotes = true
-	records, err := reader.ReadAll()
-	if err != nil {
-		return "", fmt.Errorf("CSV parse error: %w", err)
+	records, delim, trailingNL, err := parseDelimitedRecords(src, delim)
+	if err != nil || len(records) == 0 {
+		return src, err
 	}
 	seen := make(map[string]struct{}, len(records))
 	unique := make([][]string, 0, len(records))

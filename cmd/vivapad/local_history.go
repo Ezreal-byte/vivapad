@@ -121,34 +121,27 @@ func (state *model) paintLocalHistoryDialog(canvas *gfx.Canvas, size gfx.Size) {
 	}
 	palette := state.palette()
 	surface := state.settingsColors()
-	canvas.SetEscapeTarget(localHistoryCloseID)
-	canvas.PushLayer(3)
-	viewport := gfx.Rect{Width: size.Width, Height: size.Height}
-	canvas.Fill(viewport, gfx.RGBA(0, 0, 0, 0.30))
-	canvas.HitWithOptions(dialogBackdropID, viewport, state.tr("Local History", "本地历史记录"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
-	canvas.PushLayer(4)
-	canvas.PushFocusScope(localHistoryPanelID)
-	canvas.TrapFocus(localHistoryPanelID)
-
-	width, height := min(float32(780), max(0, size.Width-28)), min(float32(520), max(0, size.Height-36))
-	x, y := (size.Width-width)/2, (size.Height-height)/2
-	shell := gfx.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.Elevate(shell, 12, gfx.ShadowLG)
-	canvas.RoundedBorder(shell, 12, 1, surface.border, surface.canvas)
-	canvas.HitWithOptions(localHistoryPanelID, shell, state.tr("Local History", "本地历史记录"), gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
-
 	title := state.tr("Local History", "本地历史记录")
 	if ui.doc != nil {
 		title += " — " + ui.doc.Name
 	}
-	state.settingsLabel(canvas, title, gfx.Rect{X: x + 20, Y: y + 14, Width: width - 72, Height: 24}, palette.text, 16, gfx.WeightSemibold)
-	if state.paintDialogHeaderClose(canvas, localHistoryHeaderCloseID, gfx.Rect{X: x + width - 44, Y: y + 13, Width: 26, Height: 26}, state.tr("Close", "关闭")) {
-		state.closeLocalHistoryDialog()
-		canvas.PopFocusScope()
-		canvas.PopLayer()
-		canvas.PopLayer()
+	width, height := min(float32(780), max(0, size.Width-28)), min(float32(520), max(0, size.Height-36))
+	shell, closeShell, closed := state.beginModalShell(canvas, size, modalShellSpec{
+		PanelID:       localHistoryPanelID,
+		EscapeID:      localHistoryCloseID,
+		HeaderCloseID: localHistoryHeaderCloseID,
+		BackdropLabel: state.tr("Local History", "本地历史记录"),
+		Title:         title,
+		Width:         width,
+		Height:        height,
+		TrapFocus:     true,
+		OnClose:       state.closeLocalHistoryDialog,
+	})
+	if closed {
 		return
 	}
+	defer closeShell()
+	x, y := shell.X, shell.Y
 
 	bodyTop := y + 48
 	bodyH := max(80, height-104)
@@ -291,10 +284,6 @@ func (state *model) paintLocalHistoryDialog(canvas *gfx.Canvas, size gfx.Size) {
 	if state.paintDialogButton(canvas, localHistoryCloseID, closeBtn, closeLabel, false, false) {
 		state.closeLocalHistoryDialog()
 	}
-
-	canvas.PopFocusScope()
-	canvas.PopLayer()
-	canvas.PopLayer()
 }
 
 func replaceDocumentText(doc *document.Document, next string) error {

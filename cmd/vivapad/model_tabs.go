@@ -59,6 +59,7 @@ func (state *model) releaseDocument(doc *document.Document) {
 		state.largeDrag, state.largeDragDoc = 0, nil
 	}
 	delete(state.largeViews, doc)
+	delete(state.csvTables, doc)
 	state.resetLargeTypingTracker(doc)
 	_ = doc.Close()
 	state.cleanupCompressedArchive(doc)

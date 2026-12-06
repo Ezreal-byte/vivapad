@@ -15,26 +15,10 @@ type documentListRow struct {
 
 func (state *model) leftDockCount() int {
 	count := 0
-	if state.folderVisible {
-		count++
-	}
-	if state.functionListVisible {
-		count++
-	}
-	if state.documentListVisible {
-		count++
-	}
-	if state.characterVisible {
-		count++
-	}
-	if state.projects.visible {
-		count++
-	}
-	if state.outlineVisible {
-		count++
-	}
-	if state.archiveExplorer.visible {
-		count++
+	for _, mode := range leftDockFallbackOrder {
+		if state.leftDockVisible(mode) {
+			count++
+		}
 	}
 	return count
 }
@@ -82,18 +66,7 @@ func (state *model) documentListRowIndex(row documentListRow) int {
 
 func (state *model) paintDocumentList(canvas *gfx.Canvas, bounds gfx.Rect) {
 	palette := state.palette()
-	canvas.Fill(bounds, palette.dock)
-	canvas.Fill(gfx.Rect{X: bounds.Width - 1, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
-	canvas.Fill(gfx.Rect{Y: bounds.Y + tabHeight - 1, Width: bounds.Width, Height: 1}, palette.border)
-	state.interfaceLabel(canvas, state.preferenceText("Document List"), gfx.Rect{X: 9, Y: bounds.Y + 3, Width: bounds.Width - 39, Height: 26}, palette.text, 11)
-	closeBounds := gfx.Rect{X: bounds.Width - 26, Y: bounds.Y + 7, Width: 18, Height: 18}
-	if canvas.Hovered() == documentListCloseID {
-		canvas.Rounded(closeBounds, 5, palette.hover)
-	}
-	canvas.DrawIcon(closeIcon, closeBounds.Inset(gfx.All(3)), palette.muted)
-	if hitButton(canvas, documentListCloseID, closeBounds, state.tr("Close Document List", "关闭文档列表")) {
-		state.documentListVisible = false
-		state.activeLeftDock = state.activeDock()
+	if state.paintLeftDockChrome(canvas, bounds, state.preferenceText("Document List"), 0, documentListCloseID, state.tr("Close Document List", "关闭文档列表"), "documents") {
 		return
 	}
 

@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/vivaui/viva/gfx"
@@ -342,14 +341,7 @@ func (state *model) exportFileResultsToTab() {
 	}
 	out.WriteString(fmt.Sprintf("# %s: %s (%d)\n\n", state.tr("Find Results", "查找结果"), query, len(state.fileResults.Matches)))
 	for index, match := range state.fileResults.Matches {
-		name := match.Path
-		if state.resultDocument != nil {
-			name = state.resultDocument.Name
-		} else if state.resultOpenDocuments && index < len(state.resultDocuments) {
-			name = state.resultDocuments[index].Name
-		} else if name != "" {
-			name = filepath.Base(name)
-		}
+		name := state.resultMatchDisplayName(index, match)
 		out.WriteString(fmt.Sprintf("%s:%d:%d\t%s\n", name, match.Line, match.Column, match.Preview))
 	}
 	doc := state.space.NewDocument()

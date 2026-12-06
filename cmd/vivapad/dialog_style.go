@@ -2,6 +2,105 @@ package main
 
 import "github.com/vivaui/viva/gfx"
 
+// modalShellSpec configures VivaPad's unified modal dialog backdrop, focus trap,
+// elevated card surface, header title/subtitle/icon, and top-right close button.
+type modalShellSpec struct {
+	PanelID       gfx.ID
+	EscapeID      gfx.ID
+	HeaderCloseID gfx.ID
+	BackdropLabel string
+	Title         string
+	Subtitle      string
+	Icon          gfx.Icon
+	Width, Height float32
+	BaseLayer     uint16
+	SingleLayer   bool
+	BackdropColor gfx.Color
+	TrapFocus     bool
+	OnClose       func()
+}
+
+func (state *model) beginModalShell(canvas *gfx.Canvas, size gfx.Size, spec modalShellSpec) (gfx.Rect, func(), bool) {
+	palette := state.palette()
+	surface := state.settingsColors()
+	if spec.EscapeID != (gfx.ID{}) {
+		canvas.SetEscapeTarget(spec.EscapeID)
+	}
+	baseLayer := spec.BaseLayer
+	if baseLayer == 0 {
+		baseLayer = 3
+	}
+	viewport := gfx.Rect{Width: size.Width, Height: size.Height}
+	backdrop := spec.BackdropColor
+	if backdrop == (gfx.Color{}) {
+		backdrop = gfx.RGBA(10, 14, 22, 0.34)
+	}
+
+	canvas.PushLayer(baseLayer)
+	canvas.Fill(viewport, backdrop)
+	if spec.BackdropLabel != "" {
+		canvas.HitWithOptions(dialogBackdropID, viewport, spec.BackdropLabel, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+	}
+	if !spec.SingleLayer {
+		canvas.PushLayer(baseLayer + 1)
+	}
+	trapped := spec.TrapFocus && spec.PanelID != (gfx.ID{})
+	if trapped {
+		canvas.PushFocusScope(spec.PanelID)
+		canvas.TrapFocus(spec.PanelID)
+	}
+	cleanup := func() {
+		if trapped {
+			canvas.PopFocusScope()
+		}
+		if !spec.SingleLayer {
+			canvas.PopLayer()
+		}
+		canvas.PopLayer()
+	}
+
+	shell := gfx.Rect{
+		X:      (size.Width - spec.Width) / 2,
+		Y:      (size.Height - spec.Height) / 2,
+		Width:  spec.Width,
+		Height: spec.Height,
+	}
+	state.paintDialogSurface(canvas, shell)
+	if spec.PanelID != (gfx.ID{}) && spec.BackdropLabel != "" {
+		canvas.HitWithOptions(spec.PanelID, shell, spec.BackdropLabel, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
+	}
+
+	titleX := shell.X + 20
+	if len(spec.Icon.Commands) > 0 {
+		badge := gfx.Rect{X: shell.X + 18, Y: shell.Y + 13, Width: 30, Height: 30}
+		canvas.Rounded(badge, 8, surface.accentSoft)
+		canvas.DrawIcon(spec.Icon, badge.Inset(gfx.All(7)), surface.accent)
+		titleX = shell.X + 56
+	}
+	closeRect := gfx.Rect{X: shell.X + shell.Width - 44, Y: shell.Y + 13, Width: 26, Height: 26}
+	maxTextW := max(40, closeRect.X-titleX-12)
+	if spec.Title != "" {
+		titleY := shell.Y + 13
+		if spec.Subtitle == "" {
+			titleY = shell.Y + 14
+		}
+		state.settingsLabel(canvas, spec.Title, gfx.Rect{X: titleX, Y: titleY, Width: maxTextW, Height: 22}, palette.text, 15, gfx.WeightSemibold)
+	}
+	if spec.Subtitle != "" {
+		state.interfaceLabel(canvas, spec.Subtitle, gfx.Rect{X: titleX, Y: shell.Y + 34, Width: max(40, shell.Width-(titleX-shell.X)-24), Height: 16}, palette.muted, 10.5)
+	}
+	if spec.HeaderCloseID != (gfx.ID{}) {
+		if state.paintDialogHeaderClose(canvas, spec.HeaderCloseID, closeRect, state.tr("Close", "关闭")) {
+			if spec.OnClose != nil {
+				spec.OnClose()
+			}
+			cleanup()
+			return shell, func() {}, true
+		}
+	}
+	return shell, cleanup, false
+}
+
 // paintDialogSurface renders the unified elevated rounded surface used by all
 // desktop modal dialogs so legacy and new panels share one visual language.
 func (state *model) paintDialogSurface(canvas *gfx.Canvas, bounds gfx.Rect) {
@@ -10,7 +109,7 @@ func (state *model) paintDialogSurface(canvas *gfx.Canvas, bounds gfx.Rect) {
 	canvas.RoundedBorder(bounds, 12, 1, surface.border, surface.canvas)
 }
 
-// paintDialogHeaderClose renders the unified 28x28 rounded close button in the
+// paintDialogHeaderClose renders the unified rounded close button in the
 // top-right corner of modal dialogs.
 func (state *model) paintDialogHeaderClose(canvas *gfx.Canvas, id gfx.ID, bounds gfx.Rect, label string) bool {
 	palette := state.palette()
@@ -35,23 +134,22 @@ func (state *model) paintDialogButton(canvas *gfx.Canvas, id gfx.ID, bounds gfx.
 	fill, ink, border := surface.btnBg, surface.btnText, surface.btnBorder
 	weight := gfx.WeightMedium
 	if disabled {
-		ink = palette.muted
+		fill, ink, border = surface.tile, palette.muted, surface.border
 	} else if primary {
-		fill, ink, border, weight = surface.primaryBg, surface.primaryText, surface.primaryBg, gfx.WeightMedium
+		fill, ink, border = surface.primaryBg, surface.primaryText, surface.primaryBg
 		if canvas.Hovered() == id {
-			fill = surface.primaryHoverBg
-			border = surface.primaryHoverBg
+			fill, border = surface.primaryHoverBg, surface.primaryHoverBg
 		}
 	} else if canvas.Hovered() == id {
-		fill = surface.btnHoverBg
-		border = surface.accentBorder
+		fill, border = surface.btnHoverBg, surface.accentBorder
 	}
-	if canvas.FocusVisible() == id {
+	if !disabled && canvas.FocusVisible() == id {
 		border = surface.accent
 	}
 	canvas.RoundedBorder(bounds, 8, 1, border, fill)
-	canvas.LabelCenter(canvas.FitLine(label, state.interfaceSize(12), weight, max(0, bounds.Width-10)), bounds, gfx.TextStyle{
-		Size: state.interfaceSize(12), Weight: weight, Color: ink,
+	sz := state.interfaceSize(11.5)
+	canvas.LabelCenter(canvas.FitLine(label, sz, weight, max(0, bounds.Width-10)), bounds, gfx.TextStyle{
+		Size: sz, Weight: weight, Color: ink,
 	})
 	canvas.HitWithOptions(id, bounds, label, gfx.HitOptions{Role: gfx.RoleButton, Disabled: disabled})
 	return !disabled && canvas.Clicked(id)

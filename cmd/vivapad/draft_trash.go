@@ -200,33 +200,24 @@ func (state *model) paintDraftTrashDialog(canvas *gfx.Canvas, size gfx.Size) {
 	}
 	palette := state.palette()
 	surface := state.settingsColors()
-	canvas.SetEscapeTarget(draftTrashCloseID)
-	canvas.PushLayer(3)
-	viewport := gfx.Rect{Width: size.Width, Height: size.Height}
-	canvas.Fill(viewport, gfx.RGBA(0, 0, 0, 0.30))
-	canvas.HitWithOptions(dialogBackdropID, viewport, state.tr("Closed Drafts", "最近关闭的草稿"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
-	canvas.PushLayer(4)
-	canvas.PushFocusScope(draftTrashPanelID)
-	canvas.TrapFocus(draftTrashPanelID)
-
 	width, height := min(float32(760), max(0, size.Width-28)), min(float32(500), max(0, size.Height-36))
-	x, y := (size.Width-width)/2, (size.Height-height)/2
-	shell := gfx.Rect{X: x, Y: y, Width: width, Height: height}
-	canvas.Elevate(shell, 12, gfx.ShadowLG)
-	canvas.RoundedBorder(shell, 12, 1, surface.border, surface.canvas)
-	canvas.HitWithOptions(draftTrashPanelID, shell, state.tr("Closed Drafts", "最近关闭的草稿"), gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
-
-	title := state.tr("Closed Scratch Drafts", "最近关闭的未保存草稿")
-	subtitle := state.tr("Discarded scratch tabs are kept locally for 7 days (up to 25 drafts).", "放弃保存的临时草稿将在本地自动保留 7 天（最多 25 份）。")
-	state.settingsLabel(canvas, title, gfx.Rect{X: x + 20, Y: y + 12, Width: width - 72, Height: 22}, palette.text, 15.5, gfx.WeightSemibold)
-	state.interfaceLabel(canvas, subtitle, gfx.Rect{X: x + 20, Y: y + 33, Width: width - 72, Height: 16}, palette.muted, 10.5)
-	if state.paintDialogHeaderClose(canvas, draftTrashHeaderCloseID, gfx.Rect{X: x + width - 44, Y: y + 13, Width: 26, Height: 26}, state.tr("Close", "关闭")) {
-		state.closeDraftTrashDialog()
-		canvas.PopFocusScope()
-		canvas.PopLayer()
-		canvas.PopLayer()
+	shell, closeShell, closed := state.beginModalShell(canvas, size, modalShellSpec{
+		PanelID:       draftTrashPanelID,
+		EscapeID:      draftTrashCloseID,
+		HeaderCloseID: draftTrashHeaderCloseID,
+		BackdropLabel: state.tr("Closed Drafts", "最近关闭的草稿"),
+		Title:         state.tr("Closed Scratch Drafts", "最近关闭的未保存草稿"),
+		Subtitle:      state.tr("Discarded scratch tabs are kept locally for 7 days (up to 25 drafts).", "放弃保存的临时草稿将在本地自动保留 7 天（最多 25 份）。"),
+		Width:         width,
+		Height:        height,
+		TrapFocus:     true,
+		OnClose:       state.closeDraftTrashDialog,
+	})
+	if closed {
 		return
 	}
+	defer closeShell()
+	x, y := shell.X, shell.Y
 
 	bodyTop := y + 54
 	bodyH := max(80, height-110)
@@ -322,17 +313,11 @@ func (state *model) paintDraftTrashDialog(canvas *gfx.Canvas, size gfx.Size) {
 	if ui.selected >= 0 && ui.selected < len(ui.entries) {
 		if state.settingsButton(canvas, draftTrashRestoreID, restoreRect, restoreLabel, true) {
 			state.restoreSelectedDraft()
-			canvas.PopFocusScope()
-			canvas.PopLayer()
-			canvas.PopLayer()
 			return
 		}
 	}
 	if state.settingsButton(canvas, draftTrashCloseID, closeRect, closeLabel, false) {
 		state.closeDraftTrashDialog()
-		canvas.PopFocusScope()
-		canvas.PopLayer()
-		canvas.PopLayer()
 		return
 	}
 
@@ -346,8 +331,4 @@ func (state *model) paintDraftTrashDialog(canvas *gfx.Canvas, size gfx.Size) {
 			state.interfaceLabel(canvas, ui.message, gfx.Rect{X: msgLeft, Y: footerY + 2, Width: msgRight - msgLeft, Height: 24}, palette.muted, 11)
 		}
 	}
-
-	canvas.PopFocusScope()
-	canvas.PopLayer()
-	canvas.PopLayer()
 }

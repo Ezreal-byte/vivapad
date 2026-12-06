@@ -46,31 +46,16 @@ func (state *model) openCurrentFileInNamedBrowser(browser external.NamedBrowser)
 }
 
 func (state *model) paintNamedBrowserMenu(canvas *gfx.Canvas, size gfx.Size, parentRight, parentY float32) {
-	palette := state.palette()
-	const rowHeight = 27
 	width := min(float32(190), size.Width-8)
-	height := float32(len(viewNamedBrowsers)*rowHeight + 8)
 	x := min(parentRight, size.Width-width-4)
-	y := max(menuHeight, min(parentY, size.Height-statusHeight-height-4))
-	canvas.PushLayer(3)
-	state.paintElevatedSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: height}, 8)
+	var labels [len(viewNamedBrowsers)]string
 	for index, browser := range viewNamedBrowsers {
-		bounds := gfx.Rect{X: x + 4, Y: y + 4 + float32(index)*rowHeight, Width: width - 8, Height: rowHeight}
-		id := namedBrowserScope.At(index)
-		available := external.NamedBrowserSupported(browser)
-		color := palette.muted
-		if available {
-			color = palette.text
-			if canvas.Hovered() == id {
-				canvas.Rounded(bounds, 5, palette.hover)
-			}
-		}
-		label := canvas.FitLine(string(browser), 11, gfx.WeightRegular, bounds.Width-18)
-		smallLabel(canvas, label, bounds.Inset(gfx.All(6)), color, 11)
-		canvas.HitWithOptions(id, bounds, string(browser), gfx.HitOptions{Role: gfx.RoleMenuItem, Disabled: !available})
-		if available && canvas.Clicked(id) {
-			state.openCurrentFileInNamedBrowser(browser)
-		}
+		labels[index] = string(browser)
 	}
-	canvas.PopLayer()
+	if selected := state.paintSubmenu(canvas, size, parentRight, submenuSpec{
+		Scope: namedBrowserScope, Commands: labels[:], Width: width, X: x, AnchorY: max(menuHeight, parentY),
+		Disabled: func(index int, _ string) bool { return !external.NamedBrowserSupported(viewNamedBrowsers[index]) },
+	}); selected >= 0 {
+		state.openCurrentFileInNamedBrowser(viewNamedBrowsers[selected])
+	}
 }

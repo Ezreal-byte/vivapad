@@ -29,21 +29,21 @@ func (state *model) paintNPPImport(canvas *gfx.Canvas, size gfx.Size) {
 	dialog := state.nppImport
 	dialog.readFields()
 	palette := state.palette()
-	width, height := min(float32(820), size.Width-20), min(float32(580), size.Height-20)
-	panel := gfx.Rect{X: (size.Width - width) / 2, Y: (size.Height - height) / 2, Width: width, Height: height}
-	canvas.PushFocusScope(nppPanelID)
-	canvas.TrapFocus(nppPanelID)
-	canvas.SetEscapeTarget(nppCloseID)
-	canvas.PushLayer(5)
-	canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, palette.dock)
-	canvas.HitWithOptions(dialogBackdropID, gfx.Rect{Width: size.Width, Height: size.Height}, state.preferenceText(nppImportCommand), gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
-	canvas.PushLayer(6)
-	state.paintDialogSurface(canvas, panel)
-	defer func() { canvas.PopLayer(); canvas.PopLayer(); canvas.PopFocusScope() }()
+	panel, closeShell, _ := state.beginModalShell(canvas, size, modalShellSpec{
+		PanelID:       nppPanelID,
+		EscapeID:      nppCloseID,
+		BackdropLabel: state.preferenceText(nppImportCommand),
+		Title:         state.preferenceText(nppImportCommand),
+		Width:         min(float32(820), size.Width-20),
+		Height:        min(float32(580), size.Height-20),
+		BaseLayer:     5,
+		BackdropColor: palette.dock,
+		TrapFocus:     true,
+	})
+	defer closeShell()
 	inner := panel.Inset(gfx.All(14))
 	left, top, right := inner.X, inner.Y, inner.X+inner.Width
 	row := func(y, h float32) gfx.Rect { return gfx.Rect{X: left, Y: y, Width: inner.Width, Height: h} }
-	state.interfaceLabel(canvas, state.preferenceText(nppImportCommand), row(top, 24), palette.text, 16)
 	busy := dialog.job != nil
 	line := top + 31
 	state.paintBatchField(canvas, gfx.Rect{X: left, Y: line, Width: inner.Width - 100, Height: 25}, nppRootID, state.tr("Notepad++ configuration directory", "Notepad++ 配置目录"), state.tr("Paste or type a directory path", "粘贴或输入目录路径"), nppImportText(dialog.root.String()), busy)

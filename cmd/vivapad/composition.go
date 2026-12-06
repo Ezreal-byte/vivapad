@@ -285,6 +285,9 @@ func (state *model) resolveTextInput(context app.TextInputContext) *app.TextInpu
 	if state.pipelineVisible() && context.ID == pipelineQueryID {
 		return &app.TextInput{Editor: state.ensurePipelineUI().query}
 	}
+	if state.fileResultsVisible() && context.ID == resultsFilterID {
+		return &app.TextInput{Editor: state.ensureResultsFilter()}
+	}
 	if state.outlineVisible && state.activeDock() == "outline" && context.ID == outlineFilterID {
 		return &app.TextInput{Editor: state.ensureOutlineFilter()}
 	}

@@ -23,12 +23,13 @@ type launchTarget struct {
 }
 
 type launchPlan struct {
-	targets    []launchTarget
-	help       bool
-	diff       bool
-	merge      bool
-	formatJSON bool
-	readStdin  bool
+	targets      []launchTarget
+	tearoffDraft string
+	help         bool
+	diff         bool
+	merge        bool
+	formatJSON   bool
+	readStdin    bool
 }
 
 func fileExistsOnDisk(path string) bool {
@@ -47,7 +48,8 @@ func parseLaunchPlan(args []string, exists func(string) bool) launchPlan {
 	}
 	var plan launchPlan
 	literalOnly := false
-	for _, arg := range args {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
 		if !literalOnly {
 			switch arg {
 			case "-h", "--help":
@@ -55,6 +57,12 @@ func parseLaunchPlan(args []string, exists func(string) bool) launchPlan {
 				return plan
 			case "--":
 				literalOnly = true
+				continue
+			case tearoffDraftFlag:
+				if i+1 < len(args) {
+					plan.tearoffDraft = args[i+1]
+					i++
+				}
 				continue
 			case "--diff":
 				plan.diff = true
@@ -142,6 +150,10 @@ func readPipedStdin(r io.Reader, limit int64) (string, bool, error) {
 }
 
 func (state *model) applyLaunchPlan(plan launchPlan, stdinText string, stdinTruncated bool) {
+	if plan.tearoffDraft != "" {
+		state.applyTearoffDraft(plan.tearoffDraft)
+		return
+	}
 	if stdinText != "" {
 		doc := state.space.Current()
 		if doc == nil || !doc.Editor.CanUndo() && doc.Path != "" {

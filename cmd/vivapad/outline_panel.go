@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"vivapad/internal/document"
@@ -32,13 +31,7 @@ func (state *model) ensureOutlineFilter() *text.Editor {
 }
 
 func (state *model) toggleOutlinePanel() {
-	state.outlineVisible = !state.outlineVisible
-	if state.outlineVisible {
-		state.activeLeftDock = "outline"
-		state.outlineFilterFocus = true
-	} else {
-		state.activeLeftDock = state.activeDock()
-	}
+	state.toggleLeftDock("outline")
 	state.invalidator.Invalidate()
 }
 
@@ -129,13 +122,8 @@ func (state *model) paintOutlinePanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 	if state.splitEnabled {
 		doc = state.paneDocument(state.activePane)
 	}
-	canvas.Fill(bounds, palette.dock)
-	canvas.Fill(gfx.Rect{X: bounds.Width - 1, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
-	canvas.Fill(gfx.Rect{X: 0, Y: bounds.Y + 32, Width: bounds.Width, Height: 1}, palette.border)
-
 	copyBtnW := float32(60)
-	titleW := max(20, bounds.Width-32-copyBtnW*2)
-	state.interfaceLabel(canvas, state.tr("Outline", "结构大纲"), gfx.Rect{X: 9, Y: bounds.Y + 3, Width: titleW, Height: 27}, palette.text, 11)
+	state.paintLeftDockChrome(canvas, bounds, state.tr("Outline", "结构大纲"), copyBtnW*2+4, outlineCloseID, state.tr("Close Outline Panel", "关闭大纲面板"), "outline")
 
 	var selectedNode outline.Node
 	hasSelectedNode := false
@@ -203,27 +191,9 @@ func (state *model) paintOutlinePanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 		}
 	}
 
-	closeBounds := gfx.Rect{X: bounds.Width - 25, Y: bounds.Y + 7, Width: 18, Height: 18}
-	if canvas.Hovered() == outlineCloseID {
-		canvas.Rounded(closeBounds, 5, palette.hover)
-	}
-	canvas.DrawIcon(closeIcon, closeBounds.Inset(gfx.All(3)), palette.muted)
-	if hitButton(canvas, outlineCloseID, closeBounds, state.tr("Close Outline Panel", "关闭大纲面板")) {
-		state.outlineVisible = false
-		state.activeLeftDock = state.activeDock()
-	}
-
 	filterEd := state.ensureOutlineFilter()
-	theme := state.uiTheme()
-	theme.Metrics.ControlHeight, theme.Metrics.FontSizeM, theme.Metrics.RadiusControl = 26, 11, 6
-	theme.Border, theme.Ring = palette.border, palette.accent
-	components.PaintInput(canvas, theme, gfx.Rect{X: 8, Y: bounds.Y + 39, Width: max(40, bounds.Width-62), Height: 26}, components.InputSnapshot{
-		ID: outlineFilterID, Label: state.tr("Filter outline or $.path", "筛选大纲或 $.路径"), Placeholder: state.tr("Filter keys or $.path", "筛选键名或 $.路径"), Value: filterEd.String(), PlatformEditing: canvas.Focused() == outlineFilterID,
-	})
-	if state.outlineFilterFocus {
-		canvas.RequestFocus(outlineFilterID)
-		state.outlineFilterFocus = false
-	}
+	state.paintLeftDockFilter(canvas, gfx.Rect{X: 8, Y: bounds.Y + 39, Width: max(40, bounds.Width-62), Height: 26},
+		outlineFilterID, state.tr("Filter outline or $.path", "筛选大纲或 $.路径"), state.tr("Filter keys or $.path", "筛选键名或 $.路径"), filterEd.String(), &state.outlineFilterFocus)
 
 	nodes, err, supported := state.outlineForDoc(doc)
 	if state.outlineExpanded == nil {

@@ -102,6 +102,8 @@ var paletteCommands = [...]struct{ command, english, chinese string }{
 	{"Open Folder as Workspace...", "File: Open Folder as Workspace", "文件：打开文件夹作为工作区"},
 	{"Open Containing Folder", "File: Reveal in Folder", "文件：打开所在文件夹"},
 	{newWindowCommand, "File: New Window", "文件：打开新窗口"},
+	{moveTabNewWindowCommand, "Window: Move Active Tab to New Window", "窗口：将当前标签页移至独立新窗口"},
+	{scratchDiffCommand, "Compare: New Scratch Diff (Dual Paste)", "对比：新建双栏对比草稿（即粘即比）"},
 	{"Summary...", "File: Document Summary", "文件：文档统计摘要"},
 	// Search, Bookmarks & Compare
 	{"Replace...", "Search: Replace in Document", "搜索：在文档中替换"},

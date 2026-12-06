@@ -166,7 +166,7 @@ func menuCommandIcon(command string) (gfx.Icon, bool) {
 		return trashIcon, true
 	case "Print...", "Print Now":
 		return printIcon, true
-	case newWindowCommand, administratorWindowCommand, "Windows...":
+	case newWindowCommand, moveTabNewWindowCommand, administratorWindowCommand, "Windows...":
 		return windowIcon, true
 	case "Exit":
 		return exitIcon, true

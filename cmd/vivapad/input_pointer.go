@@ -31,6 +31,9 @@ func (state *model) handlePointer(event gfx.PointerEvent) gfx.EventResult {
 	if event.Kind == gfx.PointerDown {
 		state.pointerCompositionAway(event.Target)
 	}
+	if result, handled := state.handleCSVColResizePointer(event); handled {
+		return result
+	}
 	if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonSecondary &&
 		!state.editorCommandFocusBlocked() && state.statusPopup.kind.IsZero() {
 		if doc, pane, ok := state.tabByHitTarget(event.Target); ok {
@@ -155,7 +158,9 @@ func (state *model) handlePointer(event gfx.PointerEvent) gfx.EventResult {
 			doc, pane, target, splitZone := state.tabDragDoc, state.tabDragPane, state.tabDragTarget, state.tabDropSplitZone
 			state.tabDragDoc, state.tabDragging, state.tabDropSplitZone = nil, false, 0
 			if wasDragging {
-				if splitZone > 0 {
+				if state.isTabDragTearoffPoint(event.X, event.Y, event.Viewport) && state.canTearOffTab(doc) {
+					state.moveTabToNewWindow(doc)
+				} else if splitZone > 0 {
 					state.dropDraggedTabToSplit(doc, splitZone)
 				} else {
 					state.reorderDraggedTab(doc, pane, target)

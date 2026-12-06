@@ -36,10 +36,12 @@ func TestLargeMarkAllDoesNotReportFalseZero(t *testing.T) {
 	}
 }
 
-func TestFindAllOpenDisclosesSkippedLargeFilesInHeadingAndChineseStatus(t *testing.T) {
+func TestFindAllOpenStreamsLargeFilesAndDisclosesUnsupportedCrossLinePCRESkips(t *testing.T) {
 	state, _ := largeReplaceFixture(t)
 	state.chineseUI = true
 	state.space.NewDocument().Editor.Insert("unrelated")
+
+	// 1. Literal search streams directly across open LargeFile tabs without skipping!
 	state.query.Insert("alpha")
 	driver, err := app.NewDriver(newConfig(state), nil)
 	if err != nil {
@@ -51,11 +53,23 @@ func TestFindAllOpenDisclosesSkippedLargeFilesInHeadingAndChineseStatus(t *testi
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
+	if state.fileResults.FilesSkipped != 0 || len(state.fileResults.Matches) == 0 {
+		t.Fatalf("expected open LargeFile tab to stream literal matches, got %+v", state.fileResults)
+	}
+
+	// 2. Cross-line PCRE lookahead ((?s)...) succeeds on ordinary tabs while cleanly disclosing skipped large files in Chinese.
+	state.searchOptions.Regex = true
+	state.query = text.NewEditor(`(?s)alpha\nbeta(?=x)`)
+	state.findAllOpenDocuments()
+	state.invalidator.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
 	if state.fileResults.FilesSkipped != 1 || len(state.fileResults.Matches) != 0 {
-		t.Fatalf("result hid skipped large file: %+v", state.fileResults)
+		t.Fatalf("result hid skipped large file on cross-line PCRE: %+v (notice=%q)", state.fileResults, state.notice)
 	}
 	for _, label := range driver.Snapshot().Labels {
-		if strings.Contains(label.Value, "查找结果：alpha") && strings.Contains(label.Value, "跳过 1 个大文件") {
+		if strings.Contains(label.Value, "跳过 1 个大文件") {
 			if notice := state.statusMessage(state.notice); !strings.Contains(notice, "跳过 1 个大文件") || strings.Contains(notice, "use Find All") {
 				t.Fatalf("mixed-language skipped-file status: %q", notice)
 			}
