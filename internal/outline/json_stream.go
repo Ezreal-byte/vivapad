@@ -58,10 +58,7 @@ func ParseJSONStream(r io.Reader, maxNodes, maxDepth int) ([]Node, bool, error) 
 						return node, true, kerr
 					}
 					key, _ := ktok.(string)
-					childPath := path + "." + key
-					if path == "" || path == "$" {
-						childPath = "$." + key
-					}
+					childPath := jsonChildPath(path, key)
 					if count >= maxNodes || depth >= maxDepth {
 						if err := skipJSONValue(dec); err != nil {
 							return node, true, err
@@ -240,6 +237,31 @@ func (l *lineCountingReader) lineAt(off int64) int {
 		}
 	}
 	return lo + 1
+}
+
+// ExtractSubtreeReaderAt reads the source slice covered by node from an io.ReaderAt
+// (such as a >64 MiB paged LargeFile), capped at maxBytes.
+func ExtractSubtreeReaderAt(r io.ReaderAt, totalSize int64, node Node, maxBytes int) string {
+	if r == nil || node.Offset < 0 || int64(node.Offset) >= totalSize {
+		return ""
+	}
+	if maxBytes <= 0 {
+		maxBytes = 4 << 20
+	}
+	end := int64(node.EndOffset)
+	if end <= int64(node.Offset) || end > totalSize {
+		end = min(totalSize, int64(node.Offset)+int64(maxBytes))
+	}
+	span := end - int64(node.Offset)
+	if span > int64(maxBytes) {
+		span = int64(maxBytes)
+	}
+	buf := make([]byte, span)
+	n, err := r.ReadAt(buf, int64(node.Offset))
+	if n <= 0 && err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(buf[:n]))
 }
 
 // ParseJSONStreamString is a convenience wrapper for string payloads.

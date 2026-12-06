@@ -24,7 +24,7 @@ const (
 	nextDiffCommand         = "Next Difference"
 	previousDiffCommand     = "Previous Difference"
 	clearCompareCommand     = "Clear Compare"
-	compareLineLimit        = 200_000
+	compareLineLimit        = 1_000_000
 )
 
 var compareCommands = []string{compareSplitCommand, compareSavedCommand, compareClipboardCommand, compareGitHeadCommand, nextDiffCommand, previousDiffCommand, clearCompareCommand}
@@ -32,15 +32,23 @@ var compareCommands = []string{compareSplitCommand, compareSavedCommand, compare
 var readCompareClipboard = app.ClipboardText
 
 var (
-	comparePreviewID        = tree.ID(page, "compare-saved-preview")
-	compareScrollID         = tree.ID(page, "compare-saved-scrollbar")
-	compareHorizID          = tree.ID(page, "compare-saved-horizontal")
-	compareSemanticID       = tree.ID(page, "compare-semantic")
-	compareBridgeApplyScope = tree.Sub(page, tree.Name("compare-bridge-apply"))
+	comparePreviewID          = tree.ID(page, "compare-saved-preview")
+	compareScrollID           = tree.ID(page, "compare-saved-scrollbar")
+	compareHorizID            = tree.ID(page, "compare-saved-horizontal")
+	compareSemanticID         = tree.ID(page, "compare-semantic")
+	compareCopyHunkID         = tree.ID(page, "compare-copy-hunk")
+	compareApplyAllID         = tree.ID(page, "compare-apply-all")
+	compareBridgeApplyScope   = tree.Sub(page, tree.Name("compare-bridge-apply"))
+	compareBridgeApplyLeftScp = tree.Sub(page, tree.Name("compare-bridge-apply-left"))
 )
 
+var writeCompareClipboard = app.SetClipboardText
+
 type compareView struct {
+	owner              *model
 	docs               [2]*document.Document
+	revs               [2]uint64
+	hasRevs            bool
 	values             [2]string
 	starts             [2][]int
 	result             compare.LineDiff
@@ -78,7 +86,7 @@ func (state *model) compareCommand(command string) bool {
 		if command == compareSplitCommand && !state.splitEnabled && len(state.space.Documents) >= 2 {
 			state.toggleSplit()
 		}
-		view := &compareView{current: -1, wasSplit: state.splitEnabled, positionDirty: true}
+		view := &compareView{owner: state, current: -1, wasSplit: state.splitEnabled, positionDirty: true}
 		switch command {
 		case compareSplitCommand:
 			if !state.splitEnabled || state.paneDocument(0) == state.paneDocument(1) {
@@ -96,7 +104,7 @@ func (state *model) compareCommand(command string) bool {
 				state.notice = "Compare is unavailable for large documents"
 				return true
 			}
-			saved, err := document.ReadSearchSource(doc.Path, doc.Encoding(), document.LightweightThreshold-1)
+			saved, err := document.ReadSearchSource(doc.Path, doc.Encoding(), document.LargeFileThreshold-1)
 			if err != nil {
 				state.notice = "Compare with Saved: " + err.Error()
 				return true
@@ -167,7 +175,10 @@ func (state *model) clearComparison() {
 }
 
 func canCompareDocument(doc *document.Document) bool {
-	return doc != nil && doc.LargeFile() == nil && !doc.Lightweight() && int64(len(doc.Editor.String())) < document.LightweightThreshold
+	if doc == nil || doc.LargeFile() != nil || doc.Editor == nil {
+		return false
+	}
+	return int64(doc.Editor.RuneCount()) < document.LargeFileThreshold
 }
 
 func (state *model) activeComparison() *compareView {
@@ -188,6 +199,7 @@ func (state *model) activeComparison() *compareView {
 
 func (view *compareView) refresh() bool {
 	values := view.values
+	revs := view.revs
 	for side, doc := range view.docs {
 		if doc != nil {
 			if !canCompareDocument(doc) {
@@ -196,18 +208,29 @@ func (view *compareView) refresh() bool {
 			if doc.Editor.CompositionActive() {
 				return true
 			}
-			values[side] = doc.Editor.String()
+			revs[side] = doc.Editor.TrackEdits()
+			if view.owner != nil {
+				values[side] = view.owner.cachedDocText(doc)
+			} else {
+				values[side] = doc.Editor.String()
+			}
+			if int64(len(values[side])) >= document.LargeFileThreshold {
+				return false
+			}
 		}
 	}
-	if !view.forceRefresh && view.starts[0] != nil && values == view.values && view.options == view.lastOptions {
+	if !view.forceRefresh && view.starts[0] != nil &&
+		((view.hasRevs && revs == view.revs && values == view.values) || values == view.values) &&
+		view.options == view.lastOptions {
 		return true
 	}
 	for _, value := range values {
-		if strings.Count(value, "\n") >= compareLineLimit {
+		if int64(len(value)) >= document.LargeFileThreshold || strings.Count(value, "\n") >= compareLineLimit {
 			return false
 		}
 	}
 	view.values = values
+	view.revs, view.hasRevs = revs, true
 	view.lastOptions, view.forceRefresh = view.options, false
 	view.result = compare.DiffLinesWithOptions(values[0], values[1], view.options)
 	for side, value := range values {
@@ -435,7 +458,9 @@ func (state *model) paintComparison(canvas *gfx.Canvas, bounds gfx.Rect, view *c
 	closeBtn := gfx.Rect{X: rightX - 68, Y: bar.Y + 4, Width: 68, Height: 24}
 	nextBtn := gfx.Rect{X: closeBtn.X - 60, Y: bar.Y + 4, Width: 56, Height: 24}
 	prevBtn := gfx.Rect{X: nextBtn.X - 60, Y: bar.Y + 4, Width: 56, Height: 24}
-	applyRightBtn := gfx.Rect{X: prevBtn.X - 32, Y: bar.Y + 4, Width: 28, Height: 24}
+	copyHunkBtn := gfx.Rect{X: prevBtn.X - 52, Y: bar.Y + 4, Width: 48, Height: 24}
+	applyAllBtn := gfx.Rect{X: copyHunkBtn.X - 58, Y: bar.Y + 4, Width: 54, Height: 24}
+	applyRightBtn := gfx.Rect{X: applyAllBtn.X - 32, Y: bar.Y + 4, Width: 28, Height: 24}
 	applyLeftBtn := gfx.Rect{X: applyRightBtn.X - 32, Y: bar.Y + 4, Width: 28, Height: 24}
 	cursorX := applyLeftBtn.X
 	surface := state.settingsColors()
@@ -456,7 +481,7 @@ func (state *model) paintComparison(canvas *gfx.Canvas, bounds gfx.Rect, view *c
 		canvas.HitWithOptions(id, rect, label, gfx.HitOptions{Role: gfx.RoleButton, Disabled: disabled})
 		return !disabled && canvas.Clicked(id)
 	}
-	if bar.Width >= 560 {
+	if bar.Width >= 660 {
 		eolBtn := gfx.Rect{X: cursorX - 42, Y: bar.Y + 4, Width: 36, Height: 24}
 		caseBtn := gfx.Rect{X: eolBtn.X - 44, Y: bar.Y + 4, Width: 40, Height: 24}
 		spaceBtn := gfx.Rect{X: caseBtn.X - 48, Y: bar.Y + 4, Width: 44, Height: 24}
@@ -479,7 +504,7 @@ func (state *model) paintComparison(canvas *gfx.Canvas, bounds gfx.Rect, view *c
 			state.notice = view.status()
 		}
 		cursorX = spaceBtn.X
-		if bar.Width >= 660 {
+		if bar.Width >= 780 {
 			semBtn := gfx.Rect{X: cursorX - 68, Y: bar.Y + 4, Width: 64, Height: 24}
 			if diffAction(compareSemanticID, semBtn, state.tr("JSON/XML", "语义归一"), view.semanticNormalized, false) {
 				state.normalizeComparisonStructured(view)
@@ -500,6 +525,21 @@ func (state *model) paintComparison(canvas *gfx.Canvas, bounds gfx.Rect, view *c
 	}
 	if diffAction(compareApplyRightID, applyRightBtn, "→", false, !canApplyRight) {
 		state.applyCompareHunkAt(view, max(0, view.current), 0, 1)
+	}
+	applyAllToRight := canApplyRight && (!canApplyLeft || state.activePane == 0)
+	allLabel := state.tr("All →", "全采纳→")
+	if !applyAllToRight && canApplyLeft {
+		allLabel = state.tr("← All", "←全采纳")
+	}
+	if diffAction(compareApplyAllID, applyAllBtn, allLabel, false, !canApplyRight && !canApplyLeft) {
+		if applyAllToRight {
+			state.applyAllCompareHunks(view, 0, 1)
+		} else {
+			state.applyAllCompareHunks(view, 1, 0)
+		}
+	}
+	if diffAction(compareCopyHunkID, copyHunkBtn, state.tr("Copy", "复制块"), false, count == 0) {
+		state.copyCurrentCompareHunk(view)
 	}
 	if diffAction(comparePrevID, prevBtn, state.tr("↑ Prev", "↑ 上一处"), false, count == 0) {
 		state.command(previousDiffCommand)
@@ -541,6 +581,9 @@ func (state *model) paintComparison(canvas *gfx.Canvas, bounds gfx.Rect, view *c
 	bridgeW := float32(8)
 	if bounds.Width >= 680 && count > 0 {
 		bridgeW = 26
+		if canApplyLeft && canApplyRight {
+			bridgeW = 38
+		}
 	}
 	position := max(120, min(bounds.Width-120-bridgeW, state.splitPosition(bounds.Width)-(bridgeW-8)/2))
 	divider := gfx.Rect{X: bounds.X + position, Y: bounds.Y, Width: bridgeW, Height: bounds.Height}
@@ -579,7 +622,7 @@ func (state *model) paintComparison(canvas *gfx.Canvas, bounds gfx.Rect, view *c
 			var previewHighlightLine func(string, int, string, []components.CodeEditorRun) []components.CodeEditorRun
 			if previewLang != "" && previewLang != ".nfo" {
 				previewHighlight = state.syntax.Highlight
-				if syntax.SupportsMultilineContext(previewLang) {
+				if syntax.SupportsMultilineContext(previewLang) && len(view.values[side]) < asyncHighlightThresholdBytes {
 					if view.previewMultiline == nil || view.previewMultiline.Mode() != strings.ToLower(previewLang) {
 						view.previewMultiline = syntax.NewMultilineHighlighter(previewLang, &state.syntax)
 					}
@@ -628,6 +671,7 @@ func (state *model) paintCompareBridgeConnectors(canvas *gfx.Canvas, divider gfx
 	canvas.Clip(gfx.Rect{X: divider.X, Y: contentTop, Width: divider.Width, Height: contentH})
 	lastPillEnd := contentTop + 2
 	appliedIdx := -1
+	appliedDir := 0 // 1 = left->right, -1 = right->left
 	for idx, h := range view.result.Hunks {
 		ly0, lok := leftEd.YAtOffset(view.offset(0, h.LeftStart))
 		ry0, rok := rightEd.YAtOffset(view.offset(1, h.RightStart))
@@ -667,33 +711,66 @@ func (state *model) paintCompareBridgeConnectors(canvas *gfx.Canvas, divider gfx
 		if pillY < lastPillEnd || pillY+18 > contentTop+contentH-2 {
 			continue
 		}
-		pill := gfx.Rect{X: divider.X + 3, Y: pillY, Width: divider.Width - 6, Height: 18}
-		btnID := compareBridgeApplyScope.At(idx)
-		arrow, hint := "→", state.tr("Apply hunk to right", "应用此差异块到右侧")
-		if !canApplyRight {
-			arrow, hint = "←", state.tr("Apply hunk to left", "应用此差异块到左侧")
-		}
-		bg, fg, border := surface.card, palette.text, palette.border
-		if idx == view.current {
-			bg, fg, border = surface.accentSoft, surface.accent, surface.accentBorder
-		}
-		if canvas.Hovered() == btnID {
-			bg, fg, border = palette.accent, surface.primaryText, palette.accent
-		}
-		canvas.RoundedBorder(pill, 4, 1, border, bg)
-		canvas.LabelCenter(arrow, pill, gfx.TextStyle{Size: 10.5, Weight: gfx.WeightSemibold, Color: fg})
-		canvas.HitWithOptions(btnID, pill, hint, gfx.HitOptions{Role: gfx.RoleButton, Hint: hint, SkipFocus: true})
-		if canvas.Clicked(btnID) {
-			appliedIdx = idx
+		if canApplyLeft && canApplyRight && divider.Width >= 36 {
+			halfW := (divider.Width - 7) / 2
+			leftPill := gfx.Rect{X: divider.X + 2, Y: pillY, Width: halfW, Height: 18}
+			rightPill := gfx.Rect{X: leftPill.X + halfW + 3, Y: pillY, Width: halfW, Height: 18}
+			lID := compareBridgeApplyLeftScp.At(idx)
+			rID := compareBridgeApplyScope.At(idx)
+			for _, item := range []struct {
+				id   gfx.ID
+				rect gfx.Rect
+				txt  string
+				hint string
+				dir  int
+			}{
+				{lID, leftPill, "←", state.tr("Accept right into left", "采用右侧块到左侧"), -1},
+				{rID, rightPill, "→", state.tr("Accept left into right", "采用左侧块到右侧"), 1},
+			} {
+				bg, fg, border := surface.card, palette.text, palette.border
+				if idx == view.current {
+					bg, fg, border = surface.accentSoft, surface.accent, surface.accentBorder
+				}
+				if canvas.Hovered() == item.id {
+					bg, fg, border = palette.accent, surface.primaryText, palette.accent
+				}
+				canvas.RoundedBorder(item.rect, 4, 1, border, bg)
+				canvas.LabelCenter(item.txt, item.rect, gfx.TextStyle{Size: 9.5, Weight: gfx.WeightSemibold, Color: fg})
+				canvas.HitWithOptions(item.id, item.rect, item.hint, gfx.HitOptions{Role: gfx.RoleButton, Hint: item.hint, SkipFocus: true})
+				if canvas.Clicked(item.id) {
+					appliedIdx, appliedDir = idx, item.dir
+				}
+			}
+		} else {
+			pill := gfx.Rect{X: divider.X + 3, Y: pillY, Width: divider.Width - 6, Height: 18}
+			btnID := compareBridgeApplyScope.At(idx)
+			arrow, hint := "→", state.tr("Apply hunk to right", "应用此差异块到右侧")
+			dir := 1
+			if !canApplyRight {
+				arrow, hint, dir = "←", state.tr("Apply hunk to left", "应用此差异块到左侧"), -1
+			}
+			bg, fg, border := surface.card, palette.text, palette.border
+			if idx == view.current {
+				bg, fg, border = surface.accentSoft, surface.accent, surface.accentBorder
+			}
+			if canvas.Hovered() == btnID {
+				bg, fg, border = palette.accent, surface.primaryText, palette.accent
+			}
+			canvas.RoundedBorder(pill, 4, 1, border, bg)
+			canvas.LabelCenter(arrow, pill, gfx.TextStyle{Size: 10.5, Weight: gfx.WeightSemibold, Color: fg})
+			canvas.HitWithOptions(btnID, pill, hint, gfx.HitOptions{Role: gfx.RoleButton, Hint: hint, SkipFocus: true})
+			if canvas.Clicked(btnID) {
+				appliedIdx, appliedDir = idx, dir
+			}
 		}
 		lastPillEnd = pillY + 21
 	}
 	canvas.Unclip()
 	if appliedIdx >= 0 {
 		view.current = appliedIdx
-		if canApplyRight {
+		if appliedDir > 0 && canApplyRight {
 			state.applyCompareHunkAt(view, appliedIdx, 0, 1)
-		} else if canApplyLeft {
+		} else if appliedDir < 0 && canApplyLeft {
 			state.applyCompareHunkAt(view, appliedIdx, 1, 0)
 		}
 	}
@@ -706,15 +783,34 @@ func (state *model) applyCurrentCompareHunk(view *compareView, fromSide, toSide 
 	state.applyCompareHunkAt(view, view.current, fromSide, toSide)
 }
 
-func (state *model) applyCompareHunkAt(view *compareView, hunkIndex, fromSide, toSide int) {
-	if view == nil || hunkIndex < 0 || hunkIndex >= len(view.result.Hunks) {
-		return
+func applyCompareEdits(doc *document.Document, targetLen int, edits []document.ReplacementEdit) error {
+	if doc == nil || len(edits) == 0 {
+		return nil
 	}
-	target := view.docs[toSide]
-	if target == nil || state.isReadOnly(target) {
-		return
+	delta := 0
+	for _, ed := range edits {
+		ed.Text = toolLineEndings.Replace(ed.Text)
+		delta += len(ed.Text) - (ed.End - ed.Start)
 	}
-	hunk := view.result.Hunks[hunkIndex]
+	if int64(targetLen+delta) >= document.LargeFileThreshold {
+		return fmt.Errorf("comparison apply exceeds the 64 MiB editable limit")
+	}
+	normalized := make([]document.ReplacementEdit, len(edits))
+	for i, ed := range edits {
+		normalized[i] = document.ReplacementEdit{
+			Start: ed.Start,
+			End:   ed.End,
+			Text:  toolLineEndings.Replace(ed.Text),
+		}
+	}
+	batch, err := doc.PrepareTargetEdits(normalized)
+	if err != nil {
+		return err
+	}
+	return batch.Apply()
+}
+
+func compareHunkReplacement(view *compareView, hunk compare.Hunk, fromSide, toSide int) document.ReplacementEdit {
 	fromStart, fromEnd := hunk.Range(fromSide)
 	toStart, toEnd := hunk.Range(toSide)
 	s0, s1 := view.offset(fromSide, fromStart), view.offset(fromSide, fromEnd)
@@ -727,13 +823,67 @@ func (state *model) applyCompareHunkAt(view *compareView, hunkIndex, fromSide, t
 	if insertText != "" && !strings.HasSuffix(insertText, "\n") && t1 < len(view.values[toSide]) {
 		insertText += "\n"
 	}
-	if _, err := applyToolReplacement(target, "Apply Diff Hunk", target.Editor.String(), t0, t1, insertText); err != nil {
+	return document.ReplacementEdit{Start: t0, End: t1, Text: insertText}
+}
+
+func (state *model) applyCompareHunkAt(view *compareView, hunkIndex, fromSide, toSide int) {
+	if view == nil || hunkIndex < 0 || hunkIndex >= len(view.result.Hunks) {
+		return
+	}
+	target := view.docs[toSide]
+	if target == nil || state.isReadOnly(target) {
+		return
+	}
+	ed := compareHunkReplacement(view, view.result.Hunks[hunkIndex], fromSide, toSide)
+	if err := applyCompareEdits(target, len(view.values[toSide]), []document.ReplacementEdit{ed}); err != nil {
 		state.notice = err.Error()
 		return
 	}
 	view.forceRefresh = true
 	view.refresh()
 	state.notice = state.tr("Applied difference to target document", "已将差异片段应用到目标文档")
+}
+
+func (state *model) applyAllCompareHunks(view *compareView, fromSide, toSide int) {
+	if view == nil || len(view.result.Hunks) == 0 {
+		return
+	}
+	target := view.docs[toSide]
+	if target == nil || state.isReadOnly(target) {
+		return
+	}
+	n := len(view.result.Hunks)
+	edits := make([]document.ReplacementEdit, 0, n)
+	for _, h := range view.result.Hunks {
+		edits = append(edits, compareHunkReplacement(view, h, fromSide, toSide))
+	}
+	if err := applyCompareEdits(target, len(view.values[toSide]), edits); err != nil {
+		state.notice = err.Error()
+		return
+	}
+	view.forceRefresh = true
+	view.refresh()
+	msg := fmt.Sprintf(state.tr("Applied all %d difference blocks", "已全部采纳 %d 处差异块"), n)
+	state.notice = msg
+	state.showToast(msg)
+}
+
+func (state *model) copyCurrentCompareHunk(view *compareView) {
+	if view == nil || len(view.result.Hunks) == 0 {
+		return
+	}
+	idx := max(0, min(view.current, len(view.result.Hunks)-1))
+	patch := compare.FormatUnifiedHunk(view.values[0], view.values[1], view.starts[0], view.starts[1], view.result.Hunks[idx])
+	if patch == "" {
+		return
+	}
+	if err := writeCompareClipboard(patch); err != nil {
+		state.notice = err.Error()
+		return
+	}
+	msg := fmt.Sprintf(state.tr("Copied diff hunk %d/%d", "已复制差异块 %d/%d"), idx+1, len(view.result.Hunks))
+	state.notice = msg
+	state.showToast(msg)
 }
 
 func canonicalizeStructuredPayload(src string) (string, bool) {

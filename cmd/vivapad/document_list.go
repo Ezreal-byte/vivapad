@@ -33,6 +33,9 @@ func (state *model) leftDockCount() int {
 	if state.outlineVisible {
 		count++
 	}
+	if state.archiveExplorer.visible {
+		count++
+	}
 	return count
 }
 

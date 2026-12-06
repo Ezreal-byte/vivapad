@@ -30,6 +30,9 @@ func (state *model) activeDock() string {
 	if state.projects.visible && state.activeLeftDock == "projects" {
 		return "projects"
 	}
+	if state.archiveExplorer.visible && state.activeLeftDock == "archive" {
+		return "archive"
+	}
 	if state.outlineVisible && state.activeLeftDock == "outline" {
 		return "outline"
 	}
@@ -59,6 +62,9 @@ func (state *model) activeDock() string {
 	}
 	if state.outlineVisible {
 		return "outline"
+	}
+	if state.archiveExplorer.visible {
+		return "archive"
 	}
 	return ""
 }
@@ -166,7 +172,7 @@ func (state *model) paintLeftDockTabs(canvas *gfx.Canvas, bounds gfx.Rect) {
 	canvas.Fill(bounds, palette.tabs)
 	canvas.Fill(gfx.Rect{X: bounds.Width - 1, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
 	canvas.Fill(gfx.Rect{Y: bounds.Y + bounds.Height - 1, Width: bounds.Width, Height: 1}, palette.border)
-	var tabs [6]struct {
+	var tabs [7]struct {
 		id    gfx.ID
 		label string
 		mode  string
@@ -212,6 +218,13 @@ func (state *model) paintLeftDockTabs(canvas *gfx.Canvas, bounds gfx.Rect) {
 			id          gfx.ID
 			label, mode string
 		}{leftDockOutlineID, "Outline", "outline"}
+		count++
+	}
+	if state.archiveExplorer.visible {
+		tabs[count] = struct {
+			id          gfx.ID
+			label, mode string
+		}{leftDockArchiveID, state.tr("Archive", "归档"), "archive"}
 		count++
 	}
 	for index, tab := range tabs[:count] {

@@ -50,6 +50,87 @@ func (diff LineDiff) PeerLine(side, line int) int {
 	return line
 }
 
+// FormatUnifiedHunk renders one Hunk as a standard unified-diff patch snippet
+// using precomputed line-start byte tables (or splitting lines if starts are nil).
+func FormatUnifiedHunk(left, right string, leftStarts, rightStarts []int, hunk Hunk) string {
+	sliceLine := func(src string, starts []int, idx int) string {
+		if idx < 0 || idx >= len(starts) {
+			return ""
+		}
+		s := starts[idx]
+		e := len(src)
+		if idx+1 < len(starts) {
+			e = starts[idx+1]
+		}
+		s = min(max(0, s), len(src))
+		e = min(max(s, e), len(src))
+		line := src[s:e]
+		line = strings.TrimSuffix(line, "\n")
+		line = strings.TrimSuffix(line, "\r")
+		return line
+	}
+	buildStarts := func(src string) []int {
+		st := []int{0}
+		for i := 0; i < len(src); i++ {
+			if src[i] == '\n' {
+				st = append(st, i+1)
+			}
+		}
+		return st
+	}
+	if len(leftStarts) == 0 {
+		leftStarts = buildStarts(left)
+	}
+	if len(rightStarts) == 0 {
+		rightStarts = buildStarts(right)
+	}
+	lCount := max(0, hunk.LeftEnd-hunk.LeftStart)
+	rCount := max(0, hunk.RightEnd-hunk.RightStart)
+	var b strings.Builder
+	b.WriteString("@@ -")
+	b.WriteString(itoaDiff(hunk.LeftStart + 1))
+	b.WriteByte(',')
+	b.WriteString(itoaDiff(lCount))
+	b.WriteString(" +")
+	b.WriteString(itoaDiff(hunk.RightStart + 1))
+	b.WriteByte(',')
+	b.WriteString(itoaDiff(rCount))
+	b.WriteString(" @@\n")
+	for i := hunk.LeftStart; i < hunk.LeftEnd; i++ {
+		b.WriteByte('-')
+		b.WriteString(sliceLine(left, leftStarts, i))
+		b.WriteByte('\n')
+	}
+	for i := hunk.RightStart; i < hunk.RightEnd; i++ {
+		b.WriteByte('+')
+		b.WriteString(sliceLine(right, rightStarts, i))
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+func itoaDiff(v int) string {
+	if v == 0 {
+		return "0"
+	}
+	neg := v < 0
+	if neg {
+		v = -v
+	}
+	var buf [20]byte
+	i := len(buf)
+	for v > 0 {
+		i--
+		buf[i] = byte('0' + v%10)
+		v /= 10
+	}
+	if neg {
+		i--
+		buf[i] = '-'
+	}
+	return string(buf[i:])
+}
+
 func DiffLines(left, right string) LineDiff {
 	return DiffLinesWithOptions(left, right, Options{})
 }

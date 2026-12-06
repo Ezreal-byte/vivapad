@@ -288,6 +288,9 @@ func (state *model) resolveTextInput(context app.TextInputContext) *app.TextInpu
 	if state.outlineVisible && state.activeDock() == "outline" && context.ID == outlineFilterID {
 		return &app.TextInput{Editor: state.ensureOutlineFilter()}
 	}
+	if state.archiveExplorer.visible && state.activeDock() == "archive" && context.ID == archiveFilterID {
+		return &app.TextInput{Editor: state.ensureArchiveFilter()}
+	}
 	if state.folderVisible && state.activeDock() == "workspace" {
 		if context.ID == folderFilterInputID {
 			return &app.TextInput{Editor: state.ensureFolderFilter()}

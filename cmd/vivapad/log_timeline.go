@@ -1,15 +1,18 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+	"vivapad/internal/crashguard"
 	"vivapad/internal/document"
 	"vivapad/internal/logfilter"
 )
@@ -32,6 +35,25 @@ type logTimelineCacheEntry struct {
 	rev      uint64
 	size     int64
 	timeline logfilter.Timeline
+}
+
+type timelineBrushState struct {
+	doc      *document.Document
+	plotRect gfx.Rect
+	buckets  int
+	dragging bool
+	dragged  bool
+	startIdx int
+	endIdx   int
+}
+
+func (b *timelineBrushState) bucketAtY(y float32) int {
+	if b.buckets <= 0 || b.plotRect.Height <= 0 {
+		return 0
+	}
+	rel := (y - b.plotRect.Y) / b.plotRect.Height
+	idx := int(rel * float32(b.buckets))
+	return min(max(0, idx), b.buckets-1)
 }
 
 func (state *model) logTimelineFor(doc *document.Document) (logfilter.Timeline, bool) {
@@ -120,12 +142,23 @@ func (state *model) paintLogTimeline(canvas *gfx.Canvas, bounds gfx.Rect, doc *d
 	barH := plotH / float32(len(tl.Buckets))
 	maxCnt := max(1, tl.MaxCount)
 	hoveredIdx := -1
+	state.timelineBrush.doc = doc
+	state.timelineBrush.plotRect = gfx.Rect{X: bounds.X + 4, Y: metaY, Width: bounds.Width - 8, Height: plotH}
+	state.timelineBrush.buckets = len(tl.Buckets)
+	brushActive := state.timelineBrush.dragging && state.timelineBrush.dragged && state.timelineBrush.doc == doc
+	brushLo, brushHi := 0, -1
+	if brushActive {
+		brushLo = min(state.timelineBrush.startIdx, state.timelineBrush.endIdx)
+		brushHi = max(state.timelineBrush.startIdx, state.timelineBrush.endIdx)
+	}
 
 	for i, b := range tl.Buckets {
 		by := metaY + float32(i)*barH
 		rowRect := gfx.Rect{X: bounds.X + 4, Y: by, Width: bounds.Width - 8, Height: max(2, barH)}
 		id := timelineBucketScope.At(i)
-		if canvas.Hovered() == id {
+		if brushActive && i >= brushLo && i <= brushHi {
+			canvas.Fill(rowRect, gfx.RGBA(99, 102, 241, 0.24))
+		} else if canvas.Hovered() == id {
 			hoveredIdx = i
 			canvas.Fill(rowRect, palette.hover)
 		}
@@ -164,15 +197,30 @@ func (state *model) paintLogTimeline(canvas *gfx.Canvas, bounds gfx.Rect, doc *d
 			hint = b.StartTime.Format("15:04:05") + " · " + hint
 		}
 		canvas.HitWithOptions(id, rowRect, hint, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true, Hint: hint})
-		if canvas.Clicked(id) {
+		if !brushActive && canvas.Clicked(id) {
 			state.jumpToTimelineBucket(doc, b)
 		}
 	}
+	if brushActive && brushLo >= 0 && brushHi < len(tl.Buckets) {
+		topY := metaY + float32(brushLo)*barH
+		botY := metaY + float32(brushHi+1)*barH
+		canvas.Fill(gfx.Rect{X: bounds.X + 4, Y: topY, Width: bounds.Width - 8, Height: 1.5}, palette.accent)
+		canvas.Fill(gfx.Rect{X: bounds.X + 4, Y: max(topY, botY-1.5), Width: bounds.Width - 8, Height: 1.5}, palette.accent)
+	}
 
-	// Footer readout for hovered bucket or total errors.
+	// Footer readout for active drag brush, hovered bucket, or total errors.
 	footerY := bounds.Y + bounds.Height - 19
 	footerText := ""
-	if hoveredIdx >= 0 && hoveredIdx < len(tl.Buckets) {
+	footerCol := palette.muted
+	if brushActive && brushLo >= 0 && brushHi < len(tl.Buckets) {
+		b0, b1 := tl.Buckets[brushLo], tl.Buckets[brushHi]
+		footerCol = palette.accent
+		if b0.HasTime && b1.HasTime {
+			footerText = fmt.Sprintf("%s→%s", b0.StartTime.Format("15:04:05"), b1.EndTime.Format("15:04:05"))
+		} else {
+			footerText = fmt.Sprintf("L%d→L%d", max(1, b0.StartLine), max(b0.StartLine+1, b1.StartLine))
+		}
+	} else if hoveredIdx >= 0 && hoveredIdx < len(tl.Buckets) {
 		hb := tl.Buckets[hoveredIdx]
 		if hb.HasTime {
 			footerText = fmt.Sprintf("%s E:%d W:%d", hb.StartTime.Format("15:04:05"), hb.Error, hb.Warn)
@@ -189,7 +237,161 @@ func (state *model) paintLogTimeline(canvas *gfx.Canvas, bounds gfx.Rect, doc *d
 	}
 	canvas.Label(canvas.FitLine(footerText, 9.5, gfx.WeightMedium, bounds.Width-12),
 		gfx.Rect{X: bounds.X + 6, Y: footerY, Width: bounds.Width - 12, Height: 16},
-		gfx.TextStyle{Size: 9.5, Mono: true, Color: palette.muted})
+		gfx.TextStyle{Size: 9.5, Mono: true, Color: footerCol})
+}
+
+func (state *model) handleTimelineBrushPointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
+	b := &state.timelineBrush
+	if b.dragging {
+		switch event.Kind {
+		case gfx.PointerMove:
+			idx := b.bucketAtY(event.Y)
+			if idx != b.endIdx {
+				b.endIdx = idx
+				if b.endIdx != b.startIdx {
+					b.dragged = true
+				}
+				return gfx.EventResult{Handled: true, Repaint: true}, true
+			}
+			if b.dragged {
+				return gfx.EventResult{Handled: true}, true
+			}
+		case gfx.PointerUp:
+			wasDragged := b.dragged
+			lo, hi := min(b.startIdx, b.endIdx), max(b.startIdx, b.endIdx)
+			doc := b.doc
+			b.dragging, b.dragged = false, false
+			if wasDragged && hi > lo && doc != nil {
+				state.sliceTimelineBucketRange(doc, lo, hi)
+				return gfx.EventResult{Handled: true, Repaint: true}, true
+			}
+		}
+		return gfx.EventResult{}, false
+	}
+	if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary &&
+		event.Target.Scope() == timelineBucketScope && b.doc != nil && b.buckets > 0 {
+		idx := b.bucketAtY(event.Y)
+		b.dragging = true
+		b.dragged = false
+		b.startIdx, b.endIdx = idx, idx
+	}
+	return gfx.EventResult{}, false
+}
+
+func (state *model) sliceTimelineBucketRange(doc *document.Document, lo, hi int) {
+	tl, ok := state.logTimelineFor(doc)
+	if !ok || lo < 0 || hi >= len(tl.Buckets) || lo > hi {
+		return
+	}
+	b0, b1 := tl.Buckets[lo], tl.Buckets[hi]
+	if b0.HasTime && b1.HasTime {
+		from := b0.StartTime
+		to := b1.EndTime
+		if hi+1 < len(tl.Buckets) && tl.Buckets[hi+1].HasTime && tl.Buckets[hi+1].StartTime.After(to) {
+			to = tl.Buckets[hi+1].StartTime
+		} else if hi == len(tl.Buckets)-1 && tl.MaxTime.After(to) {
+			to = tl.MaxTime
+		}
+		if to.Before(from) {
+			from, to = to, from
+		}
+		ui := state.ensureTimeSliceUI()
+		state.cancelTimeSliceJob()
+		ui.doc = doc
+		ui.open = false
+		ui.running = true
+		var ref time.Time
+		if bounds, has := state.detectDocumentTimeBounds(doc); has {
+			ref = bounds.First
+		}
+		opts := logfilter.TimeSliceOptions{
+			From:      from,
+			To:        to,
+			Reference: ref,
+			MaxLines:  logfilter.DefaultSliceMaxLines,
+			MaxBytes:  logfilter.DefaultSliceMaxBytes,
+		}
+		overlayReader := doc.Overlay()
+		largeReader := doc.LargeFile()
+		largeSize := doc.LargeContentLen()
+		inMemText := ""
+		if largeReader == nil && doc.Editor != nil {
+			inMemText = state.cachedDocText(doc)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		job := &timeSliceJob{doc: doc, cancel: cancel, reply: make(chan timeSliceReply, 1)}
+		ui.job = job
+		wake := state.invalidator.Invalidate
+		crashguard.Go(func() {
+			var reply timeSliceReply
+			switch {
+			case overlayReader != nil:
+				reply.result, reply.err = logfilter.SliceTimeWindowReadAt(ctx, overlayReader, overlayReader.Len(), opts)
+			case largeReader != nil:
+				reply.result, reply.err = logfilter.SliceTimeWindowReadAt(ctx, largeReader, largeSize, opts)
+			default:
+				reply.result, reply.err = logfilter.SliceTimeWindow(ctx, strings.NewReader(inMemText), opts)
+			}
+			job.reply <- reply
+			wake()
+		})
+		state.invalidator.Invalidate()
+		return
+	}
+
+	// Fallback for un-timestamped logs: slice byte range across [lo .. hi].
+	startOff := max(int64(0), b0.StartOffset)
+	var endOff int64
+	if lf := doc.LargeFile(); lf != nil {
+		total := doc.LargeContentLen()
+		endOff = total
+		if hi+1 < len(tl.Buckets) {
+			endOff = min(total, tl.Buckets[hi+1].StartOffset)
+		}
+		span := min(endOff-startOff, int64(logfilter.DefaultSliceMaxBytes))
+		if span <= 0 {
+			return
+		}
+		buf := make([]byte, span)
+		n, _ := lf.ReadAt(buf, startOff)
+		if n <= 0 {
+			return
+		}
+		state.openSlicedLogText(doc, string(buf[:n]))
+		return
+	}
+	if doc.Editor != nil {
+		raw := state.cachedDocText(doc)
+		endOff = int64(len(raw))
+		if hi+1 < len(tl.Buckets) {
+			endOff = min(endOff, tl.Buckets[hi+1].StartOffset)
+		}
+		if endOff <= startOff {
+			return
+		}
+		span := min(endOff-startOff, int64(logfilter.DefaultSliceMaxBytes))
+		state.openSlicedLogText(doc, raw[startOff:startOff+span])
+	}
+}
+
+func (state *model) openSlicedLogText(srcDoc *document.Document, textBody string) {
+	if strings.TrimSpace(textBody) == "" {
+		return
+	}
+	created := state.space.NewDocument()
+	created.Editor.Insert(textBody)
+	created.Editor.MoveTo(0, false)
+	created.Editor.ClearHistory()
+	if lang := state.languageFor(srcDoc); lang != "" {
+		state.assignKnownSyntaxLanguage(created, lang)
+	}
+	state.showInActivePane(created)
+	lines := strings.Count(textBody, "\n") + 1
+	msg := fmt.Sprintf(state.tr("Extracted %d brushed log line(s)", "已截取框选区间 %d 行日志"), lines)
+	state.notice = msg
+	state.showToast(msg)
+	state.requestEditorCommandFocus()
+	state.invalidator.Invalidate()
 }
 
 func (state *model) jumpToTimelineBucket(doc *document.Document, b logfilter.TimelineBucket) {

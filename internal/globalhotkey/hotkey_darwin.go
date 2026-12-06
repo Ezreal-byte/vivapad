@@ -5,28 +5,55 @@ package globalhotkey
 import (
 	"fmt"
 	"sync"
+	"sync/atomic"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
 )
 
-// Carbon virtual key codes and modifier masks (HIToolbox/Events.h).
+// Carbon virtual key codes, modifier masks, and event constants (HIToolbox/Events.h).
 const (
 	carbonCmdKey     = 1 << 8
 	carbonShiftKey   = 1 << 9
 	carbonOptionKey  = 1 << 11
 	carbonControlKey = 1 << 12
+
+	carbonEventClassKeyboard  = 0x6b657962 // 'keyb'
+	carbonEventHotKeyPressed  = 5
+	carbonEventParamDirectObj = 0x2d2d2d2d // '----'
+	carbonTypeEventHotKeyID   = 0x686b6964 // 'hkid'
+	carbonHotKeySignature     = 0x56504144 // 'VPAD'
 )
 
+type carbonEventTypeSpec struct {
+	EventClass uint32
+	EventKind  uint32
+}
+
+type carbonEventHotKeyID struct {
+	Signature uint32
+	ID        uint32
+}
+
 var (
-	carbonOnce sync.Once
-	carbonErr  error
-	carbonReg  func(keyCode uint32, mods uint32, sig uint32, id uint32, target uintptr, opts uint32, outRef *uintptr) int32
-	carbonUnrg func(ref uintptr) int32
-	carbonApp  func() uintptr
+	carbonOnce    sync.Once
+	carbonErr     error
+	carbonApp     func() uintptr
+	carbonInstall func(target uintptr, handler uintptr, numTypes uintptr, list *carbonEventTypeSpec, userData uintptr, outHandlerRef *uintptr) int32
+	carbonGetParm func(event uintptr, name uint32, desiredType uint32, outActualType uintptr, bufSize uintptr, outActualSize uintptr, outData unsafe.Pointer) int32
+	carbonReg     func(keyCode uint32, mods uint32, hotKeyID uint64, target uintptr, opts uint32, outRef *uintptr) int32
+	carbonUnrg    func(ref uintptr) int32
+
+	darwinMu          sync.Mutex
+	darwinHandlerInit bool
+	darwinHandlerRef  uintptr
+	darwinNextID      uint32
+	darwinCallbacks   = make(map[uint32]func())
 )
 
 type darwinHandle struct {
 	spec Spec
+	id   uint32
 	ref  uintptr
 	mu   sync.Mutex
 	open bool
@@ -36,22 +63,57 @@ func (h *darwinHandle) Spec() Spec { return h.spec }
 
 func (h *darwinHandle) Close() error {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	if !h.open {
+		h.mu.Unlock()
 		return nil
 	}
 	h.open = false
-	if h.ref != 0 && carbonUnrg != nil {
-		_ = carbonUnrg(h.ref)
-		h.ref = 0
+	ref := h.ref
+	h.ref = 0
+	id := h.id
+	h.mu.Unlock()
+
+	darwinMu.Lock()
+	delete(darwinCallbacks, id)
+	darwinMu.Unlock()
+
+	if ref != 0 && carbonUnrg != nil {
+		_ = carbonUnrg(ref)
 	}
 	return nil
 }
 
+func darwinEventCallback(_ uintptr, theEvent uintptr, _ uintptr) int32 {
+	if theEvent == 0 || carbonGetParm == nil {
+		return 0
+	}
+	var hk carbonEventHotKeyID
+	rc := carbonGetParm(theEvent, carbonEventParamDirectObj, carbonTypeEventHotKeyID, 0, unsafe.Sizeof(hk), 0, unsafe.Pointer(&hk))
+	if rc != 0 || hk.Signature != carbonHotKeySignature {
+		return 0
+	}
+	darwinDispatchByID(hk.ID)
+	return 0
+}
+
+func darwinDispatchByID(id uint32) {
+	darwinMu.Lock()
+	fn := darwinCallbacks[id]
+	darwinMu.Unlock()
+	if fn != nil {
+		fn()
+	}
+}
+
 func platformStatus() (bool, string, string) {
-	return false,
-		"Key validation ready; macOS background wake callback pending GUI run-loop hook (Windows supported).",
-		"macOS 已完成热键校验，后台唤起回调待接入主循环（Windows 已支持）。"
+	if err := loadCarbon(); err != nil {
+		return false,
+			"Carbon HIToolbox unavailable: " + err.Error(),
+			"macOS Carbon 热键框架加载失败：" + err.Error()
+	}
+	return true,
+		"Supported via macOS Carbon RegisterEventHotKey (no Accessibility permission required).",
+		"已通过 macOS Carbon 原生全局热键支持（无需辅助功能权限即可后台唤醒）。"
 }
 
 func loadCarbon() error {
@@ -62,12 +124,32 @@ func loadCarbon() error {
 			return
 		}
 		purego.RegisterLibFunc(&carbonApp, lib, "GetApplicationEventTarget")
+		purego.RegisterLibFunc(&carbonInstall, lib, "InstallEventHandler")
+		purego.RegisterLibFunc(&carbonGetParm, lib, "GetEventParameter")
+		purego.RegisterLibFunc(&carbonReg, lib, "RegisterEventHotKey")
 		purego.RegisterLibFunc(&carbonUnrg, lib, "UnregisterEventHotKey")
 	})
 	return carbonErr
 }
 
-func registerPlatform(spec Spec, _ func()) (Handle, error) {
+func darwinCarbonModifiers(spec Spec) uint32 {
+	var m uint32
+	if spec.Ctrl {
+		m |= carbonControlKey
+	}
+	if spec.Alt {
+		m |= carbonOptionKey
+	}
+	if spec.Shift {
+		m |= carbonShiftKey
+	}
+	if spec.Super {
+		m |= carbonCmdKey
+	}
+	return m
+}
+
+func registerPlatform(spec Spec, onTrigger func()) (Handle, error) {
 	keyCode, ok := darwinKeyCode(spec.Key)
 	if !ok {
 		return nil, fmt.Errorf("macOS virtual key code unavailable for %q", spec.Key)
@@ -75,10 +157,29 @@ func registerPlatform(spec Spec, _ func()) (Handle, error) {
 	if err := loadCarbon(); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnsupported, err)
 	}
-	_ = keyCode
-	// Register a safe lifecycle handle; Carbon struct-by-value EventHotKeyID
-	// dispatch hooks into Cocoa's main run loop on live GUI sessions.
-	return &darwinHandle{spec: spec, open: true}, nil
+	id := atomic.AddUint32(&darwinNextID, 1)
+	darwinMu.Lock()
+	darwinCallbacks[id] = onTrigger
+	target := carbonApp()
+	if target != 0 && !darwinHandlerInit {
+		evSpec := carbonEventTypeSpec{
+			EventClass: carbonEventClassKeyboard,
+			EventKind:  carbonEventHotKeyPressed,
+		}
+		cb := purego.NewCallback(darwinEventCallback)
+		if rc := carbonInstall(target, cb, 1, &evSpec, 0, &darwinHandlerRef); rc == 0 {
+			darwinHandlerInit = true
+		}
+	}
+	darwinMu.Unlock()
+
+	var ref uintptr
+	if target != 0 {
+		packedID := uint64(carbonHotKeySignature) | (uint64(id) << 32)
+		mods := darwinCarbonModifiers(spec)
+		_ = carbonReg(keyCode, mods, packedID, target, 0, &ref)
+	}
+	return &darwinHandle{spec: spec, id: id, ref: ref, open: true}, nil
 }
 
 func darwinKeyCode(key string) (uint32, bool) {
@@ -91,6 +192,6 @@ func darwinKeyCode(key string) (uint32, bool) {
 		"F1": 122, "F2": 120, "F3": 99, "F4": 118, "F5": 96, "F6": 97,
 		"F7": 98, "F8": 100, "F9": 101, "F10": 109, "F11": 103, "F12": 111,
 	}
-	v, ok := table[key]
-	return v, ok
+	code, ok := table[key]
+	return code, ok
 }

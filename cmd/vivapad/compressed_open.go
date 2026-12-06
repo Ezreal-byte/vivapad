@@ -15,6 +15,7 @@ type compressedDocMeta struct {
 	innerName   string
 	entryPath   string
 	entries     []string
+	entryInfos  []compressedlog.EntryInfo
 	displayName string
 	cleanup     func() error
 }
@@ -102,6 +103,7 @@ func (state *model) openPathOrCompressed(path string, openPlain func(string) err
 		innerName:   extracted.InnerName,
 		entryPath:   extracted.EntryPath,
 		entries:     extracted.Entries,
+		entryInfos:  extracted.EntryInfos,
 		displayName: extracted.DisplayName,
 		cleanup:     extracted.Cleanup,
 	}
@@ -111,6 +113,11 @@ func (state *model) openPathOrCompressed(path string, openPlain func(string) err
 	}
 	state.readOnly[doc] = true
 	state.assignKnownSyntaxLanguage(doc, syntax.InferModeFromFilename(extracted.InnerName))
+	if len(extracted.EntryInfos) > 1 {
+		state.seedArchiveExplorerFor(extracted.ArchivePath, extracted.EntryInfos)
+		state.archiveExplorer.visible = true
+		state.activeLeftDock = "archive"
+	}
 	msg := fmt.Sprintf(state.tr("Stream-opened %s (Read-Only)", "已零解压流式直开 %s（只读）"), extracted.DisplayName)
 	state.notice = msg
 	state.showToast(msg)
@@ -132,8 +139,18 @@ func (state *model) cycleCompressedArchiveEntry(doc *document.Document) {
 			break
 		}
 	}
-	nextEntry := meta.entries[(curIdx+1)%len(meta.entries)]
-	extracted, err := compressedlog.OpenEntryToTemp(meta.archivePath, nextEntry, compressedlog.MaxDecompressedBytes)
+	state.openCompressedArchiveEntry(doc, meta.entries[(curIdx+1)%len(meta.entries)])
+}
+
+func (state *model) openCompressedArchiveEntry(doc *document.Document, targetEntry string) {
+	if doc == nil || state.compressedArchives == nil {
+		return
+	}
+	meta := state.compressedArchives[doc]
+	if meta == nil || targetEntry == "" || targetEntry == meta.entryPath {
+		return
+	}
+	extracted, err := compressedlog.OpenEntryToTemp(meta.archivePath, targetEntry, compressedlog.MaxDecompressedBytes)
 	if err != nil {
 		state.notice = err.Error()
 		return
@@ -151,11 +168,16 @@ func (state *model) cycleCompressedArchiveEntry(doc *document.Document) {
 		return
 	}
 	opened := state.space.Current()
+	entryInfos := extracted.EntryInfos
+	if len(entryInfos) == 0 {
+		entryInfos = meta.entryInfos
+	}
 	state.compressedArchives[opened] = &compressedDocMeta{
 		archivePath: extracted.ArchivePath,
 		innerName:   extracted.InnerName,
 		entryPath:   extracted.EntryPath,
 		entries:     extracted.Entries,
+		entryInfos:  entryInfos,
 		displayName: extracted.DisplayName,
 		cleanup:     extracted.Cleanup,
 	}

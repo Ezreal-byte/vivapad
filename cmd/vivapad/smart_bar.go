@@ -126,7 +126,10 @@ func (state *model) detectSmartPill(doc *document.Document, value string) (smart
 			}
 		}
 	}
-	isJSONL := looksLikeJSONLines(value)
+	isJSONL := false
+	if !doc.Lightweight() && doc.LargeFile() == nil {
+		isJSONL = looksLikeJSONLines(value)
+	}
 	// 2a-extra. Escaped or Dirty JSON auto-rescue pill (skip valid multi-line JSONL streams).
 	if !isJSONL && !doc.Lightweight() && doc.LargeFile() == nil && len(value) >= 12 && len(value) <= 256<<10 {
 		trimmed := strings.TrimSpace(value)
@@ -154,7 +157,7 @@ func (state *model) detectSmartPill(doc *document.Document, value string) (smart
 		}
 	}
 	// 2b. Minified single-line XML (>= 80 bytes).
-	if (lang == ".xml" || (strings.HasPrefix(strings.TrimSpace(value), "<") && strings.Contains(value, "</"))) && !doc.Lightweight() && doc.LargeFile() == nil {
+	if !doc.Lightweight() && doc.LargeFile() == nil && len(value) <= 2<<20 && (lang == ".xml" || (strings.HasPrefix(strings.TrimSpace(value), "<") && strings.Contains(value, "</"))) {
 		trimmed := strings.TrimSpace(value)
 		if len(trimmed) >= 80 && !strings.Contains(trimmed, "\n") && strings.HasPrefix(trimmed, "<") && strings.HasSuffix(trimmed, ">") {
 			if formatted, err := texttools.FormatXML(trimmed, "  "); err == nil && formatted != trimmed && dismissed != "minified-xml" {
@@ -275,11 +278,21 @@ func (state *model) detectSmartPill(doc *document.Document, value string) (smart
 }
 
 func looksLikeJSONLines(value string) bool {
-	if !strings.Contains(value, "\n") {
+	if len(value) > 256<<10 {
+		value = value[:256<<10]
+	}
+	if strings.IndexByte(value, '\n') < 0 {
 		return false
 	}
 	checked := 0
-	for _, raw := range strings.Split(value, "\n") {
+	rem := value
+	for rem != "" {
+		var raw string
+		if nl := strings.IndexByte(rem, '\n'); nl >= 0 {
+			raw, rem = rem[:nl], rem[nl+1:]
+		} else {
+			raw, rem = rem, ""
+		}
 		line := strings.TrimSpace(raw)
 		if line == "" {
 			continue

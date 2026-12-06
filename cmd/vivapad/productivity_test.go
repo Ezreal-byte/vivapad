@@ -105,7 +105,12 @@ func TestProductivityErrorsAndLargeReadOnlyProtection(t *testing.T) {
 			t.Fatalf("size %d did not block tools: %s", size, state.notice)
 		}
 		state.command(compareSavedCommand)
-		if state.comparison != nil || !strings.Contains(state.notice, "large") {
+		if int64(size) < document.LargeFileThreshold {
+			if state.comparison == nil {
+				t.Fatalf("size %d below LargeFileThreshold should allow compare: %s", size, state.notice)
+			}
+			state.command(clearCompareCommand)
+		} else if state.comparison != nil || !strings.Contains(state.notice, "large") {
 			t.Fatalf("size %d did not block compare: %s", size, state.notice)
 		}
 		if large := big.LargeFile(); large != nil {

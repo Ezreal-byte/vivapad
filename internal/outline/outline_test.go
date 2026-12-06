@@ -23,6 +23,14 @@ func TestParseJSONOutlineAndPaths(t *testing.T) {
 	if len(flat) != 4 || flat[3].Node.Path != "$.users[1].name" {
 		t.Fatalf("filtered flatten = %+v", flat)
 	}
+
+	streamNodes, _, err := ParseJSONStreamString(`{"http.status": 200, "k8s-pod": {"id": "a1"}}`, 100, 6)
+	if err != nil || len(streamNodes) != 2 {
+		t.Fatalf("ParseJSONStreamString special keys: nodes=%+v err=%v", streamNodes, err)
+	}
+	if streamNodes[0].Path != "$['http.status']" || streamNodes[1].Path != "$['k8s-pod']" || streamNodes[1].Children[0].Path != "$['k8s-pod'].id" {
+		t.Fatalf("unexpected bracketed stream JSONPaths: %+v", streamNodes)
+	}
 }
 
 func TestParseXMLOutlineAndXPaths(t *testing.T) {

@@ -14,6 +14,10 @@ func TestDiffLinesSeparatesChangeBlocks(t *testing.T) {
 	if !reflect.DeepEqual(result.Hunks, want) {
 		t.Fatalf("hunks = %v, want %v", result.Hunks, want)
 	}
+	patch := FormatUnifiedHunk("zero\nold\nanchor\ndelete\nanchor2\nlast\n", "zero\nnew\nanchor\nanchor2\ninsert\nlast\n", nil, nil, result.Hunks[0])
+	if patch != "@@ -2,1 +2,1 @@\n-old\n+new\n" {
+		t.Fatalf("FormatUnifiedHunk = %q", patch)
+	}
 	for _, item := range []struct{ side, line, want int }{{0, 4, 3}, {1, 3, 4}, {0, 5, 5}, {1, 4, 5}, {0, 6, 6}} {
 		if got := result.PeerLine(item.side, item.line); got != item.want {
 			t.Errorf("PeerLine(%d, %d) = %d, want %d", item.side, item.line, got, item.want)

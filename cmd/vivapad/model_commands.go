@@ -347,6 +347,8 @@ func (state *model) command(command string) {
 		state.documentListVisible, state.activeLeftDock, state.documentListFocusRequested = true, "documents", true
 	case outlinePanelCommand:
 		state.toggleOutlinePanel()
+	case archiveExplorerCommand:
+		state.toggleArchiveExplorer()
 	case markdownPreviewCommand:
 		state.markdownPreviewOpen = !state.markdownPreviewOpen
 		if state.markdownPreviewOpen && state.splitEnabled {
@@ -854,6 +856,16 @@ func (state *model) command(command string) {
 		state.savePreferences()
 	case stickyScrollCommand:
 		state.stickyScroll = !state.stickyScroll
+		state.savePreferences()
+	case fontLigaturesCommand:
+		state.fontLigatures = !state.fontLigatures
+		state.savePreferences()
+	case smoothWheelCommand:
+		state.smoothWheel = !state.smoothWheel
+		if !state.smoothWheel {
+			state.wheelSmooth[0].Reset()
+			state.wheelSmooth[1].Reset()
+		}
 		state.savePreferences()
 	case localHistoryCommand:
 		state.openLocalHistoryDialog()

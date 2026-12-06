@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
@@ -140,6 +141,40 @@ func (state *model) cachedLightweightPlainASCII(doc *document.Document, value st
 	return plain
 }
 
+func (state *model) shouldUseShapedEditor(doc *document.Document, value string) bool {
+	if doc == nil {
+		return true
+	}
+	if doc.RTL {
+		return true
+	}
+	if doc.Lightweight() && state.cachedLightweightPlainASCII(doc, value) {
+		return false
+	}
+	if !state.fontLigatures && state.cachedLightweightPlainASCII(doc, value) {
+		return false
+	}
+	return true
+}
+
+func (state *model) advanceSmoothWheel(canvas *gfx.Canvas, pane int) {
+	if pane < 0 || pane > 1 || !state.wheelSmooth[pane].Active() {
+		return
+	}
+	now := time.Now()
+	if state.clock != nil {
+		now = state.clock()
+	}
+	delta, active := state.wheelSmooth[pane].Step(now)
+	if delta != 0 {
+		_ = state.codeEditorForPane(pane).Scroll(gfx.ScrollEvent{DeltaY: delta, Precise: true})
+		state.syncScrollFrom(pane)
+	}
+	if active {
+		canvas.RequestFrame()
+	}
+}
+
 func (state *model) paintPane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc *document.Document) {
 	if state.isCSVTableActive(doc) {
 		state.paintCSVTable(canvas, bounds, pane, doc)
@@ -183,12 +218,13 @@ func (state *model) paintPane(canvas *gfx.Canvas, bounds gfx.Rect, pane int, doc
 	if (doc.Lightweight() || len(value) >= plainASCIICacheThresholdBytes) && state.cachedLightweightPlainASCII(doc, value) {
 		representations = nil
 	}
+	state.advanceSmoothWheel(canvas, pane)
 	showEmptyLaunchpad := !state.splitEnabled && !state.distractionFree && !state.postIt.active &&
 		len(state.space.Documents) == 1 && state.space.IsSoleBlankUntitled() && doc.Editor.RuneCount() == 0 &&
 		!state.editorCommandFocusBlocked() && state.commandPalette == nil
 	snapshot := components.CodeEditorSnapshot{
 		ID: id, Label: "Text editor", Value: value,
-		ShapedBidi: true, Direction: editorDirection(doc),
+		ShapedBidi: state.shouldUseShapedEditor(doc, value), Direction: editorDirection(doc),
 		ReadOnly:       state.isReadOnly(doc),
 		MarkerGutter:   true,
 		ShowCaret:      selection.Start == selection.End,
@@ -422,7 +458,9 @@ func (state *model) paintCloseDialog(canvas *gfx.Canvas, size gfx.Size) {
 	width := float32(388)
 	x, y := (size.Width-width)/2, (size.Height-158)/2
 	state.paintDialogSurface(canvas, gfx.Rect{X: x, Y: y, Width: width, Height: 158})
-	state.interfaceLabel(canvas, fmt.Sprintf(state.tr("Save changes to %s?", "保存对 %s 的修改？"), state.space.Documents[state.pendingClose].Name), gfx.Rect{X: x + 20, Y: y + 18, Width: width - 40, Height: 30}, palette.text, 15)
+	closeTitle := fmt.Sprintf(state.tr("Save changes to %s?", "保存对 %s 的修改？"), state.localizedUntitledName(state.space.Documents[state.pendingClose]))
+	closeTitle = canvas.FitLine(closeTitle, state.interfaceSize(15), gfx.WeightRegular, width-40)
+	state.interfaceLabel(canvas, closeTitle, gfx.Rect{X: x + 20, Y: y + 18, Width: width - 40, Height: 30}, palette.text, 15)
 	state.interfaceLabel(canvas, state.tr("Your changes will be lost if you discard them.", "放弃后，未保存的修改将丢失。"), gfx.Rect{X: x + 20, Y: y + 56, Width: width - 40, Height: 25}, palette.muted, 12)
 	buttons := []struct {
 		id    gfx.ID

@@ -21,6 +21,7 @@ var (
 	outlineExpandAllID    = tree.ID(page, "outline-expand-all")
 	outlineCollapseAllID  = tree.ID(page, "outline-collapse-all")
 	outlineQueryExtractID = tree.ID(page, "outline-query-extract")
+	outlineRowCopyScope   = tree.Sub(page, tree.Name("outline-row-copy"))
 )
 
 func (state *model) ensureOutlineFilter() *text.Editor {
@@ -147,7 +148,7 @@ func (state *model) paintOutlinePanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 	}
 
 	subBtn := gfx.Rect{X: bounds.Width - 28 - copyBtnW*2 - 4, Y: bounds.Y + 5, Width: copyBtnW, Height: 22}
-	subEnabled := hasSelectedNode && doc != nil && doc.Editor != nil
+	subEnabled := hasSelectedNode && doc != nil && (doc.Editor != nil || doc.LargeFile() != nil)
 	subBg, subFg := palette.toolbar, palette.text
 	if !subEnabled {
 		subFg = palette.muted
@@ -158,7 +159,12 @@ func (state *model) paintOutlinePanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 	canvas.LabelCenter(canvas.FitLine(state.tr("Copy Subtree", "复制子树"), 10, gfx.WeightRegular, subBtn.Width-6), subBtn, gfx.TextStyle{Size: 10, Color: subFg})
 	canvas.HitWithOptions(outlineCopySubtreeID, subBtn, state.tr("Copy Subtree", "复制子树"), gfx.HitOptions{Role: gfx.RoleButton, Disabled: !subEnabled, SkipFocus: true})
 	if subEnabled && canvas.Clicked(outlineCopySubtreeID) {
-		sub := outline.ExtractSubtree(doc.Editor.String(), selectedNode)
+		sub := ""
+		if lf := doc.LargeFile(); lf != nil {
+			sub = outline.ExtractSubtreeReaderAt(lf, doc.LargeContentLen(), selectedNode, 4<<20)
+		} else if doc.Editor != nil {
+			sub = outline.ExtractSubtree(state.cachedDocText(doc), selectedNode)
+		}
 		if sub != "" {
 			fn := state.outlineCopyFn
 			if fn == nil {
@@ -249,7 +255,7 @@ func (state *model) paintOutlinePanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 	surface := state.settingsColors()
 	treeTop := bounds.Y + 72
 	if outline.IsPathQuery(query) && supported && err == nil && doc != nil && doc.Editor != nil {
-		qRes, qErr := outline.Query(doc.Editor.String(), state.languageFor(doc), query)
+		qRes, qErr := outline.Query(state.cachedDocText(doc), state.languageFor(doc), query)
 		qH := float32(118)
 		if qErr != nil {
 			qH = 52
@@ -317,16 +323,19 @@ func (state *model) paintOutlinePanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 	jumpLine := 0
 	togglePath := ""
 	toggleCur := false
+	copiedRowPath := ""
 
 	for pos := state.outlineOffset; pos < len(state.outlineFlat) && pos-state.outlineOffset < state.outlinePageRows; pos++ {
 		item := state.outlineFlat[pos]
 		row := gfx.Rect{X: 4, Y: rowArea.Y + float32(pos-state.outlineOffset)*23, Width: rowArea.Width - 7, Height: 23}
 		rowID := outlineRowScope.At(pos & functionRowIndexMask)
+		copyRowID := outlineRowCopyScope.At(pos & functionRowIndexMask)
 		selected := item.Node.Path == state.outlineSelectedPath && state.outlineSelectedPath != ""
+		rowHovered := canvas.Hovered() == rowID || canvas.Hovered() == copyRowID
 		if selected {
 			canvas.Rounded(row, 5, palette.selectedRow)
 			canvas.Rounded(gfx.Rect{X: row.X + 2, Y: row.Y + 4, Width: 2, Height: row.Height - 8}, 1, palette.accent)
-		} else if canvas.Hovered() == rowID {
+		} else if rowHovered {
 			canvas.Rounded(row, 5, palette.hover)
 		}
 
@@ -352,14 +361,26 @@ func (state *model) paintOutlinePanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 		labelX := row.X + 22 + indent
 		lineHint := ":" + strconv.Itoa(item.Node.Line)
 		hintW := canvas.TextWidth(lineHint, 10) + 6
-		labelW := max(16, row.X+row.Width-labelX-hintW-6)
+		actionReserve := hintW
+		showInlineCopy := item.Node.Path != "" && (rowHovered || selected)
+		copyPill := gfx.Rect{X: row.X + row.Width - 22, Y: row.Y + 3, Width: 18, Height: 17}
+		if showInlineCopy {
+			actionReserve = 24
+		}
+		labelW := max(16, row.X+row.Width-labelX-actionReserve-6)
 		labelText := canvas.FitLine(item.Node.Label, 11, gfx.WeightRegular, labelW)
 		state.interfaceLabel(canvas, labelText, gfx.Rect{X: labelX, Y: row.Y, Width: labelW, Height: row.Height}, palette.text, 11)
-		canvas.Label(lineHint, gfx.Rect{X: row.X + row.Width - hintW, Y: row.Y, Width: hintW, Height: row.Height}, gfx.TextStyle{Size: 10, Color: palette.muted})
+		if !showInlineCopy {
+			canvas.Label(lineHint, gfx.Rect{X: row.X + row.Width - hintW, Y: row.Y, Width: hintW, Height: row.Height}, gfx.TextStyle{Size: 10, Color: palette.muted})
+		}
 
-		hitRect := gfx.Rect{X: labelX - 2, Y: row.Y, Width: max(12, row.X+row.Width-labelX+2), Height: row.Height}
+		hitRight := row.X + row.Width
+		if showInlineCopy {
+			hitRight = copyPill.X - 2
+		}
+		hitRect := gfx.Rect{X: labelX - 2, Y: row.Y, Width: max(12, hitRight-(labelX-2)), Height: row.Height}
 		if !item.HasChildren {
-			hitRect = row
+			hitRect = gfx.Rect{X: row.X, Y: row.Y, Width: max(12, hitRight-row.X), Height: row.Height}
 		}
 		canvas.HitWithOptions(rowID, hitRect, item.Node.Label, gfx.HitOptions{
 			Role: gfx.RoleButton,
@@ -369,6 +390,16 @@ func (state *model) paintOutlinePanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 			jumpOffset = item.Node.Offset
 			jumpPath = item.Node.Path
 			jumpLine = item.Node.Line
+		}
+		if showInlineCopy {
+			if canvas.Hovered() == copyRowID {
+				canvas.Rounded(copyPill, 4, palette.toolbarHover)
+			}
+			canvas.DrawIcon(copyIcon, copyPill.Inset(gfx.All(2.5)), palette.muted)
+			copyRowLabel := state.tr("Copy path ", "复制路径 ") + item.Node.Path
+			if hitButton(canvas, copyRowID, copyPill, copyRowLabel) {
+				copiedRowPath = item.Node.Path
+			}
 		}
 	}
 
@@ -391,14 +422,39 @@ func (state *model) paintOutlinePanel(canvas *gfx.Canvas, bounds gfx.Rect) {
 		state.outlineExpanded[togglePath] = !toggleCur
 		state.invalidator.Invalidate()
 	}
-	if jumpPath != "" && doc != nil && doc.Editor != nil {
+	if copiedRowPath != "" {
+		state.outlineSelectedPath = copiedRowPath
+		fn := state.outlineCopyFn
+		if fn == nil {
+			fn = app.SetClipboardText
+		}
+		if err := fn(copiedRowPath); err == nil {
+			msg := state.tr("Copied path: ", "已复制路径：") + copiedRowPath
+			state.notice = msg
+			state.showToast(msg)
+		}
+	}
+	if jumpPath != "" && doc != nil {
 		state.outlineSelectedPath = jumpPath
 		state.outlineSelectedLine = jumpLine
-		val := doc.Editor.String()
-		off := min(max(0, jumpOffset), len(val))
-		doc.Editor.MoveTo(doc.Editor.RuneIndex(off), false)
-		state.codeEditor().Reveal(off)
-		state.focusEditorOnTabClick(canvas)
-		state.invalidator.Invalidate()
+		if lf := doc.LargeFile(); lf != nil {
+			v := state.largeView(doc, state.activePane)
+			target := max(1, jumpLine)
+			if prog := lf.Progress(); target <= 1 && jumpOffset > 0 && prog.Size > 0 && prog.Lines > 1 {
+				ratio := float64(jumpOffset) / float64(prog.Size)
+				target = max(1, min(prog.Lines, int(ratio*float64(prog.Lines))+1))
+			}
+			v.top = target
+			v.fraction = 0
+			state.focusEditorOnTabClick(canvas)
+			state.invalidator.Invalidate()
+		} else if doc.Editor != nil {
+			val := state.cachedDocText(doc)
+			off := min(max(0, jumpOffset), len(val))
+			doc.Editor.MoveTo(doc.Editor.RuneIndex(off), false)
+			state.codeEditor().Reveal(off)
+			state.focusEditorOnTabClick(canvas)
+			state.invalidator.Invalidate()
+		}
 	}
 }

@@ -1,4 +1,5 @@
 build/
+*.test
 .DS_Store
 
 # Local requirements, plans, evidence and screenshots never enter public Git.

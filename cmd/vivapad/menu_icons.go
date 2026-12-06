@@ -205,7 +205,7 @@ func menuCommandIcon(command string) (gfx.Icon, bool) {
 	case "Change History":
 		return historyIcon, true
 
-	case "Document List", "Document Map":
+	case "Document List", "Document Map", archiveExplorerCommand:
 		return sidebarIcon, true
 	case "Function List", outlinePanelCommand:
 		return codeIcon, true

@@ -76,6 +76,8 @@ func (state *model) applyPreferences(stored preferences.State) {
 	state.autoDetectLanguage = stored.AutoDetectLanguage
 	state.editorConfigEnabled = stored.EditorConfigEnabled
 	state.stickyScroll = !stored.StickyScrollDisabled
+	state.fontLigatures = !stored.FontLigaturesDisabled
+	state.smoothWheel = !stored.SmoothScrollDisabled
 	state.prefsCustomWidth = float32(stored.PrefsWidth)
 	state.prefsCustomHeight = float32(stored.PrefsHeight)
 	state.leftDockCustomWidth = float32(stored.LeftDockWidth)
@@ -117,21 +119,23 @@ func (state *model) currentPreferences() preferences.State {
 		ShowWhitespace: state.showWhitespace, ShowEOL: state.showEOL, ShowIndentGuides: state.showIndentGuides, ShowWrapSymbol: state.showWrapSymbol,
 		ShowNonPrinting: state.showNonPrinting, ShowControls: state.showControls,
 		NPCMode: state.npcMode, NPCIncludeControls: state.npcIncludeControls,
-		ChangeHistoryView:    state.changeHistoryView,
-		EditorFontFamily:     state.editorFontFamily,
-		RainbowCSV:           state.rainbowCSV,
-		AutoDetectLanguage:   state.autoDetectLanguage,
-		EditorConfigEnabled:  state.editorConfigEnabled,
-		StickyScrollDisabled: !state.stickyScroll,
-		PrefsWidth:           int(state.prefsCustomWidth),
-		PrefsHeight:          int(state.prefsCustomHeight),
-		LeftDockWidth:        int(state.leftDockCustomWidth),
-		ResultPanelHeight:    int(state.resultCustomHeight),
-		FindHistory:          append([]string(nil), state.searchAssist.findHistory...),
-		ReplaceHistory:       append([]string(nil), state.searchAssist.replaceHistory...),
-		AutoSaveMode:         state.autoSave.normalizedMode(),
-		AutoSaveDelayMs:      state.autoSave.delayMs,
-		Print:                state.printSettings,
-		WebSearch:            state.webSearch,
+		ChangeHistoryView:     state.changeHistoryView,
+		EditorFontFamily:      state.editorFontFamily,
+		RainbowCSV:            state.rainbowCSV,
+		AutoDetectLanguage:    state.autoDetectLanguage,
+		EditorConfigEnabled:   state.editorConfigEnabled,
+		StickyScrollDisabled:  !state.stickyScroll,
+		FontLigaturesDisabled: !state.fontLigatures,
+		SmoothScrollDisabled:  !state.smoothWheel,
+		PrefsWidth:            int(state.prefsCustomWidth),
+		PrefsHeight:           int(state.prefsCustomHeight),
+		LeftDockWidth:         int(state.leftDockCustomWidth),
+		ResultPanelHeight:     int(state.resultCustomHeight),
+		FindHistory:           append([]string(nil), state.searchAssist.findHistory...),
+		ReplaceHistory:        append([]string(nil), state.searchAssist.replaceHistory...),
+		AutoSaveMode:          state.autoSave.normalizedMode(),
+		AutoSaveDelayMs:       state.autoSave.delayMs,
+		Print:                 state.printSettings,
+		WebSearch:             state.webSearch,
 	}
 }

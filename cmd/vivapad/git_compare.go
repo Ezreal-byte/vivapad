@@ -77,6 +77,7 @@ func (state *model) compareWithGitHEAD() {
 		return
 	}
 	view := &compareView{
+		owner:         state,
 		current:       -1,
 		wasSplit:      state.splitEnabled,
 		positionDirty: true,

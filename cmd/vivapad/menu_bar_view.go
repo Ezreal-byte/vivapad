@@ -608,10 +608,16 @@ func (state *model) menuSelected(command string) bool {
 		return state.documentListVisible
 	case outlinePanelCommand:
 		return state.outlineVisible
+	case archiveExplorerCommand:
+		return state.archiveExplorer.visible
 	case markdownPreviewCommand:
 		return state.markdownPreviewOpen
 	case stickyScrollCommand:
 		return state.stickyScroll
+	case fontLigaturesCommand:
+		return state.fontLigatures
+	case smoothWheelCommand:
+		return state.smoothWheel
 	case csvTableCommand:
 		return state.isCSVTableActive(doc)
 	case characterPanelCommand:

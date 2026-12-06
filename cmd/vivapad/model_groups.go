@@ -28,6 +28,7 @@ import (
 	"vivapad/internal/syntax"
 	"vivapad/internal/themeimport"
 	"vivapad/internal/websearch"
+	"vivapad/internal/wheelsmooth"
 	"vivapad/internal/workbench"
 )
 
@@ -297,10 +298,12 @@ type modelTabDockState struct {
 	splitHeight                float32
 	activeBottomDock           string
 	outlineVisible             bool
+	archiveExplorer            archiveExplorerState
 	folderVisible              bool
 	documentMapVisible         bool
 	documentMapDragging        bool
 	documentMapContent         gfx.Rect
+	timelineBrush              timelineBrushState
 	documentMapViewHeight      float32
 	functionListVisible        bool
 	documentListVisible        bool
@@ -512,6 +515,10 @@ type modelEditorAuxState struct {
 	requestDecoration       func(bool, func(error)) error
 	customTitlebar          bool
 	testTitlebarInsets      *[2]float32
+	fontLigatures           bool
+	smoothWheel             bool
+	forceSmoothWheel        bool
+	wheelSmooth             [2]wheelsmooth.Smoother
 	postIt                  postItMode
 	characterVisible        bool
 	characterHTML           bool

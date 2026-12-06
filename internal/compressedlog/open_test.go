@@ -132,4 +132,21 @@ func TestOpenToTempZipAndTarGzMultiEntry(t *testing.T) {
 	if tgzExt.InnerName != "api-server.log" || len(tgzExt.Entries) != 2 {
 		t.Fatalf("unexpected tar.gz result: %+v", tgzExt)
 	}
+
+	tgzBatch, tgzBatchCleanup, err := ExtractEntriesToTemp(tgzPath, []string{"pods/api-server.log", "meta/config.yaml"}, MaxDecompressedBytes)
+	if err != nil {
+		t.Fatalf("ExtractEntriesToTemp tar.gz: %v", err)
+	}
+	if len(tgzBatch) != 2 || tgzBatch[0].InnerName != "api-server.log" || tgzBatch[1].InnerName != "config.yaml" {
+		t.Fatalf("unexpected tar.gz batch extraction: %+v", tgzBatch)
+	}
+	_ = tgzBatchCleanup()
+
+	filtered := FilterEntries(tgzExt.EntryInfos, "api-server")
+	if len(filtered) != 1 || filtered[0].Name != "api-server.log" {
+		t.Fatalf("FilterEntries = %+v", filtered)
+	}
+	if got := FormatEntrySize(2048); got != "2.0K" {
+		t.Fatalf("FormatEntrySize(2048) = %q, want 2.0K", got)
+	}
 }
