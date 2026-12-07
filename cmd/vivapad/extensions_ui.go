@@ -529,17 +529,24 @@ func (state *model) paintExtensionsDialog(canvas *gfx.Canvas, size gfx.Size) {
 	importW := state.settingsButtonWidth(canvas, importLabel)
 	if rx+importW <= x+width-20 {
 		if state.settingsButton(canvas, extImportID, gfx.Rect{X: rx, Y: y + 48, Width: importW, Height: 26}, importLabel, false) {
-			chosen, err := chooseImportExtension(state.tr("Select manifest.json or extension folder", "选择 manifest.json 或扩展目录"))
-			if err != nil {
-				if !errors.Is(err, app.ErrCanceled) {
-					es.notice = err.Error()
+			canvas.AfterPaint(func() {
+				done, ok := state.beginNativePicker()
+				if !ok {
+					return
 				}
-			} else if id, err := extension.ImportExtension(es.extDir, chosen); err != nil {
-				es.notice = err.Error()
-			} else {
-				state.reloadExtensions()
-				es.notice = state.tr("Imported extension: ", "已导入扩展：") + id
-			}
+				defer done()
+				chosen, err := chooseImportExtension(state.tr("Select manifest.json or extension folder", "选择 manifest.json 或扩展目录"))
+				if err != nil {
+					if !errors.Is(err, app.ErrCanceled) {
+						es.notice = err.Error()
+					}
+				} else if id, err := extension.ImportExtension(es.extDir, chosen); err != nil {
+					es.notice = err.Error()
+				} else {
+					state.reloadExtensions()
+					es.notice = state.tr("Imported extension: ", "已导入扩展：") + id
+				}
+			})
 		}
 	}
 

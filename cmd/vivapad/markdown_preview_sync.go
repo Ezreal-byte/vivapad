@@ -222,7 +222,7 @@ func (state *model) paintMarkdownHeaderControls(canvas *gfx.Canvas, header gfx.R
 		canvas.RoundedBorder(exportBtn, 4, 1, palette.border, exportBg)
 		canvas.LabelCenter(exportLabel, exportBtn, gfx.TextStyle{Size: 10, Weight: gfx.WeightMedium, Color: palette.text})
 		if hitButton(canvas, markdownExportHTMLID, exportBtn, state.tr("Export Markdown to HTML", "导出为独立 HTML 文件")) {
-			state.exportMarkdownHTML()
+			canvas.AfterPaint(state.exportMarkdownHTML)
 		}
 	}
 

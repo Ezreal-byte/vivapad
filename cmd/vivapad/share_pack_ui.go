@@ -289,18 +289,25 @@ func (state *model) paintSharePackDialog(canvas *gfx.Canvas, size gfx.Size) {
 	bw := min(float32(138), (sec1.Width-44)/3)
 	if state.paintDialogButton(canvas, shareExportFileID, gfx.Rect{X: sec1.X + 14, Y: btnY, Width: bw, Height: btnH},
 		state.tr("Export Pack…", "导出分享包…"), true, false) {
-		path, err := app.SaveFile(app.SaveFileOptions{
-			Title:         state.tr("Export VivaPad Share Pack", "导出 VivaPad 分享包"),
-			SuggestedName: "team.vivapad-pack.json",
-		})
-		if err == nil && strings.TrimSpace(path) != "" {
-			if serr := sharepack.SaveFile(path, state.buildSharePack()); serr != nil {
-				state.sharePackUI.statusText = serr.Error()
-			} else {
-				state.sharePackUI.statusText = state.tr("Exported: ", "已导出：") + filepath.Base(path)
-				state.showToast(state.tr("Share pack exported", "分享包已导出，可直接发群里"))
+		canvas.AfterPaint(func() {
+			done, ok := state.beginNativePicker()
+			if !ok {
+				return
 			}
-		}
+			defer done()
+			path, err := app.SaveFile(app.SaveFileOptions{
+				Title:         state.tr("Export VivaPad Share Pack", "导出 VivaPad 分享包"),
+				SuggestedName: "team.vivapad-pack.json",
+			})
+			if err == nil && strings.TrimSpace(path) != "" {
+				if serr := sharepack.SaveFile(path, state.buildSharePack()); serr != nil {
+					state.sharePackUI.statusText = serr.Error()
+				} else {
+					state.sharePackUI.statusText = state.tr("Exported: ", "已导出：") + filepath.Base(path)
+					state.showToast(state.tr("Share pack exported", "分享包已导出，可直接发群里"))
+				}
+			}
+		})
 	}
 	if state.paintDialogButton(canvas, shareCopyJSONID, gfx.Rect{X: sec1.X + 22 + bw, Y: btnY, Width: bw, Height: btnH},
 		state.tr("Copy JSON", "复制 JSON"), false, false) {
@@ -316,22 +323,29 @@ func (state *model) paintSharePackDialog(canvas *gfx.Canvas, size gfx.Size) {
 	}
 	if state.paintDialogButton(canvas, shareImportFileID, gfx.Rect{X: sec1.X + 30 + 2*bw, Y: btnY, Width: bw, Height: btnH},
 		state.tr("Import Pack…", "导入分享包…"), false, false) {
-		paths, err := app.OpenFiles(app.OpenFileOptions{
-			Title:         state.tr("Import VivaPad Share Pack", "导入 VivaPad 分享包"),
-			AllowMultiple: false,
-		})
-		if err == nil && len(paths) > 0 {
-			sum, ierr := state.importSharePackFromFile(paths[0])
-			if ierr != nil {
-				state.sharePackUI.statusText = ierr.Error()
-			} else {
-				state.sharePackUI.statusText = fmt.Sprintf(
-					state.tr("Imported %d themes, %d rule sets, %d snippets", "已导入 %d 套主题、%d 套规则集、%d 条片段"),
-					sum.Themes, sum.LogRuleSets, sum.Snippets,
-				)
-				state.showToast(state.sharePackUI.statusText)
+		canvas.AfterPaint(func() {
+			done, ok := state.beginNativePicker()
+			if !ok {
+				return
 			}
-		}
+			defer done()
+			paths, err := app.OpenFiles(app.OpenFileOptions{
+				Title:         state.tr("Import VivaPad Share Pack", "导入 VivaPad 分享包"),
+				AllowMultiple: false,
+			})
+			if err == nil && len(paths) > 0 {
+				sum, ierr := state.importSharePackFromFile(paths[0])
+				if ierr != nil {
+					state.sharePackUI.statusText = ierr.Error()
+				} else {
+					state.sharePackUI.statusText = fmt.Sprintf(
+						state.tr("Imported %d themes, %d rule sets, %d snippets", "已导入 %d 套主题、%d 套规则集、%d 条片段"),
+						sum.Themes, sum.LogRuleSets, sum.Snippets,
+					)
+					state.showToast(state.sharePackUI.statusText)
+				}
+			}
+		})
 	}
 
 	// Section 2: Chroma XML Language Packs (pure Go, zero cgo)
@@ -346,7 +360,7 @@ func (state *model) paintSharePackDialog(canvas *gfx.Canvas, size gfx.Size) {
 		gfx.TextStyle{Size: 10.5, Color: palette.muted})
 	if state.paintDialogButton(canvas, shareInstallLangID, gfx.Rect{X: sec2.X + sec2.Width - 144, Y: sec2.Y + (sec2H-btnH)/2, Width: 130, Height: btnH},
 		state.tr("Install .xml…", "安装 .xml 语言包…"), false, false) {
-		state.requestInstallLanguagePack()
+		canvas.AfterPaint(state.requestInstallLanguagePack)
 	}
 
 	// Section 3: Serverless Config Sync Folder
@@ -366,14 +380,21 @@ func (state *model) paintSharePackDialog(canvas *gfx.Canvas, size gfx.Size) {
 		gfx.TextStyle{Size: 10.5, Mono: true, Color: palette.muted})
 	if state.paintDialogButton(canvas, shareSyncChooseID, gfx.Rect{X: sec3.X + sec3.Width - 196, Y: syncBtnY, Width: 112, Height: btnH},
 		state.tr("Choose Folder…", "选择目录…"), false, false) {
-		if folder, err := app.OpenDirectory(app.OpenDirectoryOptions{Title: state.tr("Choose Sync Config Folder", "选择配置同步目录")}); err == nil && strings.TrimSpace(folder) != "" {
-			if serr := sharepack.SetSyncConfigDir(defaultBaseConfigDir(), folder); serr != nil {
-				state.sharePackUI.statusText = serr.Error()
-			} else {
-				state.sharePackUI.statusText = state.tr("Sync folder saved (takes effect on next restart)", "已设置同步目录，下次重启生效")
-				state.showToast(state.sharePackUI.statusText)
+		canvas.AfterPaint(func() {
+			done, ok := state.beginNativePicker()
+			if !ok {
+				return
 			}
-		}
+			defer done()
+			if folder, err := app.OpenDirectory(app.OpenDirectoryOptions{Title: state.tr("Choose Sync Config Folder", "选择配置同步目录")}); err == nil && strings.TrimSpace(folder) != "" {
+				if serr := sharepack.SetSyncConfigDir(defaultBaseConfigDir(), folder); serr != nil {
+					state.sharePackUI.statusText = serr.Error()
+				} else {
+					state.sharePackUI.statusText = state.tr("Sync folder saved (takes effect on next restart)", "已设置同步目录，下次重启生效")
+					state.showToast(state.sharePackUI.statusText)
+				}
+			}
+		})
 	}
 	if state.paintDialogButton(canvas, shareSyncResetID, gfx.Rect{X: sec3.X + sec3.Width - 78, Y: syncBtnY, Width: 64, Height: btnH},
 		state.tr("Reset", "默认"), false, false) {

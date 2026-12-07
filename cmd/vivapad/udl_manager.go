@@ -242,7 +242,7 @@ func (state *model) paintUDLActions(canvas *gfx.Canvas, bounds gfx.Rect, dialog 
 		choose := row(112, 29)
 		choose.Width = min(choose.Width, 150)
 		if palette.m5Button(canvas, udlChooseImportID, choose, state.tr("Choose JSON File…", "选择 JSON 文件…"), false) {
-			state.importUDLJSON(dialog)
+			canvas.AfterPaint(func() { state.importUDLJSON(dialog) })
 			return
 		}
 	case udlExport:
@@ -256,7 +256,8 @@ func (state *model) paintUDLActions(canvas *gfx.Canvas, bounds gfx.Rect, dialog 
 			{udlExportAllID, state.tr("All Saved Languages…", "全部已保存语言…"), false},
 		} {
 			if palette.m5Button(canvas, option.id, row(44+float32(index)*38, 30), option.label, option.disabled) {
-				state.exportUDLJSON(dialog, index == 1)
+				exportAll := index == 1
+				canvas.AfterPaint(func() { state.exportUDLJSON(dialog, exportAll) })
 				return
 			}
 		}

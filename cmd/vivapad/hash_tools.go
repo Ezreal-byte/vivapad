@@ -187,7 +187,7 @@ func (state *model) paintHashDialog(canvas *gfx.Canvas, size gfx.Size) {
 		canvas.Border(choose, 1, palette.border, palette.toolbar)
 		canvas.LabelCenter(state.tr("Choose files...", "选择文件..."), choose, gfx.TextStyle{Size: 11, Color: palette.text})
 		if hitButton(canvas, hashBrowseID, choose, state.tr("Choose files to hash", "选择要计算哈希的文件")) {
-			state.chooseHashFiles()
+			canvas.AfterPaint(state.chooseHashFiles)
 		}
 	}
 	resultY := y + 163

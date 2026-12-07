@@ -77,7 +77,8 @@ func (state *model) paintSaveSessionOptions(canvas *gfx.Canvas, size gfx.Size) {
 			if button.id == saveSessionCancelID {
 				state.saveSessionOptionsOpen = false
 			} else {
-				state.saveNPPSession(state.saveSessionIncludeWorkspace)
+				includeWorkspace := state.saveSessionIncludeWorkspace
+				canvas.AfterPaint(func() { state.saveNPPSession(includeWorkspace) })
 			}
 		}
 	}

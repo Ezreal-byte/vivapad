@@ -53,10 +53,30 @@ func (state *model) openRemembered(path string, encodings map[string]string) err
 	return state.openPathOrCompressed(absolute, state.space.Open)
 }
 
+func (state *model) beginNativePicker() (func(), bool) {
+	if state == nil {
+		return func() {}, true
+	}
+	if state.nativePickerActive {
+		return nil, false
+	}
+	state.nativePickerActive = true
+	return func() { state.nativePickerActive = false }, true
+}
+
 func (state *model) openFiles() {
+	done, ok := state.beginNativePicker()
+	if !ok {
+		return
+	}
+	defer done()
 	state.cancelFileCommandComposition(state.space.Current())
 	defer state.requestNativeChooserFocus()
-	paths, err := app.OpenFiles(app.OpenFileOptions{Title: state.tr("Open", "打开文件"), AllowMultiple: true})
+	picker := state.openFilesPicker
+	if picker == nil {
+		picker = app.OpenFiles
+	}
+	paths, err := picker(app.OpenFileOptions{Title: state.tr("Open", "打开文件"), AllowMultiple: true})
 	if err != nil {
 		if !errors.Is(err, app.ErrCanceled) {
 			state.notice = err.Error()
@@ -99,6 +119,11 @@ func (state *model) openDocumentBatch(paths []string, open func(string) error) (
 }
 
 func (state *model) openFilesWithEncoding(encoding document.Encoding) {
+	done, ok := state.beginNativePicker()
+	if !ok {
+		return
+	}
+	defer done()
 	state.cancelFileCommandComposition(state.space.Current())
 	defer state.requestNativeChooserFocus()
 	spec, _ := encoding.LegacySpec()
@@ -125,6 +150,11 @@ func (state *model) save(index int, saveAs bool) bool {
 			return false
 		}
 		if saveAs {
+			done, ok := state.beginNativePicker()
+			if !ok {
+				return false
+			}
+			defer done()
 			picker := state.saveLargeFilePicker
 			if picker == nil {
 				picker = app.SaveFile
@@ -156,6 +186,11 @@ func (state *model) save(index int, saveAs bool) bool {
 	}
 	choosingPath := saveAs || path == ""
 	if choosingPath {
+		done, ok := state.beginNativePicker()
+		if !ok {
+			return false
+		}
+		defer done()
 		defer state.requestNativeChooserFocus()
 		chosen, err := app.SaveFile(app.SaveFileOptions{Title: state.tr("Save As", "另存为"), SuggestedName: suggestedName, DefaultExtension: "txt"})
 		if err != nil {
@@ -218,6 +253,11 @@ func (state *model) saveCopy(index int) bool {
 		state.notice = document.ErrLargeFileReadOnly.Error()
 		return false
 	}
+	done, ok := state.beginNativePicker()
+	if !ok {
+		return false
+	}
+	defer done()
 	state.cancelFileCommandComposition(doc)
 	defer state.requestNativeChooserFocus()
 	path, err := app.SaveFile(app.SaveFileOptions{Title: state.tr("Save a Copy As", "保存副本为"), SuggestedName: doc.Name, DefaultExtension: "txt"})
