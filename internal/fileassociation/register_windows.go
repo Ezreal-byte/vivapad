@@ -13,50 +13,58 @@ func Register() error {
 	if err != nil {
 		return err
 	}
-	changed, err := cleanupLegacyAt(registry.CURRENT_USER, "")
+	return registerAt(registry.CURRENT_USER, "", program, notifyShellAssociationsChanged)
+}
+
+func registerAt(root registry.Key, prefix, program string, notify func() error) error {
+	var errs []error
+	changed, err := cleanupLegacyAt(root, prefix)
 	if err != nil {
-		return err
+		errs = append(errs, err)
 	}
 	if isInstalledExecutable(program) {
-		ctxChanged, err := writeEntriesIfChanged(registry.CURRENT_USER, "", explorerContextEntries(program))
+		ctxChanged, err := writeEntriesIfChanged(root, prefix, explorerContextEntries(program))
 		if err != nil {
-			return err
+			errs = append(errs, err)
 		}
-		appChanged, err := writeEntriesIfChanged(registry.CURRENT_USER, "", applicationEntries(program))
+		appChanged, err := writeEntriesIfChanged(root, prefix, applicationEntries(program))
 		if err != nil {
-			return err
+			errs = append(errs, err)
 		}
 		changed = changed || ctxChanged || appChanged
 	}
-	if changed {
-		return notifyShellAssociationsChanged()
+	if changed && notify != nil {
+		if err := notify(); err != nil {
+			errs = append(errs, err)
+		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // Unregister removes VivaPad's runtime Explorer context-menu, Applications
 // registration, and any legacy polluted OpenWithProgids entries from HKCU.
 func Unregister() error {
-	changed, err := unregisterAt(registry.CURRENT_USER, "")
+	return unregisterWithNotify(registry.CURRENT_USER, "", notifyShellAssociationsChanged)
+}
+
+func unregisterWithNotify(root registry.Key, prefix string, notify func() error) error {
+	changed, err := unregisterAt(root, prefix)
+	var errs []error
 	if err != nil {
-		return err
+		errs = append(errs, err)
 	}
-	if changed {
-		return notifyShellAssociationsChanged()
+	if changed && notify != nil {
+		if notifyErr := notify(); notifyErr != nil {
+			errs = append(errs, notifyErr)
+		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func unregisterAt(root registry.Key, prefix string) (bool, error) {
-	legacyChanged, err := cleanupLegacyAt(root, prefix)
-	if err != nil {
-		return legacyChanged, err
-	}
-	removed, err := deleteKeyTrees(root, prefix, unregisterKeyTrees())
-	if err != nil {
-		return legacyChanged || removed, err
-	}
-	return legacyChanged || removed, nil
+	legacyChanged, legacyErr := cleanupLegacyAt(root, prefix)
+	removed, removeErr := deleteKeyTrees(root, prefix, unregisterKeyTrees())
+	return legacyChanged || removed, errors.Join(legacyErr, removeErr)
 }
 
 func notifyShellAssociationsChanged() error {
@@ -78,6 +86,7 @@ func joinRegistryPath(prefix, path string) string {
 
 func writeEntriesIfChanged(root registry.Key, prefix string, entries []entry) (bool, error) {
 	changed := false
+	var errs []error
 	for _, item := range entries {
 		fullPath := joinRegistryPath(prefix, item.Path)
 		if key, err := registry.OpenKey(root, fullPath, registry.QUERY_VALUE); err == nil {
@@ -89,83 +98,102 @@ func writeEntriesIfChanged(root registry.Key, prefix string, entries []entry) (b
 		}
 		key, _, err := registry.CreateKey(root, fullPath, registry.SET_VALUE)
 		if err != nil {
-			return changed, err
+			errs = append(errs, err)
+			continue
 		}
-		err = key.SetStringValue(item.Name, item.Value)
+		setErr := key.SetStringValue(item.Name, item.Value)
 		closeErr := key.Close()
-		if err != nil {
-			return changed, err
+		if setErr != nil {
+			errs = append(errs, setErr)
+			continue
 		}
 		if closeErr != nil {
-			return changed, closeErr
+			errs = append(errs, closeErr)
 		}
 		changed = true
 	}
-	return changed, nil
+	return changed, errors.Join(errs...)
 }
 
 func cleanupLegacyAt(root registry.Key, prefix string) (bool, error) {
-	valsChanged, err := deleteValues(root, prefix, legacyCleanupValues())
-	if err != nil {
-		return valsChanged, err
-	}
-	keysChanged, err := deleteKeyTrees(root, prefix, legacyCleanupKeyTrees())
-	if err != nil {
-		return valsChanged || keysChanged, err
-	}
-	return valsChanged || keysChanged, nil
+	valsChanged, valsErr := deleteValues(root, prefix, legacyCleanupValues())
+	keysChanged, keysErr := deleteKeyTrees(root, prefix, legacyCleanupKeyTrees())
+	return valsChanged || keysChanged, errors.Join(valsErr, keysErr)
 }
 
 func deleteValues(root registry.Key, prefix string, values []entry) (bool, error) {
 	changed := false
+	var errs []error
 	for _, item := range values {
 		fullPath := joinRegistryPath(prefix, item.Path)
-		key, err := registry.OpenKey(root, fullPath, registry.QUERY_VALUE|registry.SET_VALUE)
+		readKey, err := registry.OpenKey(root, fullPath, registry.QUERY_VALUE)
 		if err != nil {
-			if errors.Is(err, registry.ErrNotExist) {
-				continue
+			if !errors.Is(err, registry.ErrNotExist) {
+				errs = append(errs, err)
 			}
-			return changed, err
+			continue
 		}
-		delErr := key.DeleteValue(item.Name)
-		closeErr := key.Close()
-		if delErr != nil {
-			if errors.Is(delErr, registry.ErrNotExist) {
-				continue
+		_, _, valErr := readKey.GetValue(item.Name, nil)
+		_ = readKey.Close()
+		if errors.Is(valErr, registry.ErrNotExist) {
+			continue
+		}
+		if valErr != nil && !errors.Is(valErr, registry.ErrShortBuffer) {
+			errs = append(errs, valErr)
+			continue
+		}
+
+		writeKey, err := registry.OpenKey(root, fullPath, registry.SET_VALUE)
+		if err != nil {
+			if !errors.Is(err, registry.ErrNotExist) {
+				errs = append(errs, err)
 			}
-			return changed, delErr
+			continue
+		}
+		delErr := writeKey.DeleteValue(item.Name)
+		closeErr := writeKey.Close()
+		if delErr != nil {
+			if !errors.Is(delErr, registry.ErrNotExist) {
+				errs = append(errs, delErr)
+			}
+			continue
 		}
 		if closeErr != nil {
-			return changed, closeErr
+			errs = append(errs, closeErr)
 		}
 		changed = true
 	}
-	return changed, nil
+	return changed, errors.Join(errs...)
 }
 
 func deleteKeyTrees(root registry.Key, prefix string, keys []string) (bool, error) {
 	changed := false
+	var errs []error
 	for _, path := range keys {
 		fullPath := joinRegistryPath(prefix, path)
 		key, err := registry.OpenKey(root, fullPath, registry.QUERY_VALUE)
 		if err != nil {
-			if errors.Is(err, registry.ErrNotExist) {
-				continue
+			if !errors.Is(err, registry.ErrNotExist) {
+				errs = append(errs, err)
 			}
-			return changed, err
+			continue
 		}
 		stat, statErr := key.Stat()
 		_ = key.Close()
-		if statErr == nil && stat.SubKeyCount > 0 {
+		if statErr != nil {
+			errs = append(errs, statErr)
+			continue
+		}
+		if stat.SubKeyCount > 0 {
 			continue
 		}
 		if err := registry.DeleteKey(root, fullPath); err != nil {
-			if errors.Is(err, registry.ErrNotExist) {
-				continue
+			if !errors.Is(err, registry.ErrNotExist) {
+				errs = append(errs, err)
 			}
-			return changed, err
+			continue
 		}
 		changed = true
 	}
-	return changed, nil
+	return changed, errors.Join(errs...)
 }

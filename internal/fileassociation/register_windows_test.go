@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -20,6 +22,53 @@ func deleteTreeRecursive(root registry.Key, path string) {
 		deleteTreeRecursive(root, path+`\`+name)
 	}
 	_ = registry.DeleteKey(root, path)
+}
+
+func currentUserSID(t *testing.T) *windows.SID {
+	t.Helper()
+	token := windows.GetCurrentProcessToken()
+	user, err := token.GetTokenUser()
+	if err != nil {
+		t.Fatalf("GetTokenUser: %v", err)
+	}
+	return user.User.Sid
+}
+
+func denyKeySetValue(t *testing.T, subkey string) {
+	t.Helper()
+	sid := currentUserSID(t)
+	objectName := `CURRENT_USER\` + subkey
+	sd, err := windows.GetNamedSecurityInfo(objectName, windows.SE_REGISTRY_KEY, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatalf("GetNamedSecurityInfo(%q): %v", objectName, err)
+	}
+	origDACL, _, err := sd.DACL()
+	if err != nil {
+		t.Fatalf("DACL(%q): %v", objectName, err)
+	}
+	newDACL, err := windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{
+		{
+			AccessPermissions: windows.KEY_SET_VALUE,
+			AccessMode:        windows.DENY_ACCESS,
+			Inheritance:       windows.NO_INHERITANCE,
+			Trustee: windows.TRUSTEE{
+				TrusteeForm:  windows.TRUSTEE_IS_SID,
+				TrusteeType:  windows.TRUSTEE_IS_USER,
+				TrusteeValue: windows.TrusteeValueFromSID(sid),
+			},
+		},
+	}, origDACL)
+	if err != nil {
+		t.Fatalf("ACLFromEntries(%q): %v", objectName, err)
+	}
+	if err := windows.SetNamedSecurityInfo(objectName, windows.SE_REGISTRY_KEY, windows.DACL_SECURITY_INFORMATION, nil, nil, newDACL, nil); err != nil {
+		t.Fatalf("SetNamedSecurityInfo(deny %q): %v", objectName, err)
+	}
+	t.Cleanup(func() {
+		if err := windows.SetNamedSecurityInfo(objectName, windows.SE_REGISTRY_KEY, windows.DACL_SECURITY_INFORMATION, nil, nil, origDACL, nil); err != nil {
+			t.Errorf("SetNamedSecurityInfo(restore %q): %v", objectName, err)
+		}
+	})
 }
 
 func TestWriteEntriesIfChangedIsIdempotent(t *testing.T) {
@@ -69,10 +118,25 @@ func TestCleanupLegacyRemovesBatPollutionAndPreservesOtherApps(t *testing.T) {
 		{Path: `Software\Classes\.\OpenWithProgids`, Name: "dev.vivapad.app.noext"},
 		{Path: `Software\Classes\Applications\vivapad.exe\SupportedTypes`, Name: ".bat"},
 		{Path: `Software\Classes\Applications\vivapad.exe\SupportedTypes`, Name: ".txt"},
-		{Path: `Software\Microsoft\Windows\CurrentVersion\ApplicationAssociationToasts`, Name: "dev.vivapad.app.text_.bat", Value: "0"},
-		{Path: `Software\Microsoft\Windows\CurrentVersion\ApplicationAssociationToasts`, Name: "other.app_.bat", Value: "0"},
 	}
 	if _, err := writeEntriesIfChanged(registry.CURRENT_USER, prefix, polluted); err != nil {
+		t.Fatal(err)
+	}
+	// Windows stores ApplicationAssociationToasts entries as REG_DWORD (0).
+	toastPath := joinRegistryPath(prefix, `Software\Microsoft\Windows\CurrentVersion\ApplicationAssociationToasts`)
+	toastCreate, _, err := registry.CreateKey(registry.CURRENT_USER, toastPath, registry.SET_VALUE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := toastCreate.SetDWordValue("dev.vivapad.app.text_.bat", 0); err != nil {
+		_ = toastCreate.Close()
+		t.Fatal(err)
+	}
+	if err := toastCreate.SetDWordValue("other.app_.bat", 0); err != nil {
+		_ = toastCreate.Close()
+		t.Fatal(err)
+	}
+	if err := toastCreate.Close(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -91,10 +155,10 @@ func TestCleanupLegacyRemovesBatPollutionAndPreservesOtherApps(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer batKey.Close()
-	if _, _, err := batKey.GetStringValue("dev.vivapad.app.text"); !errors.Is(err, registry.ErrNotExist) {
+	if _, _, err := batKey.GetValue("dev.vivapad.app.text", nil); !errors.Is(err, registry.ErrNotExist) {
 		t.Fatalf("dev.vivapad.app.text still exists under .bat\\OpenWithProgids: err=%v", err)
 	}
-	if _, _, err := batKey.GetStringValue("other.app.progid"); err != nil {
+	if _, _, err := batKey.GetValue("other.app.progid", nil); err != nil {
 		t.Fatalf("cleanup removed unrelated app value under .bat\\OpenWithProgids: err=%v", err)
 	}
 
@@ -110,24 +174,84 @@ func TestCleanupLegacyRemovesBatPollutionAndPreservesOtherApps(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer supKey.Close()
-	if _, _, err := supKey.GetStringValue(".bat"); !errors.Is(err, registry.ErrNotExist) {
+	if _, _, err := supKey.GetValue(".bat", nil); !errors.Is(err, registry.ErrNotExist) {
 		t.Fatalf(".bat still exists under SupportedTypes: err=%v", err)
 	}
-	if _, _, err := supKey.GetStringValue(".txt"); err != nil {
+	if _, _, err := supKey.GetValue(".txt", nil); err != nil {
 		t.Fatalf(".txt was unexpectedly removed from SupportedTypes: err=%v", err)
 	}
 
-	// Verify ApplicationAssociationToasts cleaned only VivaPad's entry.
-	toastKey, err := registry.OpenKey(registry.CURRENT_USER, joinRegistryPath(prefix, `Software\Microsoft\Windows\CurrentVersion\ApplicationAssociationToasts`), registry.QUERY_VALUE)
+	// Verify ApplicationAssociationToasts (REG_DWORD) cleaned only VivaPad's entry.
+	toastKey, err := registry.OpenKey(registry.CURRENT_USER, toastPath, registry.QUERY_VALUE)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer toastKey.Close()
-	if _, _, err := toastKey.GetStringValue("dev.vivapad.app.text_.bat"); !errors.Is(err, registry.ErrNotExist) {
+	if _, _, err := toastKey.GetIntegerValue("dev.vivapad.app.text_.bat"); !errors.Is(err, registry.ErrNotExist) {
 		t.Fatalf("dev.vivapad.app.text_.bat still exists in ApplicationAssociationToasts: err=%v", err)
 	}
-	if _, _, err := toastKey.GetStringValue("other.app_.bat"); err != nil {
+	if _, _, err := toastKey.GetIntegerValue("other.app_.bat"); err != nil {
 		t.Fatalf("cleanup removed unrelated toast value: err=%v", err)
+	}
+}
+
+func TestDeleteValuesProbesReadOnlyAndContinuesPastACLErrors(t *testing.T) {
+	prefix := fmt.Sprintf(`Software\VivaPadAssociationACLTest%d`, os.Getpid())
+	// Note: t.Cleanup runs LIFO, so registering deleteTreeRecursive before
+	// denyKeySetValue guarantees original DACLs are restored before deletion.
+	t.Cleanup(func() { deleteTreeRecursive(registry.CURRENT_USER, prefix) })
+
+	// 1. Key earlier in legacyPollutedExtensions (.txt) without the legacy value:
+	//    denying SET_VALUE must NOT fail because deleteValues probes read-only first.
+	txtPath := joinRegistryPath(prefix, `Software\Classes\.txt\OpenWithProgids`)
+	// 2. Another earlier key (.md) WITH the legacy value and SET_VALUE denied:
+	//    must record an error yet continue to clean .bat/.ps1 and trigger notify.
+	mdPath := joinRegistryPath(prefix, `Software\Classes\.md\OpenWithProgids`)
+	seed := []entry{
+		{Path: `Software\Classes\.txt\OpenWithProgids`, Name: "other.txt.progid"},
+		{Path: `Software\Classes\.md\OpenWithProgids`, Name: "dev.vivapad.app.text"},
+		{Path: `Software\Classes\.bat\OpenWithProgids`, Name: "dev.vivapad.app.text"},
+		{Path: `Software\Classes\.ps1\OpenWithProgids`, Name: "dev.vivapad.app.text"},
+	}
+	if _, err := writeEntriesIfChanged(registry.CURRENT_USER, prefix, seed); err != nil {
+		t.Fatal(err)
+	}
+
+	// First verify read-only probe produces zero errors on .txt when value is absent.
+	denyKeySetValue(t, txtPath)
+	txtChanged, txtErr := deleteValues(registry.CURRENT_USER, prefix, []entry{
+		{Path: `Software\Classes\.txt\OpenWithProgids`, Name: legacyTextProgID},
+	})
+	if txtErr != nil || txtChanged {
+		t.Fatalf("read-only probe on absent value = (%v, %v), want (false, nil)", txtChanged, txtErr)
+	}
+
+	// Now deny SET_VALUE on .md (which DOES hold dev.vivapad.app.text) and run registerAt.
+	denyKeySetValue(t, mdPath)
+	portableExe := filepath.Join(t.TempDir(), "vivapad.exe")
+	notified := 0
+	regErr := registerAt(registry.CURRENT_USER, prefix, portableExe, func() error {
+		notified++
+		return nil
+	})
+	if regErr == nil {
+		t.Fatal("expected aggregated ACL error from protected .md key, got nil")
+	}
+	if notified != 1 {
+		t.Fatalf("notifyShellAssociationsChanged count = %d, want 1 despite earlier ACL error", notified)
+	}
+
+	// Verify .bat and .ps1 were still cleaned despite the earlier .md ACL error.
+	for _, ext := range []string{".bat", ".ps1"} {
+		k, err := registry.OpenKey(registry.CURRENT_USER, joinRegistryPath(prefix, `Software\Classes\`+ext+`\OpenWithProgids`), registry.QUERY_VALUE)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, valErr := k.GetValue(legacyTextProgID, nil)
+		_ = k.Close()
+		if !errors.Is(valErr, registry.ErrNotExist) {
+			t.Fatalf("%s still contains %s after ACL error on earlier key: err=%v", ext, legacyTextProgID, valErr)
+		}
 	}
 }
 
