@@ -163,16 +163,15 @@ func (state *model) exportMarkdownHTML() {
 		state.notice = state.tr("HTML export is unavailable for this document", "当前文档不支持导出为 HTML")
 		return
 	}
-	picker := state.saveHTMLPicker
-	if picker == nil {
-		picker = app.SaveFile
+	if state.nativePickerActive {
+		return
 	}
 	base := strings.TrimSuffix(doc.Name, filepath.Ext(doc.Name))
 	if strings.TrimSpace(base) == "" {
 		base = "document"
 	}
 	defer state.requestNativeChooserFocus()
-	chosen, err := picker(app.SaveFileOptions{
+	chosen, err := state.saveFileNativeWith(state.saveHTMLPicker, app.SaveFileOptions{
 		Title:            state.tr("Export Markdown to HTML", "导出 Markdown 为 HTML"),
 		SuggestedName:    base + ".html",
 		DefaultExtension: "html",

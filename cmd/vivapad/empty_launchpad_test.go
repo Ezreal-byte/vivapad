@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -192,5 +193,34 @@ func TestEmptyLaunchpadAndToolbarOpenFileDoNotLoopOnDeactivate(t *testing.T) {
 				t.Fatalf("layout issues after %s: %v", tc.name, issues)
 			}
 		})
+	}
+}
+
+func TestNativePickerHelpersRejectReentrantCalls(t *testing.T) {
+	state := newModel()
+	state.saveSessionPicker = func(app.SaveFileOptions, app.SaveFileCheckbox) (app.SaveFileSelection, error) {
+		t.Fatal("saveSessionPicker must not be invoked while another native picker is active")
+		return app.SaveFileSelection{}, nil
+	}
+	done, ok := state.beginNativePicker()
+	if !ok {
+		t.Fatal("initial beginNativePicker unexpectedly failed")
+	}
+	defer done()
+
+	if _, err := state.openFilesNative(app.OpenFileOptions{Title: "Open"}); !errors.Is(err, app.ErrCanceled) {
+		t.Fatalf("openFilesNative during active picker = %v, want ErrCanceled", err)
+	}
+	if _, err := state.saveFileNative(app.SaveFileOptions{Title: "Save"}); !errors.Is(err, app.ErrCanceled) {
+		t.Fatalf("saveFileNative during active picker = %v, want ErrCanceled", err)
+	}
+	if _, err := state.saveFileWithCheckboxNative(app.SaveFileOptions{Title: "Save Session"}, app.SaveFileCheckbox{}); !errors.Is(err, app.ErrCanceled) {
+		t.Fatalf("saveFileWithCheckboxNative during active picker = %v, want ErrCanceled", err)
+	}
+	if _, err := state.openDirectoryNative(app.OpenDirectoryOptions{Title: "Folder"}); !errors.Is(err, app.ErrCanceled) {
+		t.Fatalf("openDirectoryNative during active picker = %v, want ErrCanceled", err)
+	}
+	if _, err := state.chooseImportExtensionNative("Import"); !errors.Is(err, app.ErrCanceled) {
+		t.Fatalf("chooseImportExtensionNative during active picker = %v, want ErrCanceled", err)
 	}
 }

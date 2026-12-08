@@ -209,12 +209,7 @@ func (state *model) paintLogMergeDialog(canvas *gfx.Canvas, size gfx.Size) {
 	if state.paintDialogButton(canvas, mergeAddID, gfx.Rect{X: box.X + 20, Y: tbY, Width: 108, Height: 26},
 		state.tr("+ Add Files…", "+ 添加文件…"), false, ui.busy) {
 		canvas.AfterPaint(func() {
-			done, ok := state.beginNativePicker()
-			if !ok {
-				return
-			}
-			defer done()
-			paths, err := app.OpenFiles(app.OpenFileOptions{
+			paths, err := state.openFilesNative(app.OpenFileOptions{
 				Title:         state.tr("Choose log files to merge", "选择要合并的日志文件"),
 				AllowMultiple: true,
 			})

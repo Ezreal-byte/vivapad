@@ -32,6 +32,15 @@ var chooseImportExtension = func(title string) (string, error) {
 	return paths[0], nil
 }
 
+func (state *model) chooseImportExtensionNative(title string) (string, error) {
+	done, ok := state.beginNativePicker()
+	if !ok {
+		return "", app.ErrCanceled
+	}
+	defer done()
+	return chooseImportExtension(title)
+}
+
 var (
 	extensionsPanelID       = tree.ID(page, "extensions-panel")
 	extensionsHeaderCloseID = tree.ID(page, "extensions-header-close")
@@ -530,12 +539,7 @@ func (state *model) paintExtensionsDialog(canvas *gfx.Canvas, size gfx.Size) {
 	if rx+importW <= x+width-20 {
 		if state.settingsButton(canvas, extImportID, gfx.Rect{X: rx, Y: y + 48, Width: importW, Height: 26}, importLabel, false) {
 			canvas.AfterPaint(func() {
-				done, ok := state.beginNativePicker()
-				if !ok {
-					return
-				}
-				defer done()
-				chosen, err := chooseImportExtension(state.tr("Select manifest.json or extension folder", "选择 manifest.json 或扩展目录"))
+				chosen, err := state.chooseImportExtensionNative(state.tr("Select manifest.json or extension folder", "选择 manifest.json 或扩展目录"))
 				if err != nil {
 					if !errors.Is(err, app.ErrCanceled) {
 						es.notice = err.Error()

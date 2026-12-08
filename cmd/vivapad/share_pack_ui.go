@@ -173,7 +173,7 @@ func (state *model) requestInstallLanguagePack() {
 	if dir == "" {
 		return
 	}
-	paths, err := app.OpenFiles(app.OpenFileOptions{
+	paths, err := state.openFilesNative(app.OpenFileOptions{
 		Title:         state.tr("Install Chroma XML Language Pack (.xml)", "安装 Chroma XML 语言包（.xml）"),
 		AllowMultiple: false,
 	})
@@ -290,12 +290,7 @@ func (state *model) paintSharePackDialog(canvas *gfx.Canvas, size gfx.Size) {
 	if state.paintDialogButton(canvas, shareExportFileID, gfx.Rect{X: sec1.X + 14, Y: btnY, Width: bw, Height: btnH},
 		state.tr("Export Pack…", "导出分享包…"), true, false) {
 		canvas.AfterPaint(func() {
-			done, ok := state.beginNativePicker()
-			if !ok {
-				return
-			}
-			defer done()
-			path, err := app.SaveFile(app.SaveFileOptions{
+			path, err := state.saveFileNative(app.SaveFileOptions{
 				Title:         state.tr("Export VivaPad Share Pack", "导出 VivaPad 分享包"),
 				SuggestedName: "team.vivapad-pack.json",
 			})
@@ -324,12 +319,7 @@ func (state *model) paintSharePackDialog(canvas *gfx.Canvas, size gfx.Size) {
 	if state.paintDialogButton(canvas, shareImportFileID, gfx.Rect{X: sec1.X + 30 + 2*bw, Y: btnY, Width: bw, Height: btnH},
 		state.tr("Import Pack…", "导入分享包…"), false, false) {
 		canvas.AfterPaint(func() {
-			done, ok := state.beginNativePicker()
-			if !ok {
-				return
-			}
-			defer done()
-			paths, err := app.OpenFiles(app.OpenFileOptions{
+			paths, err := state.openFilesNative(app.OpenFileOptions{
 				Title:         state.tr("Import VivaPad Share Pack", "导入 VivaPad 分享包"),
 				AllowMultiple: false,
 			})
@@ -381,12 +371,7 @@ func (state *model) paintSharePackDialog(canvas *gfx.Canvas, size gfx.Size) {
 	if state.paintDialogButton(canvas, shareSyncChooseID, gfx.Rect{X: sec3.X + sec3.Width - 196, Y: syncBtnY, Width: 112, Height: btnH},
 		state.tr("Choose Folder…", "选择目录…"), false, false) {
 		canvas.AfterPaint(func() {
-			done, ok := state.beginNativePicker()
-			if !ok {
-				return
-			}
-			defer done()
-			if folder, err := app.OpenDirectory(app.OpenDirectoryOptions{Title: state.tr("Choose Sync Config Folder", "选择配置同步目录")}); err == nil && strings.TrimSpace(folder) != "" {
+			if folder, err := state.openDirectoryNative(app.OpenDirectoryOptions{Title: state.tr("Choose Sync Config Folder", "选择配置同步目录")}); err == nil && strings.TrimSpace(folder) != "" {
 				if serr := sharepack.SetSyncConfigDir(defaultBaseConfigDir(), folder); serr != nil {
 					state.sharePackUI.statusText = serr.Error()
 				} else {
